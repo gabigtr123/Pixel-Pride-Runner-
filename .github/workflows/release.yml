@@ -102,21 +102,22 @@ jobs:
             gh release upload "$RELEASE_TAG" "$APK" "$AAB" "$ZIP" --clobber
           else
             printf '%s\n' \
-              "Unified **100% Native Android 17 (Zero WebView)** & **Web/PWA** release of **Pixel Stride ${RELEASE_TAG}**." \
+              "Stable release of **Pixel Stride ${RELEASE_TAG}** for **Android** and **Web**." \
               "" \
               "### Downloads" \
-              "- **Android 17 Signed Native APK (~790 KB, Zero WebView):** \`${APK}\` (Package ID: \`com.gabigtr123.pixelstride\` — upgrades cleanly in-place over \`v3.0.3\` / \`v4.0.0\`!)" \
-              "- **Google Play Android App Bundle (Signed AAB):** \`${AAB}\` (ready for Play Console upload)" \
-              "- **Web & PWA Bundle:** \`${ZIP}\` (static bundle ready for any host)" \
-              "- **Play / Install PWA:** https://gabigtr123.github.io/Pixel-Pride-Runner-/" \
+              "- **Android APK (~811 KB):** \`${APK}\` (install directly on Android 8–17)" \
+              "- **Google Play Bundle (AAB):** \`${AAB}\`" \
+              "- **Web Bundle (ZIP):** \`${ZIP}\`" \
+              "- **Play Online:** https://gabigtr123.github.io/Pixel-Pride-Runner-/" \
               "" \
-              "### What's New in v4.2.7 (Android Double-Jump Visual Fix)" \
-              "- **Fixed Hero Disappearing/Flickering on Double Jump (Android 17 Native):** Separated \`hurtBlinkTimer\` (actual damage only) from \`smokeDashTimer\` / \`invulnTimer\`, so Shadow Ninja's Smoke Dash double jump and Boss Stomp grace invulnerability no longer trigger hurt-blink invisibility! Ninja double jump now renders a crisp purple Smoke Dash aura + trailing speed streaks." \
-              "- **Safe Upper Ceiling Clamp:** Clamped \`playerY\` inside the visible playfield so double/triple jumps off high floating platforms in Landscape never clip off the top edge of the screen." \
-              "- **Smooth Translucent Damage Flash:** Damage invulnerability now uses a clean semi-transparent alpha flash instead of completely vanishing the hero & shadow." \
-              "- **Verified Quality:** Gated by **32 Web/TS unit tests** and **27 Kotlin JUnit 4 unit tests**." \
+              "### Highlights" \
+              "- **6 Playable Heroes & Hero Creator** — Stride, Lily, Pixel Knight, Shadow Ninja, Astro Bot, and Custom Hero." \
+              "- **Pixel Shop & Pets** — Hats, capes, wings, trails, gadgets, permanent upgrades, and 3 pet companions (Fox, Owl, Mini Dragon)." \
+              "- **4 Game Modes & Mini-Bosses** — Endless, Daily Seed, Hardcore, and Boss Rush with 4 retro boss encounters." \
+              "- **Dynamic Worlds & Weather** — 5 looping pixel worlds, 7 biomes, Day/Night cycle, Winter Wonderland theme, and optional live weather sync." \
+              "- **Trophies, Chiptune Audio & Run Cards** — 12 achievements, Daily Quests, EN/RO support, and shareable PNG Run Cards." \
               > release-notes.md
             gh release create "$RELEASE_TAG" "$APK" "$AAB" "$ZIP" \
-              --title "Pixel Stride ${RELEASE_TAG} (Native Android 17 + Web)" \
+              --title "Pixel Stride ${RELEASE_TAG}" \
               --notes-file release-notes.md
           fi
