@@ -79,3 +79,7 @@ We follow [Conventional Commits](https://www.conventionalcommits.org/):
 Please use the GitHub Issue Templates when opening an issue:
 - **Bug Report** — include platform (Native Android 17 APK vs Web/PWA), version, reproduction steps, and expected vs. actual behavior.
 - **Feature Request** — describe the gameplay or developer experience improvement and why it fits Pixel Stride.
+
+## Releasing
+
+See [docs/RELEASING.md](docs/RELEASING.md) for the release cadence, CI Preview APK testing, version bumping (`npm run bump`), and Pre-release vs. Stable publishing.

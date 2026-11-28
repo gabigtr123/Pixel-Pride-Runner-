@@ -4,15 +4,16 @@ on:
   push:
     tags:
       - "v*"
-      - "!v*-alpha*"
-      - "!v*-beta*"
-      - "!v*-rc*"
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v4.2.7)"
+        description: "Release tag (e.g. v4.2.8 or v4.3.0-beta.1)"
         required: true
-        default: "v4.2.7"
+      prerelease:
+        description: "Mark as Pre-release (auto-enabled for -alpha/-beta/-rc tags)"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -23,6 +24,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -94,30 +97,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          FORCE_PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || false }}
         run: |
           APK="pixel-stride-${RELEASE_TAG}-android.apk"
           AAB="pixel-stride-${RELEASE_TAG}-android.aab"
           ZIP="pixel-stride-${RELEASE_TAG}-web.zip"
+
+          IS_PRERELEASE=false
+          if [[ "$FORCE_PRERELEASE" == "true" ]] || [[ "$RELEASE_TAG" =~ -(alpha|beta|rc) ]]; then
+            IS_PRERELEASE=true
+          fi
+
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "$APK" "$AAB" "$ZIP" --clobber
           else
-            printf '%s\n' \
-              "Stable release of **Pixel Stride ${RELEASE_TAG}** for **Android** and **Web**." \
-              "" \
-              "### Downloads" \
-              "- **Android APK (~811 KB):** \`${APK}\` (install directly on Android 8–17)" \
-              "- **Google Play Bundle (AAB):** \`${AAB}\`" \
-              "- **Web Bundle (ZIP):** \`${ZIP}\`" \
-              "- **Play Online:** https://gabigtr123.github.io/Pixel-Pride-Runner-/" \
-              "" \
-              "### Highlights" \
-              "- **6 Playable Heroes & Hero Creator** — Stride, Lily, Pixel Knight, Shadow Ninja, Astro Bot, and Custom Hero." \
-              "- **Pixel Shop & Pets** — Hats, capes, wings, trails, gadgets, permanent upgrades, and 3 pet companions (Fox, Owl, Mini Dragon)." \
-              "- **4 Game Modes & Mini-Bosses** — Endless, Daily Seed, Hardcore, and Boss Rush with 4 retro boss encounters." \
-              "- **Dynamic Worlds & Weather** — 5 looping pixel worlds, 7 biomes, Day/Night cycle, Winter Wonderland theme, and optional live weather sync." \
-              "- **Trophies, Chiptune Audio & Run Cards** — 12 achievements, Daily Quests, EN/RO support, and shareable PNG Run Cards." \
-              > release-notes.md
-            gh release create "$RELEASE_TAG" "$APK" "$AAB" "$ZIP" \
-              --title "Pixel Stride ${RELEASE_TAG}" \
-              --notes-file release-notes.md
+            NOTES_ARGS=("$RELEASE_TAG" --apk "$APK" --out release-notes.md)
+            RELEASE_FLAGS=(--title "Pixel Stride ${RELEASE_TAG}" --notes-file release-notes.md)
+            if [[ "$IS_PRERELEASE" == "true" ]]; then
+              NOTES_ARGS+=(--prerelease)
+              RELEASE_FLAGS+=(--prerelease)
+            else
+              RELEASE_FLAGS+=(--latest)
+            fi
+            node scripts/generate-release-notes.mjs "${NOTES_ARGS[@]}"
+            gh release create "$RELEASE_TAG" "$APK" "$AAB" "$ZIP" "${RELEASE_FLAGS[@]}"
           fi
