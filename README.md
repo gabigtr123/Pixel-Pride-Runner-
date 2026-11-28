@@ -54,14 +54,14 @@
 
 ## 📦 Downloads & Releases
 
-Pre-built **Native Android 17** and **Web/PWA** packages are published on the [GitHub Releases](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases) page:
+Pre-built **Native Android 17** and **Web/PWA** packages are published on the [Latest GitHub Release](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest) page:
 
 | Platform | Latest Release | Artifact | How to Run / Install |
 | :--- | :--- | :--- | :--- |
-| **Android 17 Signed Native APK (Zero WebView)** | [`v4.2.7`](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/tag/v4.2.7) | `pixel-stride-v4.2.7-android.apk` | **~811 KB** pure Kotlin APK (`com.gabigtr123.pixelstride`, API 37). Upgrades directly in-place over older versions. |
-| **Google Play App Bundle (Signed AAB)** | [`v4.2.7`](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/tag/v4.2.7) | `pixel-stride-v4.2.7-android.aab` | Ready for Google Play Console upload. |
+| **Android 17 Signed Native APK (Zero WebView)** | [`v4.2.7 (Latest)`](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest) | `pixel-stride-v4.2.7-android.apk` | **~811 KB** pure Kotlin APK (`com.gabigtr123.pixelstride`, API 37). Install directly on Android 8–17. |
+| **Google Play App Bundle (Signed AAB)** | [`v4.2.7 (Latest)`](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest) | `pixel-stride-v4.2.7-android.aab` | Ready for Google Play Console upload. |
 | **Android / Web PWA (Live)** | [Play / Install PWA](https://gabigtr123.github.io/Pixel-Pride-Runner-/) | GitHub Pages | Open in Chrome/Safari and tap **Install app** — full-screen offline play, automatic updates. |
-| **Web (Static Bundle)** | [`v4.2.7`](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/tag/v4.2.7) | `pixel-stride-v4.2.7-web.zip` | Unzip and serve with any static host (`npx serve .`, Netlify, Vercel, or GitHub Pages). |
+| **Web (Static Bundle)** | [`v4.2.7 (Latest)`](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest) | `pixel-stride-v4.2.7-web.zip` | Unzip and serve with any static host (`npx serve .`, Netlify, Vercel, or GitHub Pages). |
 
 ---
 
