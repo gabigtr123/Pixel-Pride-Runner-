@@ -29,6 +29,14 @@
 
 ---
 
+## Screenshots
+
+| Title Screen | Gameplay | Pixel Shop |
+| :---: | :---: | :---: |
+| ![Title Screen](assets/screenshots/title.png) | ![Gameplay](assets/screenshots/gameplay.png) | ![Pixel Shop](assets/screenshots/shop.png) |
+
+---
+
 ## Features
 
 - **6 Playable Heroes & Hero Creator** — Run as **Stride**, **Lily**, **Pixel Knight** (4 Hearts), **Shadow Ninja** (Smoke Dash double jump), **Astro Bot** (mid-air glide), or design your own **Custom Hero** with customizable style, skin tone, hair, tunic, scarf, and boots.
@@ -37,6 +45,8 @@
 - **Dynamic Worlds & Live Weather** — Dash across 5 handcrafted pixel worlds and 7 biomes with a full Day/Night cycle, a **Winter Wonderland** theme, and optional real-time local weather sync.
 - **Trophies & Shareable Run Cards** — Unlock 12 achievements, complete Daily Quests for 7-day streak bonuses, and export `640×900` trading-card Run Cards as PNGs.
 - **Retro Chiptune Soundtrack** — Procedural biome music, boss themes, crisp SFX, and full English / Romanian (`EN` / `RO`) support.
+
+> 📖 **Want tips & boss strategies?** Read the [Player Guide](docs/GAME_GUIDE.md) · View the [Changelog](CHANGELOG.md) · Share your high scores in [Discussions](https://github.com/gabigtr123/Pixel-Pride-Runner-/discussions)!
 
 ---
 

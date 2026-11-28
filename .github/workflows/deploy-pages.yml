@@ -6,10 +6,15 @@ on:
       - main
     paths-ignore:
       - "android-native/**"
+      - "docs/**"
       - "README.md"
       - "CONTRIBUTING.md"
+      - "CHANGELOG.md"
+      - "CODE_OF_CONDUCT.md"
+      - "SECURITY.md"
       - "LICENSE"
       - "assets/**"
+      - ".github/dependabot.yml"
       - ".github/ISSUE_TEMPLATE/**"
       - ".github/PULL_REQUEST_TEMPLATE.md"
   workflow_dispatch:
