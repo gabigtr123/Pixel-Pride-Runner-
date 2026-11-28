@@ -107,6 +107,7 @@ export interface PlayerState {
   maxJumps: number;
   coyoteTimer: number;
   jumpBufferTimer: number;
+  jumpCutActive: boolean;
   hp: number;
   maxHp: number;
   invulnTimer: number;

@@ -662,6 +662,76 @@ class GameEngineTest {
         repeat(6) { engine.update(0.02f) }
         assertTrue("Player must never disappear above visible ceiling on double/triple jump", engine.playerY >= 10f)
     }
+
+    @Test
+    fun threePhaseJumpArcHasApexHangSnappyFallTerminalVelocityAndFpsParity() {
+        fun measureDeltaVy(startVy: Float, cutActive: Boolean): Float {
+            val e = GameEngine(RecordingFeedback()).apply {
+                startNewRun()
+                playerY = groundY - 90f
+                onGround = false
+                playerVy = startVy
+                jumpCutActive = cutActive
+            }
+            e.update(1f / 60f)
+            return e.playerVy - startVy
+        }
+
+        val riseAccel = measureDeltaVy(-200f, false)
+        val apexAccel = measureDeltaVy(0f, false)
+        val fallAccel = measureDeltaVy(140f, false)
+        val cutApexAccel = measureDeltaVy(0f, true)
+
+        assertTrue("Apex gravity ($apexAccel) must be gentler than rise ($riseAccel)", apexAccel < riseAccel * 0.7f)
+        assertTrue("Fall gravity ($fallAccel) must be snappier than rise ($riseAccel)", fallAccel > riseAccel * 1.25f)
+        assertTrue("Early jump-cut must skip apex hang-time", cutApexAccel > apexAccel * 1.5f)
+
+        // Terminal velocity caps
+        val fallEngine = GameEngine(RecordingFeedback()).apply {
+            startNewRun()
+            playerY = 60f
+            onGround = false
+            playerVy = 480f
+        }
+        fallEngine.update(0.05f)
+        assertTrue(
+            "Normal fall must cap at MAX_FALL_SPEED, got ${fallEngine.playerVy}",
+            fallEngine.playerVy <= GameEngine.MAX_FALL_SPEED + 0.01f,
+        )
+
+        val fastFallEngine = GameEngine(RecordingFeedback()).apply {
+            startNewRun()
+            playerY = 60f
+            onGround = false
+            ducking = true
+            playerVy = 620f
+        }
+        fastFallEngine.update(0.05f)
+        assertTrue(
+            "Fast-fall must cap at MAX_FAST_FALL_SPEED, got ${fastFallEngine.playerVy}",
+            fastFallEngine.playerVy <= GameEngine.MAX_FAST_FALL_SPEED + 0.01f,
+        )
+
+        // 60Hz vs 120Hz peak jump height consistency (within 1px)
+        fun measurePeak(hz: Int): Float {
+            val dt = 1f / hz
+            val e = GameEngine(RecordingFeedback()).apply { startNewRun() }
+            val groundTop = e.groundY - e.playerStandHeight
+            var minTop = groundTop
+            e.pressJump()
+            repeat(hz) {
+                e.update(dt)
+                if (e.playerY < minTop) minTop = e.playerY
+                if (e.onGround) return groundTop - minTop
+            }
+            return groundTop - minTop
+        }
+
+        val peak60 = measurePeak(60)
+        val peak120 = measurePeak(120)
+        assertTrue("Expected ~54px jump peak, got $peak60", peak60 in 52f..58f)
+        assertTrue("60Hz ($peak60) and 120Hz ($peak120) jump peaks must match within 1px", kotlin.math.abs(peak60 - peak120) <= 1.0f)
+    }
 }
 
 
