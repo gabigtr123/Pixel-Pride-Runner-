@@ -6,6 +6,12 @@ coverage/
 *.log
 .env*
 android/
+android-native/.gradle/
+android-native/build/
+android-native/app/build/
+android-native/local.properties
 *.apk
+*.aab
 *.zip
-
+*.keystore
+*.jks

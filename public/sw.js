@@ -1,9 +1,13 @@
-const CACHE_NAME = 'pixel-stride-pwa-v3.0.3';
+const CACHE_NAME = 'pixel-stride-pwa-v4.2.7';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(['./', './index.html', './manifest.webmanifest'])),
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        cache.addAll(['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png']),
+      ),
   );
 });
 

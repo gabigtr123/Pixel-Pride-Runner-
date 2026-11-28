@@ -1,6 +1,6 @@
 # Contributing to Pixel Stride
 
-Thank you for your interest in contributing to **Pixel Stride**! Whether you're fixing a bug, tuning platformer physics, designing a new biome, or improving documentation, your help is appreciated.
+Thank you for your interest in contributing to **Pixel Stride**! Whether you're fixing a bug, tuning platformer physics, polishing Native Android 17 rendering, or improving documentation, your help is appreciated.
 
 ## Getting Started
 
@@ -10,34 +10,47 @@ Thank you for your interest in contributing to **Pixel Stride**! Whether you're 
    git clone https://github.com/<your-username>/Pixel-Pride-Runner-.git
    cd Pixel-Pride-Runner-
    ```
-3. **Install dependencies**:
-   ```bash
-   npm install
-   ```
-4. **Create a feature or fix branch** from `main`:
+3. **Create a feature or fix branch** from `main`:
    ```bash
    git checkout -b feat/your-feature-name
    ```
-5. **Run the dev server**:
-   ```bash
-   npm run dev
-   ```
+
+### Web & PWA (`src/`)
+Requires **Node.js 24+** and **npm 10+**:
+```bash
+npm install
+npm run dev      # Dev server on http://localhost:3000
+```
+
+### Native Android 17 (`android-native/`)
+Requires **JDK 21**, **Gradle 9.8.2**, and **Android 17 SDK (API 37)**:
+```bash
+cd android-native
+gradle testDebugUnitTest
+gradle assembleRelease
+```
 
 ## Development Guidelines
 
-- **Keep simulation deterministic**: Core game logic lives in `src/game/engine.ts` and accepts an injectable RNG (`rng?: () => number`) so mechanics remain reproducible and unit-testable.
-- **Maintain pixel-art fidelity**: Rendering targets a native `480×270` virtual canvas (`src/game/renderer.ts` & `src/game/sprites.ts`). Avoid blurry fractional coordinates or non-pixel assets.
-- **TypeScript strictness**: Keep all code strictly typed with no `tsc` errors.
-- **Write or update tests**: Any changes to physics, collision, difficulty scaling, or damage rules should include tests in `src/game/engine.test.ts`.
+- **Keep simulation deterministic**: Core Web game logic lives in `src/game/engine.ts` (injectable RNG) and Native Android game logic lives in `android-native/.../GameEngine.kt`. Keep mechanics reproducible and covered by unit tests.
+- **Maintain pixel-art fidelity & 120Hz performance**: Avoid blurry fractional coordinates and avoid per-frame object allocations inside `GameRenderer.kt` / `src/game/renderer.ts`.
+- **Keep Android & Web in sync**: When adding gameplay features or bug fixes, check whether both `src/` and `android-native/` should receive the change.
+- **TypeScript & Kotlin strictness**: Keep all code strictly typed with zero `tsc` or Kotlin compiler warnings/errors.
+- **Write or update tests**: Any changes to physics, collision, bosses, UI layout math, or progression should include regression tests in `src/game/engine.test.ts` and/or `android-native/.../GameEngineTest.kt`.
 
 ## Verification Before Opening a PR
 
-Run all checks locally before pushing:
+Run checks locally before pushing:
 
 ```bash
+# Web & PWA
 npm run lint   # TypeScript type-checking
-npm test       # Unit tests for the game engine
-npm run build  # Verify production build succeeds
+npm test       # 32 deterministic Web/TS unit tests
+npm run build  # Production bundle verification
+
+# Native Android 17
+cd android-native
+gradle testDebugUnitTest   # 27 Kotlin JVM unit tests
 ```
 
 ## Commit Message Convention
@@ -45,7 +58,8 @@ npm run build  # Verify production build succeeds
 We follow [Conventional Commits](https://www.conventionalcommits.org/):
 
 - `feat:` — New feature (e.g., `feat: add volcanic biome palette`)
-- `fix:` — Bug fix (e.g., `fix: prevent double jump reset on slope edge`)
+- `fix:` — Bug fix (e.g., `fix(android): prevent double-jump blink glitch`)
+- `perf:` — Performance optimization
 - `docs:` — Documentation changes
 - `refactor:` — Code restructuring without behavior changes
 - `test:` — Adding or updating tests
@@ -63,5 +77,5 @@ We follow [Conventional Commits](https://www.conventionalcommits.org/):
 ## Reporting Bugs & Suggesting Features
 
 Please use the GitHub Issue Templates when opening an issue:
-- **Bug Report** — include reproduction steps, expected vs. actual behavior, and browser/OS details.
+- **Bug Report** — include platform (Native Android 17 APK vs Web/PWA), version, reproduction steps, and expected vs. actual behavior.
 - **Feature Request** — describe the gameplay or developer experience improvement and why it fits Pixel Stride.

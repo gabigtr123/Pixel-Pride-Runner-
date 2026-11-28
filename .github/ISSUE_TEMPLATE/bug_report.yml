@@ -8,6 +8,24 @@ body:
       value: |
         Thanks for reporting an issue! Please fill out the details below so we can reproduce and fix it quickly.
 
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Native Android 17 APK
+        - Web / PWA (Mobile)
+        - Web / PWA (Desktop)
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: App Version
+      description: Version number (e.g., v4.2.7)
+      placeholder: v4.2.7
+
   - type: textarea
     id: description
     attributes:
@@ -54,12 +72,12 @@ body:
   - type: input
     id: environment
     attributes:
-      label: Browser & OS
-      description: e.g., Chrome 130 on Windows 11, Safari on iOS 18, Firefox on Linux
-      placeholder: Browser / OS / Device
+      label: Device, Browser & OS
+      description: e.g., Pixel 9 (Android 17), Chrome 130 on Windows 11, Safari on iOS 18
+      placeholder: Device / Browser / OS
 
   - type: textarea
     id: context
     attributes:
-      label: Screenshots, Recordings, or Console Logs
-      description: Add any helpful screenshots, screen recordings, or browser console errors.
+      label: Screenshots, Recordings, or Logs
+      description: Add any helpful screenshots, screen recordings, or error logs.

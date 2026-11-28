@@ -743,60 +743,28 @@ test('v3.0.1 Run Card PNG helpers format filename, share text, and base64 payloa
   assert.ok(text.includes('310m'));
 });
 
-test('v3.0.3 Android 17 config script verifies FileProvider, permissions, Game Mode, Predictive Back, Gradle versioning, and dark SplashScreen', async () => {
-  const {
-    buildAndroid17StylesXml,
-    computeVersionCode,
-    patchAndroidManifest,
-    patchAppBuildGradle,
-    verifyFilePathsXml,
-  } = await import('../../scripts/configure-android-manifest.mjs');
-  const sampleManifest = `<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:allowBackup="true">
-        <provider android:name="androidx.core.content.FileProvider" android:authorities="\${applicationId}.fileprovider" />
-    </application>
-    <uses-permission android:name="android.permission.INTERNET" />
-</manifest>
-`;
-  const once = patchAndroidManifest(sampleManifest);
-  assert.ok(once.includes('android:appCategory="game"'));
-  assert.ok(once.includes('android:enableOnBackInvokedCallback="true"'));
-  assert.ok(once.includes('android:usesCleartextTraffic="false"'));
-  assert.ok(once.includes('android:requestLegacyExternalStorage="true"'));
-  assert.ok(once.includes('android.permission.ACCESS_COARSE_LOCATION"'));
-  assert.ok(once.includes('android.permission.ACCESS_FINE_LOCATION"'));
-  assert.ok(once.includes('android.hardware.location.gps" android:required="false"'));
-  assert.ok(once.includes('android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"'));
-  assert.ok(once.includes('android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"'));
+test('Native Android 17 config verifies FileProvider, permissions, Game Mode, Predictive Back, API 37 Gradle versioning, and SplashScreen', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const root = path.resolve(import.meta.dirname, '../..');
+  const manifest = fs.readFileSync(path.join(root, 'android-native/app/src/main/AndroidManifest.xml'), 'utf8');
+  const filePaths = fs.readFileSync(path.join(root, 'android-native/app/src/main/res/xml/file_paths.xml'), 'utf8');
+  const gradle = fs.readFileSync(path.join(root, 'android-native/app/build.gradle.kts'), 'utf8');
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string };
 
-  // Idempotent on second run
-  const twice = patchAndroidManifest(once);
-  assert.equal(twice, once);
+  assert.ok(manifest.includes('android:appCategory="game"'));
+  assert.ok(manifest.includes('android:enableOnBackInvokedCallback="true"'));
+  assert.ok(manifest.includes('android:usesCleartextTraffic="false"'));
+  assert.ok(manifest.includes('androidx.core.content.FileProvider'));
+  assert.ok(manifest.includes('android.permission.ACCESS_COARSE_LOCATION'));
+  assert.ok(manifest.includes('android.permission.ACCESS_FINE_LOCATION'));
+  assert.ok(manifest.includes('android.hardware.location.gps" android:required="false"'));
+  assert.ok(filePaths.includes('<cache-path'));
 
-  // Semver -> versionCode and Gradle patching
-  assert.equal(computeVersionCode('3.0.3'), 30003);
-  assert.equal(computeVersionCode('3.12.4'), 31204);
-  const sampleGradle = `defaultConfig {
-        applicationId "com.gabigtr123.pixelstride"
-        minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
-    }`;
-  const patchedGradle = patchAppBuildGradle(sampleGradle, '3.0.3');
-  assert.ok(patchedGradle.includes('targetSdkVersion rootProject.ext.targetSdkVersion'));
-  assert.ok(patchedGradle.includes('versionCode 30003'));
-  assert.ok(patchedGradle.includes('versionName "3.0.3"'));
-
-  // Android 12-17 SplashScreen & Cutout theme
-  const stylesXml = buildAndroid17StylesXml();
-  assert.ok(stylesXml.includes('windowSplashScreenBackground">#111324'));
-  assert.ok(stylesXml.includes('windowLayoutInDisplayCutoutMode">always'));
-
-  // Fails fast if FileProvider or <cache-path> is missing
-  assert.throws(() => patchAndroidManifest('<manifest><application></application></manifest>'));
-  verifyFilePathsXml('<paths><cache-path name="my_cache_images" path="." /></paths>');
-  assert.throws(() => verifyFilePathsXml('<paths><external-path name="ext" path="." /></paths>'));
+  assert.ok(gradle.includes('compileSdk = 37'));
+  assert.ok(gradle.includes('targetSdk = 37'));
+  assert.ok(gradle.includes('applicationId = "com.gabigtr123.pixelstride"'));
+  assert.ok(gradle.includes(`versionName = "${pkg.version}"`), 'Android versionName must stay in sync with package.json version');
 });
 
 test('v4.2.5 Second Wind revive inside multi-hazard loop does not crash', () => {

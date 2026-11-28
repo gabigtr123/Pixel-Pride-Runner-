@@ -1,6 +1,3 @@
-import { Capacitor } from '@capacitor/core';
-import { Directory, Filesystem } from '@capacitor/filesystem';
-import { Share } from '@capacitor/share';
 import { BIOMES, LEVEL_NAMES } from './constants';
 import { buildCustomSpriteSet } from './creator';
 import {
@@ -518,41 +515,6 @@ export async function saveRunCardPng(
   summary: RunSnapshot,
 ): Promise<RunCardActionResult> {
   const fileName = buildRunCardFilename(summary.score);
-
-  if (Capacitor.isNativePlatform()) {
-    const base64 = runCardCanvasToBase64(canvas);
-    try {
-      await Filesystem.writeFile({
-        path: `PixelStride/${fileName}`,
-        data: base64,
-        directory: Directory.Documents,
-        recursive: true,
-      });
-      return { ok: true, status: 'SAVED TO DOCUMENTS/PIXELSTRIDE!' };
-    } catch {
-      // Fallback for restricted storage / denied legacy permission on Android 8-10:
-      // write to app cache and let user save via Android Share / Files sheet
-      try {
-        const cached = await Filesystem.writeFile({
-          path: fileName,
-          data: base64,
-          directory: Directory.Cache,
-        });
-        await Share.share({
-          title: 'Pixel Stride Run Card',
-          files: [cached.uri],
-          dialogTitle: 'Save Run Card PNG',
-        });
-        return { ok: true, status: 'SAVED PNG!' };
-      } catch (fallbackErr) {
-        if (isShareCanceledError(fallbackErr)) {
-          return { ok: false, canceled: true };
-        }
-        return { ok: false, status: 'SAVE FAILED' };
-      }
-    }
-  }
-
   const blob = await runCardCanvasToBlob(canvas);
   if (!blob) return { ok: false, status: 'SAVE FAILED' };
   triggerBrowserDownload(blob, fileName);
@@ -565,30 +527,6 @@ export async function shareRunCardPng(
 ): Promise<RunCardActionResult> {
   const fileName = buildRunCardFilename(summary.score);
   const text = buildRunCardShareText(summary);
-
-  if (Capacitor.isNativePlatform()) {
-    try {
-      const base64 = runCardCanvasToBase64(canvas);
-      const cached = await Filesystem.writeFile({
-        path: fileName,
-        data: base64,
-        directory: Directory.Cache,
-      });
-      await Share.share({
-        title: 'Pixel Stride Run Card',
-        text,
-        files: [cached.uri],
-        dialogTitle: 'Share Run Card',
-      });
-      return { ok: true, status: 'SHARED!' };
-    } catch (err) {
-      if (isShareCanceledError(err)) {
-        return { ok: false, canceled: true };
-      }
-      return { ok: false, status: 'SHARE FAILED' };
-    }
-  }
-
   const blob = await runCardCanvasToBlob(canvas);
   if (!blob) return { ok: false, status: 'SHARE FAILED' };
   try {

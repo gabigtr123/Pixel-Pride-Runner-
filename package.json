@@ -9,20 +9,13 @@
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/game/engine.test.ts",
-    "android:sync": "npm run build && npx cap sync android && node scripts/apply-android-icons.mjs && node scripts/configure-android-manifest.mjs"
+    "test": "tsx --test src/game/engine.test.ts"
   },
   "dependencies": {
-    "@capacitor/core": "9.0.0-rc.0",
-    "@capacitor/filesystem": "8.2.0-next.9",
-    "@capacitor/geolocation": "9.0.0-next.5",
-    "@capacitor/share": "9.0.0-alpha.2",
     "react": "^19.0.1",
     "react-dom": "^19.0.1"
   },
   "devDependencies": {
-    "@capacitor/android": "9.0.0-rc.0",
-    "@capacitor/cli": "9.0.0-rc.0",
     "@tailwindcss/vite": "^4.3.3",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",

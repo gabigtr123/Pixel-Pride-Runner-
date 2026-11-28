@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.3.1)"
+        description: "Release tag (e.g. v4.2.7)"
         required: true
-        default: "v1.3.1"
+        default: "v4.2.7"
 
 permissions:
   contents: write
@@ -36,7 +36,7 @@ jobs:
           java-version: "21"
 
       - name: Setup Gradle 9.8.2
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "9.8.2"
 

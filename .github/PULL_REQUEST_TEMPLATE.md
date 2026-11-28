@@ -11,15 +11,17 @@
 - [ ] Bug fix (non-breaking change that fixes an issue)
 - [ ] New feature (non-breaking change that adds functionality)
 - [ ] Gameplay / physics / balancing tweak
+- [ ] Performance optimization
 - [ ] Refactoring or tooling update
 - [ ] Documentation update
 
 ## Verification
 
 - [ ] `npm run lint` passes without errors
-- [ ] `npm test` passes (and new tests were added for engine changes)
+- [ ] `npm test` passes (and new tests were added for engine/UI changes)
 - [ ] `npm run build` succeeds cleanly
-- [ ] Manually tested in the browser (desktop / mobile if applicable)
+- [ ] `cd android-native && gradle testDebugUnitTest` passes (if Android code changed)
+- [ ] Manually verified on target platform (Android / Web desktop / mobile)
 
 ## Screenshots / Recordings
 
