@@ -55,7 +55,15 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
 
-      - name: Run Native Kotlin JVM Unit Tests
+      - name: Run Native Kotlin Unit Tests & Build Preview APK
         run: |
           cd android-native
-          gradle testDebugUnitTest
+          gradle testDebugUnitTest assembleDebug
+
+      - name: Upload Preview Debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: pixel-stride-preview-apk
+          path: android-native/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+          if-no-files-found: error
