@@ -129,7 +129,7 @@ object RunCardExporter {
         val celTop = artY + 32f
         paint.color = biome.celestialColor
         c.drawRect(celLeft, celTop, celLeft + 48f, celTop + 48f, paint)
-        if (biome.isNight) {
+        if (biome.celestialType == CelestialType.MOON) {
             paint.color = biome.skyTop
             c.drawRect(celLeft + 16f, celTop + 4f, celLeft + 46f, celTop + 34f, paint)
         } else {
