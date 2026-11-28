@@ -3,6 +3,7 @@ package com.gabigtr123.pixelstride.nativealpha
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -79,6 +80,7 @@ class GameEngine(private val feedback: EngineFeedback) {
     var coyoteTimer: Float = 0f
     var jumpBufferTimer: Float = 0f
     var jumpCutActive: Boolean = false
+    var airStompChain: Int = 0
     var invulnTimer: Float = 0f
     var hurtBlinkTimer: Float = 0f
     var smokeDashTimer: Float = 0f
@@ -288,6 +290,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         coyoteTimer = 0f
         jumpBufferTimer = 0f
         jumpCutActive = false
+        airStompChain = 0
         invulnTimer = 0f
         hurtBlinkTimer = 0f
         smokeDashTimer = 0f
@@ -414,6 +417,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         playerScaleY = 1f
         holdingJump = false
         jumpCutActive = false
+        airStompChain = 0
         invulnTimer = 0f
         hurtBlinkTimer = 0f
         smokeDashTimer = 0f
@@ -535,14 +539,16 @@ class GameEngine(private val feedback: EngineFeedback) {
             if (comboTimer <= 0f) combo = 1
         }
 
-        // Speed ramp & modifiers
+        // Speed ramp & smooth easing for Turbo Dash / Slow-Mo transitions
         val baseSpeed = (165f + elapsed * 2.2f).coerceAtMost(310f) *
             (if (mode == GameMode.HARDCORE) 1.25f else 1f)
-        currentSpeed = when {
+        val targetSpeed = when {
             turboTimer > 0f -> baseSpeed * 1.45f
             slowMoTimer > 0f -> baseSpeed * 0.62f
             else -> baseSpeed
         }
+        val speedBlend = 1f - exp(-SPEED_EASING_RATE * dt)
+        currentSpeed += (targetSpeed - currentSpeed) * speedBlend
 
         scrollX += currentSpeed * dt
         distance += (currentSpeed * dt) / 14f
@@ -662,13 +668,16 @@ class GameEngine(private val feedback: EngineFeedback) {
                 val horizOverlap = pRight > plat.x + 2f && pLeft < plat.x + plat.width - 2f
                 if (horizOverlap && prevBottom <= plat.y + 6f && newBottom >= plat.y) {
                     if (!onGround) {
-                        playerScaleX = 1.24f
-                        playerScaleY = 0.78f
-                        spawnDust(playerX + 10f, plat.y, 4, 0xFFD8E4F8.toInt())
+                        val impact = ((playerVy - 140f) / 480f).coerceIn(0f, 1f)
+                        playerScaleX = 1.12f + impact * 0.24f
+                        playerScaleY = 0.88f - impact * 0.21f
+                        spawnDust(playerX + 10f, plat.y, 3 + (impact * 6f).toInt(), 0xFFD8E4F8.toInt())
+                        if (impact >= 0.72f) screenShake = max(screenShake, 2.4f)
                     }
                     onGround = true
                     onPlatform = true
                     jumpCutActive = false
+                    airStompChain = 0
                     playerY = plat.y - currentPlayerHeight()
                     playerVy = 0f
                     landedOnPlat = true
@@ -685,13 +694,16 @@ class GameEngine(private val feedback: EngineFeedback) {
             val targetGroundTop = groundY - pH
             if (playerY >= targetGroundTop) {
                 if (!onGround) {
-                    playerScaleX = 1.24f
-                    playerScaleY = 0.78f
-                    spawnDust(playerX + 10f, groundY, 5, 0xFFD8E4F8.toInt())
+                    val impact = ((playerVy - 140f) / 480f).coerceIn(0f, 1f)
+                    playerScaleX = 1.12f + impact * 0.24f
+                    playerScaleY = 0.88f - impact * 0.21f
+                    spawnDust(playerX + 10f, groundY, 3 + (impact * 7f).toInt(), 0xFFD8E4F8.toInt())
+                    if (impact >= 0.72f) screenShake = max(screenShake, 2.4f)
                 }
                 // Set onGround BEFORE snapping playerY so landing while holding Duck snaps cleanly to duck height!
                 onGround = true
                 jumpCutActive = false
+                airStompChain = 0
                 playerY = groundY - currentPlayerHeight()
                 playerVy = 0f
                 jumpsRemaining = maxJumps
@@ -950,23 +962,28 @@ class GameEngine(private val feedback: EngineFeedback) {
                     floatingTexts.add(FloatingText(h.x, h.y - 8f, "SMASH!", 0xFFFFE05C.toInt()))
                     feedback.onStomp()
                 } else if ((h.type == HazardType.HOPPER || h.type == HazardType.SWOOPER) && wasFalling && pBottom - initialVy * dt <= h.y + h.height * 0.65f) {
-                    // Stomp KO with upside-down topple! (Stride gets +25% stomp bonus)
+                    // Stomp KO with upside-down topple! Hold Jump for Mario-style High-Bounce + Air-Stomp Chains!
                     h.defeated = true
                     h.stomped = true
                     h.vy = -140f
-                    playerVy = STOMP_BOUNCE_VELOCITY
+                    playerVy = if (holdingJump) STOMP_HIGH_BOUNCE_VELOCITY else STOMP_BOUNCE_VELOCITY
                     jumpCutActive = false
+                    airStompChain++
                     jumpsRemaining = maxJumps - 1
                     stomps++
                     bumpCombo()
-                    val stompPts = (if (hero == HeroId.STRIDE) 62.5f else 50f) * scoreMult
+                    val chainMult = 1f + min(4, airStompChain - 1) * 0.25f
+                    val stompPts = (if (hero == HeroId.STRIDE) 62.5f else 50f) * scoreMult * chainMult
                     score += stompPts
                     screenShake = 3.5f
                     hitstopTimer = 0.042f
                     playerScaleX = 0.84f
                     playerScaleY = 1.20f
-                    spawnDust(h.x + h.width / 2f, h.y, 10, 0xFF78F0A8.toInt())
-                    floatingTexts.add(FloatingText(h.x, h.y - 10f, "+${stompPts.toInt()} STOMP!", 0xFF78F0A8.toInt()))
+                    val isChain = airStompChain >= 2
+                    val stompColor = if (isChain) 0xFF78F0FF.toInt() else 0xFF78F0A8.toInt()
+                    val stompLabel = if (isChain) "CHAIN x$airStompChain! +${stompPts.toInt()}" else "+${stompPts.toInt()} STOMP!"
+                    spawnDust(h.x + h.width / 2f, h.y, if (isChain) 14 else 10, stompColor)
+                    floatingTexts.add(FloatingText(h.x, h.y - 10f, stompLabel, stompColor))
                     feedback.onStomp()
                 } else {
                     damagePlayer()
@@ -1056,10 +1073,12 @@ class GameEngine(private val feedback: EngineFeedback) {
                 boss.telegraphing = false
                 boss.stateTimer = idleCooldown
                 boss.x = max(boss.x + 45f, boss.anchorX)
-                playerVy = STOMP_BOUNCE_VELOCITY * 1.05f
+                val bossBounceVy = if (holdingJump) STOMP_HIGH_BOUNCE_VELOCITY else STOMP_BOUNCE_VELOCITY
+                playerVy = bossBounceVy * 1.05f
                 onGround = false
                 onPlatform = false
                 jumpCutActive = false
+                airStompChain++
                 jumpsRemaining = maxJumps - 1
                 invulnTimer = max(invulnTimer, 0.35f) // Grace invuln prevents phantom contact damage on bounce-up!
                 screenShake = 6f
@@ -1174,6 +1193,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         if (invulnTimer > 0f || turboTimer > 0f) return
         combo = 1
         comboTimer = 0f
+        airStompChain = 0
         if (hasShield) {
             hasShield = false
             invulnTimer = 1.2f + invulnBonusSec
@@ -1283,8 +1303,10 @@ class GameEngine(private val feedback: EngineFeedback) {
         const val JUMP_VELOCITY = -356f
         const val DOUBLE_JUMP_VELOCITY = -324f
         const val STOMP_BOUNCE_VELOCITY = -305f
+        const val STOMP_HIGH_BOUNCE_VELOCITY = -362f
         const val JUMP_CUT_MULTIPLIER = 0.50f
         const val JUMP_CUT_MIN_VY = -90f
+        const val SPEED_EASING_RATE = 12f
         const val ASTRO_GLIDE_GRAVITY = 340f
         const val ASTRO_GLIDE_MAX_FALL = 72f
 

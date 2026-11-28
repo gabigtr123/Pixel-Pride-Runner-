@@ -31,7 +31,9 @@ import {
   PLAYER_WIDTH,
   PLAYER_X,
   SAFE_OPENING_SECONDS,
+  SPEED_EASING_RATE,
   STOMP_BOUNCE_VELOCITY,
+  STOMP_HIGH_BOUNCE_VELOCITY,
   VIRTUAL_WIDTH,
 } from './constants';
 import { getTrailColors, type RunModifiers } from './shop';
@@ -170,6 +172,7 @@ export function createInitialPlayer(characterId: CharacterId = 'stride'): Player
     coyoteTimer: COYOTE_TIME,
     jumpBufferTimer: 0,
     jumpCutActive: false,
+    airStompChain: 0,
     hp: maxHp,
     maxHp,
     invulnTimer: 0,
@@ -335,6 +338,7 @@ export function startNewRun(
   if (next.gameMode === 'hardcore') {
     next.player.maxHp = 1;
     next.player.hp = 1;
+    next.speed = BASE_SPEED * 1.25;
     spawnFloatingText(
       next,
       VIRTUAL_WIDTH * 0.5,
@@ -526,6 +530,7 @@ export function applyDamageToPlayer(state: GameState, rng: () => number = Math.r
   p.invulnTimer = 1.25;
   p.hitFlashTimer = 0.065;
   p.hurtAnimationTimer = 0.35;
+  p.airStompChain = 0;
   state.combo = 1;
   state.comboTimer = 0;
   state.hitstopTimer = 0.065;
@@ -866,7 +871,9 @@ export function stepSimulation(
   const hardcoreSpeedMult = state.gameMode === 'hardcore' ? 1.25 : 1;
   const hardcoreScoreMult = state.gameMode === 'hardcore' ? 2 : 1;
   const owlScoreMult = state.petId === 'owl' ? 1.1 : 1;
-  state.speed = diff.speed * slowMult * dashMult * hardcoreSpeedMult;
+  const targetSpeed = diff.speed * slowMult * dashMult * hardcoreSpeedMult;
+  const speedBlend = 1 - Math.exp(-SPEED_EASING_RATE * dt);
+  state.speed += (targetSpeed - state.speed) * speedBlend;
   const scrollDx = state.speed * dt;
   state.worldScroll += scrollDx;
   const distDelta = scrollDx * 0.085; // ~12-25m per second
@@ -1046,6 +1053,7 @@ export function stepSimulation(
   }
 
   let landedThisFrame = false;
+  let landingVy = 0;
   const wasOnGround = p.onGround;
   p.onGround = false;
   p.onPlatform = false;
@@ -1056,11 +1064,13 @@ export function stepSimulation(
       const plat = state.platforms[i];
       const horizontalOverlap = p.x + p.width - 3 > plat.x && p.x + 3 < plat.x + plat.width;
       if (horizontalOverlap && prevY <= plat.y + 4 && p.y >= plat.y) {
+        landingVy = p.vy;
         p.y = plat.y;
         p.vy = 0;
         p.onGround = true;
         p.onPlatform = true;
         p.jumpCutActive = false;
+        p.airStompChain = 0;
         p.jumpsRemaining = p.maxJumps;
         landedThisFrame = !wasOnGround;
         break;
@@ -1070,18 +1080,36 @@ export function stepSimulation(
 
   // Ground collision
   if (!p.onGround && p.y >= GROUND_Y) {
+    landingVy = p.vy;
     p.y = GROUND_Y;
     p.vy = 0;
     p.onGround = true;
     p.jumpCutActive = false;
+    p.airStompChain = 0;
     p.jumpsRemaining = p.maxJumps;
     landedThisFrame = !wasOnGround;
   }
 
   if (landedThisFrame) {
-    p.scaleX = 1.22;
-    p.scaleY = 0.78;
-    spawnParticles(state, p.x + p.width * 0.5, p.y - 1, 5, ['#E8E0D0', '#A89880'], 20, 62, 180, rng, -20);
+    const impact = Math.max(0, Math.min(1, (landingVy - 140) / 480));
+    p.scaleX = 1.12 + impact * 0.24;
+    p.scaleY = 0.88 - impact * 0.21;
+    const dustCount = Math.round(3 + impact * 7);
+    spawnParticles(
+      state,
+      p.x + p.width * 0.5,
+      p.y - 1,
+      dustCount,
+      ['#E8E0D0', '#A89880'],
+      18 + impact * 24,
+      54 + impact * 58,
+      180,
+      rng,
+      -16 - impact * 22,
+    );
+    if (impact >= 0.72) {
+      state.shakeTrauma = Math.min(1, state.shakeTrauma + 0.15);
+    }
     state.audioQueue.push({ type: 'land' });
   }
 
@@ -1260,9 +1288,11 @@ export function stepSimulation(
         boss.stompCooldown = 0.65;
         // Recoil boss back toward right side after taking a hit
         boss.phaseTimer = 3.6;
-        p.vy = STOMP_BOUNCE_VELOCITY * 1.1;
+        const bossBounceVy = input.jumpHeld ? STOMP_HIGH_BOUNCE_VELOCITY : STOMP_BOUNCE_VELOCITY;
+        p.vy = bossBounceVy * 1.08;
         p.onGround = false;
         p.jumpCutActive = false;
+        p.airStompChain += 1;
         p.jumpsRemaining = p.maxJumps - 1;
         p.scaleX = 1.24;
         p.scaleY = 0.78;
@@ -1467,15 +1497,16 @@ export function stepSimulation(
         state.audioQueue.push({ type: 'stomp' });
         state.hazards.splice(i, 1);
       } else if (stompable && playerFallingFromAbove) {
-        // Clean Mario/Sonic-style stomp kill!
+        // Clean Mario/Sonic-style stomp kill! Hold Jump for High-Bounce + Air-Stomp Chains!
         h.stomped = true;
         h.koTimer = 0.42;
         h.koVx = 65;
         h.vy = -175;
         h.hitFlash = 0.08;
-        p.vy = STOMP_BOUNCE_VELOCITY;
+        p.vy = input.jumpHeld ? STOMP_HIGH_BOUNCE_VELOCITY : STOMP_BOUNCE_VELOCITY;
         p.onGround = false;
         p.jumpCutActive = false;
+        p.airStompChain += 1;
         p.jumpsRemaining = p.maxJumps - 1;
         p.scaleX = 1.24;
         p.scaleY = 0.78;
@@ -1488,13 +1519,32 @@ export function stepSimulation(
             : state.characterId === 'custom'
               ? 173
               : 150;
+        const chainMult = 1 + Math.min(4, p.airStompChain - 1) * 0.25;
         const scoreMult = (p.doubleScoreTimer > 0 ? 2 : 1) * hardcoreScoreMult * owlScoreMult;
-        const pts = Math.round(stompBase * state.combo * scoreMult);
+        const pts = Math.round(stompBase * state.combo * scoreMult * chainMult);
         state.bonusScore += pts;
         state.hitstopTimer = 0.04;
         state.shakeTrauma = Math.min(1, state.shakeTrauma + 0.35);
-        spawnParticles(state, h.x + h.width * 0.5, h.y + 4, 14, ['#FFF4A8', '#FF9838', '#FFFFFF'], 45, 130, 240, rng, -45);
-        spawnFloatingText(state, h.x + 4, h.y - 6, `STOMP +${pts}`, '#FFF4A8');
+        const isChain = p.airStompChain >= 2;
+        spawnParticles(
+          state,
+          h.x + h.width * 0.5,
+          h.y + 4,
+          isChain ? 18 : 14,
+          isChain ? ['#78F0FF', '#FFF4A8', '#FFFFFF'] : ['#FFF4A8', '#FF9838', '#FFFFFF'],
+          45,
+          130,
+          240,
+          rng,
+          -45,
+        );
+        spawnFloatingText(
+          state,
+          h.x + 4,
+          h.y - 6,
+          isChain ? `CHAIN x${p.airStompChain}! +${pts}` : `STOMP +${pts}`,
+          isChain ? '#78F0FF' : '#FFF4A8',
+        );
         state.audioQueue.push({ type: 'stomp' });
       } else {
         if (applyDamageToPlayer(state, rng)) {

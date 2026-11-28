@@ -732,6 +732,81 @@ class GameEngineTest {
         assertTrue("Expected ~54px jump peak, got $peak60", peak60 in 52f..58f)
         assertTrue("60Hz ($peak60) and 120Hz ($peak120) jump peaks must match within 1px", kotlin.math.abs(peak60 - peak120) <= 1.0f)
     }
+
+    @Test
+    fun stompHighBounceAirChainDynamicLandingAndSpeedEasingWorkCleanly() {
+        // 1. Holding Jump on stomp bounces higher than neutral stomp
+        fun stompWithHold(hold: Boolean): GameEngine {
+            val e = GameEngine(RecordingFeedback()).apply {
+                startNewRun()
+                holdingJump = hold
+                hazards.add(HazardEntity(playerX + 2f, groundY - 18f, 20f, 18f, HazardType.HOPPER))
+                playerY = groundY - 18f - playerStandHeight + 2f
+                playerVy = 180f
+                onGround = false
+            }
+            e.update(0.016f)
+            return e
+        }
+
+        val neutralStomp = stompWithHold(false)
+        val highStomp = stompWithHold(true)
+        assertTrue(
+            "Hold-jump stomp (${highStomp.playerVy}) must bounce higher than neutral (${neutralStomp.playerVy})",
+            highStomp.playerVy < neutralStomp.playerVy - 40f,
+        )
+        assertEquals(1, highStomp.airStompChain)
+
+        // 2. Second mid-air stomp increments airStompChain and landing resets it
+        highStomp.hitstopTimer = 0f
+        highStomp.hazards.clear()
+        highStomp.hazards.add(HazardEntity(highStomp.playerX + 2f, highStomp.groundY - 56f, 20f, 14f, HazardType.SWOOPER))
+        highStomp.playerY = highStomp.groundY - 56f - highStomp.playerStandHeight + 2f
+        highStomp.playerVy = 180f
+        highStomp.onGround = false
+        highStomp.update(0.016f)
+        assertEquals(2, highStomp.airStompChain)
+
+        // Land back on ground -> airStompChain resets to 0
+        highStomp.hitstopTimer = 0f
+        highStomp.hazards.clear()
+        highStomp.playerY = highStomp.groundY - highStomp.playerStandHeight - 2f
+        highStomp.playerVy = 260f
+        highStomp.onGround = false
+        highStomp.update(0.03f)
+        assertTrue(highStomp.onGround)
+        assertEquals(0, highStomp.airStompChain)
+
+        // 3. Dynamic landing impact: fast-fall slam squashes harder & triggers micro-shake compared to soft hop
+        val softLand = GameEngine(RecordingFeedback()).apply {
+            startNewRun()
+            playerY = groundY - playerStandHeight - 1f
+            playerVy = 150f
+            onGround = false
+        }
+        softLand.update(0.02f)
+
+        val hardLand = GameEngine(RecordingFeedback()).apply {
+            startNewRun()
+            playerY = groundY - playerStandHeight - 2f
+            playerVy = 620f
+            onGround = false
+        }
+        hardLand.update(0.02f)
+
+        assertTrue("Hard slam scaleX (${hardLand.playerScaleX}) must exceed soft hop (${softLand.playerScaleX})", hardLand.playerScaleX > softLand.playerScaleX + 0.1f)
+        assertTrue("Hard slam should add micro-shake", hardLand.screenShake > softLand.screenShake)
+
+        // 4. Smooth speed easing on Turbo Dash
+        val speedEngine = GameEngine(RecordingFeedback()).apply { startNewRun() }
+        val baseSpd = speedEngine.currentSpeed
+        speedEngine.turboTimer = 4.0f
+        speedEngine.update(1f / 60f)
+        val afterOneFrame = speedEngine.currentSpeed
+        assertTrue("Turbo should ease smoothly on frame 1", afterOneFrame > baseSpd && afterOneFrame < baseSpd * 1.35f)
+        repeat(20) { speedEngine.update(1f / 60f) }
+        assertTrue("Turbo should converge near 1.45x within ~0.35s", speedEngine.currentSpeed > baseSpd * 1.38f)
+    }
 }
 
 
