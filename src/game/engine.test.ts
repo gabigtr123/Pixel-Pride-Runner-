@@ -385,7 +385,14 @@ test('v2 Pixel Knight starts with 4 max hearts and Slow-Mo slows scroll speed', 
 
   knightState.player.slowMoTimer = 4.5;
   stepSimulation(knightState, 1 / 60, IDLE_INPUT, rng);
-  assert.ok(knightState.speed < normalSpeed * 0.75, 'Slow-Mo must reduce world speed');
+  assert.ok(
+    knightState.speed < normalSpeed && knightState.speed > normalSpeed * 0.75,
+    'Slow-Mo should ease smoothly on the first frame instead of snapping instantaneously',
+  );
+  for (let i = 0; i < 14; i++) {
+    stepSimulation(knightState, 1 / 60, IDLE_INPUT, rng);
+  }
+  assert.ok(knightState.speed < normalSpeed * 0.75, 'Slow-Mo must reduce world speed smoothly');
 });
 
 test('v2 Pixel Shop handles coin bank, Knight unlock, upgrades, trails, and Top-5 leaderboard', () => {
@@ -1052,3 +1059,93 @@ test('3-phase Celeste/Mario jump arc applies apex hang-time, snappy fall, termin
     `player feet y (${ceilSt.player.y}) must respect ceiling margin`,
   );
 });
+
+test('Physics Pt.2: Stomp High-Bounce, Air-Stomp Chain, Dynamic Landing Impact, and Turbo Speed Easing', () => {
+  const makeHopper = (id: number, x: number, y: number) => ({
+    id,
+    kind: 'hopper' as const,
+    x,
+    y,
+    width: 18,
+    height: 16,
+    baseY: y,
+    vx: 0,
+    vy: 0,
+    phaseTimer: 1,
+    telegraphTimer: 0,
+    telegraphSounded: true,
+    isActive: false,
+    stomped: false,
+    koTimer: 0,
+    koVx: 0,
+    koVy: 0,
+    hitFlash: 0,
+  });
+
+  // 1. Holding Jump on stomp bounces higher than neutral stomp
+  const runStomp = (jumpHeld: boolean) => {
+    const st = startNewRun(createInitialState(0, 'title'));
+    st.hazards.push(makeHopper(901, PLAYER_X + 2, GROUND_Y - 16));
+    st.player.y = GROUND_Y - 17;
+    st.player.vy = 180;
+    st.player.onGround = false;
+    stepSimulation(st, 1 / 60, { ...IDLE_INPUT, jumpHeld }, makeSeededRng(201));
+    return st;
+  };
+  const neutralStomp = runStomp(false);
+  const highStomp = runStomp(true);
+  assert.ok(
+    highStomp.player.vy < neutralStomp.player.vy - 40,
+    `hold-jump stomp (${highStomp.player.vy}) must bounce higher than neutral (${neutralStomp.player.vy})`,
+  );
+  assert.equal(highStomp.player.airStompChain, 1);
+
+  // 2. Second mid-air stomp increments airStompChain and awards higher chain bonus, then resets on land
+  highStomp.hitstopTimer = 0;
+  const bonusAfterFirst = highStomp.bonusScore;
+  highStomp.hazards.push(makeHopper(902, PLAYER_X + 2, GROUND_Y - 56));
+  highStomp.player.y = GROUND_Y - 57;
+  highStomp.player.vy = 180;
+  highStomp.player.onGround = false;
+  stepSimulation(highStomp, 1 / 60, { ...IDLE_INPUT, jumpHeld: true }, makeSeededRng(202));
+  assert.equal(highStomp.player.airStompChain, 2);
+  assert.ok(highStomp.bonusScore - bonusAfterFirst > bonusAfterFirst, 'chained stomp should award escalated bonus');
+
+  highStomp.hitstopTimer = 0;
+  highStomp.hazards = [];
+  highStomp.player.y = GROUND_Y - 2;
+  highStomp.player.vy = 260;
+  highStomp.player.onGround = false;
+  stepSimulation(highStomp, 1 / 30, IDLE_INPUT, makeSeededRng(203));
+  assert.equal(highStomp.player.onGround, true);
+  assert.equal(highStomp.player.airStompChain, 0);
+
+  // 3. Dynamic landing impact: fast-fall slam squashes harder & adds micro-shake vs soft hop
+  const softLand = startNewRun(createInitialState(0, 'title'));
+  softLand.player.y = GROUND_Y - 1;
+  softLand.player.vy = 150;
+  softLand.player.onGround = false;
+  stepSimulation(softLand, 1 / 60, IDLE_INPUT, makeSeededRng(204));
+
+  const hardLand = startNewRun(createInitialState(0, 'title'));
+  hardLand.player.y = GROUND_Y - 2;
+  hardLand.player.vy = 620;
+  hardLand.player.onGround = false;
+  stepSimulation(hardLand, 1 / 60, IDLE_INPUT, makeSeededRng(205));
+
+  assert.ok(hardLand.player.scaleX > softLand.player.scaleX + 0.1, 'fast-fall slam must squash wider than soft hop');
+  assert.ok(hardLand.shakeTrauma > softLand.shakeTrauma, 'fast-fall slam should trigger subtle landing micro-shake');
+
+  // 4. Turbo Dash speed easing
+  const turboSt = startNewRun(createInitialState(0, 'title'));
+  stepSimulation(turboSt, 1 / 60, IDLE_INPUT, makeSeededRng(206));
+  const baseSpd = turboSt.speed;
+  turboSt.player.turboDashTimer = 4.0;
+  stepSimulation(turboSt, 1 / 60, IDLE_INPUT, makeSeededRng(206));
+  assert.ok(turboSt.speed > baseSpd && turboSt.speed < baseSpd * 1.35, 'Turbo Dash must ease smoothly on frame 1');
+  for (let i = 0; i < 20; i++) {
+    stepSimulation(turboSt, 1 / 60, IDLE_INPUT, makeSeededRng(206));
+  }
+  assert.ok(turboSt.speed > baseSpd * 1.38, 'Turbo Dash should converge smoothly near 1.45x');
+});
+

@@ -108,6 +108,7 @@ export interface PlayerState {
   coyoteTimer: number;
   jumpBufferTimer: number;
   jumpCutActive: boolean;
+  airStompChain: number;
   hp: number;
   maxHp: number;
   invulnTimer: number;
