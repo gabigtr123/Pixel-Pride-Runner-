@@ -11,15 +11,23 @@ export const PLAYER_WIDTH = 16;
 export const PLAYER_STAND_HEIGHT = 24;
 export const PLAYER_DUCK_HEIGHT = 13;
 
-// Platformer feel constants (pixels/sec & pixels/sec^2)
-export const GRAVITY = 1080;
-export const FAST_FALL_GRAVITY = 2400;
-export const JUMP_VELOCITY = -340;
-export const DOUBLE_JUMP_VELOCITY = -305;
-export const STOMP_BOUNCE_VELOCITY = -295;
-export const JUMP_CUT_MULTIPLIER = 0.45;
+// Platformer feel constants (pixels/sec & pixels/sec^2) — synced with Native Android
+export const GRAVITY = 1180;
+export const APEX_GRAVITY = 660;
+export const FALL_GRAVITY = 1660;
+export const FAST_FALL_GRAVITY = 2600;
+export const APEX_VELOCITY_THRESHOLD = 56;
+export const MAX_FALL_SPEED = 520;
+export const MAX_FAST_FALL_SPEED = 680;
+export const FAST_FALL_MIN_VY = 240;
+export const JUMP_VELOCITY = -356;
+export const DOUBLE_JUMP_VELOCITY = -324;
+export const STOMP_BOUNCE_VELOCITY = -305;
+export const JUMP_CUT_MULTIPLIER = 0.5;
+export const JUMP_CUT_MIN_VY = -90;
 export const COYOTE_TIME = 0.11;
 export const JUMP_BUFFER_TIME = 0.12;
+export const PLAYER_CEILING_MARGIN = 10;
 
 export const BASE_SPEED = 148;
 export const MAX_SPEED = 295;

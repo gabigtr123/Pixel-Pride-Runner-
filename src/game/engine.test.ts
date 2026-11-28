@@ -982,6 +982,73 @@ test('v4.2.6 aspect-adaptive getRenderViewport avoids cropping across portrait, 
   assert.equal(defLand.height, 270);
 });
 
+test('3-phase Celeste/Mario jump arc applies apex hang-time, snappy fall, terminal velocity, and 60Hz/120Hz consistency', async () => {
+  const { MAX_FALL_SPEED, MAX_FAST_FALL_SPEED, PLAYER_CEILING_MARGIN } = await import('./constants');
 
+  // 1. Measure acceleration in Rise vs Apex vs Fall phases
+  const measureDeltaVy = (startVy: number, jumpCutActive = false) => {
+    const st = startNewRun(createInitialState(0, 'title'));
+    st.player.y = GROUND_Y - 90;
+    st.player.onGround = false;
+    st.player.vy = startVy;
+    st.player.jumpCutActive = jumpCutActive;
+    stepSimulation(st, 1 / 60, IDLE_INPUT, makeSeededRng(101));
+    return st.player.vy - startVy;
+  };
+  const riseAccel = measureDeltaVy(-200, false);
+  const apexAccel = measureDeltaVy(0, false);
+  const fallAccel = measureDeltaVy(140, false);
+  const cutApexAccel = measureDeltaVy(0, true);
 
+  assert.ok(apexAccel < riseAccel * 0.7, `apex gravity (${apexAccel}) must be gentler than rise (${riseAccel})`);
+  assert.ok(fallAccel > riseAccel * 1.25, `fall gravity (${fallAccel}) must be snappier than rise (${riseAccel})`);
+  assert.ok(cutApexAccel > apexAccel * 1.5, 'short-hop jumpCutActive must skip apex hang-time');
 
+  // 2. Terminal velocity caps (normal fall and fast-fall)
+  const fallSt = startNewRun(createInitialState(0, 'title'));
+  fallSt.player.y = 40;
+  fallSt.player.onGround = false;
+  fallSt.player.vy = 480;
+  stepSimulation(fallSt, 0.05, IDLE_INPUT, makeSeededRng(102));
+  assert.ok(fallSt.player.vy <= MAX_FALL_SPEED + 0.001, `normal fall vy must cap at ${MAX_FALL_SPEED}, got ${fallSt.player.vy}`);
+
+  const fastSt = startNewRun(createInitialState(0, 'title'));
+  fastSt.player.y = 40;
+  fastSt.player.onGround = false;
+  fastSt.player.vy = 620;
+  stepSimulation(fastSt, 0.05, { ...IDLE_INPUT, duckHeld: true }, makeSeededRng(103));
+  assert.ok(fastSt.player.vy <= MAX_FAST_FALL_SPEED + 0.001, `fast-fall vy must cap at ${MAX_FAST_FALL_SPEED}, got ${fastSt.player.vy}`);
+
+  // 3. 60Hz vs 120Hz jump peak parity (within 1px)
+  const measurePeakHeight = (hz: number) => {
+    const dt = 1 / hz;
+    const rng = makeSeededRng(104);
+    const st = startNewRun(createInitialState(0, 'title'));
+    let minY = GROUND_Y;
+    stepSimulation(st, dt, { ...IDLE_INPUT, jumpHeld: true, jumpJustPressed: true }, rng);
+    minY = Math.min(minY, st.player.y);
+    for (let i = 0; i < hz; i++) {
+      stepSimulation(st, dt, { ...IDLE_INPUT, jumpHeld: true }, rng);
+      minY = Math.min(minY, st.player.y);
+      if (st.player.onGround) break;
+    }
+    return GROUND_Y - minY;
+  };
+  const peak60 = measurePeakHeight(60);
+  const peak120 = measurePeakHeight(120);
+  assert.ok(peak60 >= 52 && peak60 <= 58, `expected ~54px jump peak, got ${peak60.toFixed(2)}`);
+  assert.ok(Math.abs(peak60 - peak120) <= 1.0, `60Hz (${peak60.toFixed(2)}) and 120Hz (${peak120.toFixed(2)}) peaks must match within 1px`);
+
+  // 4. Ceiling clamp prevents triple-jump clipping off top edge
+  const ceilSt = startNewRun(createInitialState(0, 'title'));
+  ceilSt.player.y = ceilSt.player.height + PLAYER_CEILING_MARGIN + 2;
+  ceilSt.player.vy = -350;
+  ceilSt.player.onGround = false;
+  for (let i = 0; i < 6; i++) {
+    stepSimulation(ceilSt, 1 / 60, IDLE_INPUT, makeSeededRng(105));
+  }
+  assert.ok(
+    ceilSt.player.y >= ceilSt.player.height + PLAYER_CEILING_MARGIN,
+    `player feet y (${ceilSt.player.y}) must respect ceiling margin`,
+  );
+});

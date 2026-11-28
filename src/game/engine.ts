@@ -1,4 +1,6 @@
 import {
+  APEX_GRAVITY,
+  APEX_VELOCITY_THRESHOLD,
   BASE_SPEED,
   BIOMES,
   COMBO_DURATION,
@@ -7,17 +9,23 @@ import {
   DAY_NIGHT_CYCLE_SECONDS,
   DISTANCE_PER_ZONE,
   DOUBLE_JUMP_VELOCITY,
+  FALL_GRAVITY,
   FAST_FALL_GRAVITY,
+  FAST_FALL_MIN_VY,
   GRAVITY,
   GROUND_Y,
   JUMP_BUFFER_TIME,
+  JUMP_CUT_MIN_VY,
   JUMP_CUT_MULTIPLIER,
   JUMP_VELOCITY,
   LEVEL_BONUS_POINTS,
   LEVEL_NAMES,
+  MAX_FALL_SPEED,
+  MAX_FAST_FALL_SPEED,
   MAX_FLOATING_TEXTS,
   MAX_PARTICLES,
   MAX_SPEED,
+  PLAYER_CEILING_MARGIN,
   PLAYER_DUCK_HEIGHT,
   PLAYER_STAND_HEIGHT,
   PLAYER_WIDTH,
@@ -161,6 +169,7 @@ export function createInitialPlayer(characterId: CharacterId = 'stride'): Player
     maxJumps: 2,
     coyoteTimer: COYOTE_TIME,
     jumpBufferTimer: 0,
+    jumpCutActive: false,
     hp: maxHp,
     maxHp,
     invulnTimer: 0,
@@ -463,6 +472,7 @@ export function executeJump(state: GameState, rng: () => number = Math.random): 
     p.onPlatform = false;
     p.coyoteTimer = 0;
     p.jumpBufferTimer = 0;
+    p.jumpCutActive = false;
     p.jumpsRemaining = p.maxJumps - 1;
     p.isDucking = false;
     p.height = p.standHeight;
@@ -477,6 +487,7 @@ export function executeJump(state: GameState, rng: () => number = Math.random): 
     p.vy = DOUBLE_JUMP_VELOCITY;
     p.jumpsRemaining -= 1;
     p.jumpBufferTimer = 0;
+    p.jumpCutActive = false;
     p.isDucking = false;
     p.height = p.standHeight;
     p.scaleX = 0.82;
@@ -528,6 +539,7 @@ export function applyDamageToPlayer(state: GameState, rng: () => number = Math.r
       p.invulnTimer = 2.2;
       p.vy = -240;
       p.onGround = false;
+      p.jumpCutActive = false;
       state.hazards = state.hazards.filter((h) => h.x < p.x - 20 || h.x > p.x + 150);
       spawnParticles(state, p.x + p.width * 0.5, p.y - p.height * 0.5, 24, ['#78F0A8', '#FFE05C', '#FFFFFF'], 70, 180, 160, rng, -60);
       spawnFloatingText(state, p.x + 10, p.y - p.height - 8, 'SECOND WIND!', '#78F0A8');
@@ -537,11 +549,13 @@ export function applyDamageToPlayer(state: GameState, rng: () => number = Math.r
     p.koActive = true;
     p.vy = -210;
     p.onGround = false;
+    p.jumpCutActive = false;
     state.gameOverDelayTimer = 0.55;
     state.audioQueue.push({ type: 'gameOver' });
   } else {
     p.vy = Math.min(p.vy, -170);
     p.onGround = false;
+    p.jumpCutActive = false;
     spawnFloatingText(state, p.x + 8, p.y - p.height - 6, 'OUCH!', '#FF6878');
     state.audioQueue.push({ type: 'hurt' });
   }
@@ -973,9 +987,10 @@ export function stepSimulation(
     }
   }
 
-  // Variable jump height cut on early release
-  if (input.jumpJustReleased && p.vy < -60) {
+  // Variable jump height cut on early release (skips apex hang-time for crisp short hops)
+  if (input.jumpJustReleased && p.vy < JUMP_CUT_MIN_VY) {
     p.vy *= JUMP_CUT_MULTIPLIER;
+    p.jumpCutActive = true;
   }
 
   // Ducking on ground / Fast-fall in air
@@ -998,13 +1013,37 @@ export function stepSimulation(
   } else {
     p.isDucking = false;
     p.height = p.standHeight;
+    if (input.duckJustPressed && p.vy < FAST_FALL_MIN_VY) {
+      p.vy = FAST_FALL_MIN_VY;
+    }
   }
 
-  // Vertical integration + one-way platform landing
+  // Vertical integration: 3-phase Celeste/Mario gravity (rise -> apex hang-time -> snappy fall) + exact kinematics
   const prevY = p.y;
-  const activeGravity = !p.onGround && input.duckHeld ? FAST_FALL_GRAVITY : GRAVITY;
-  p.vy += activeGravity * dt;
-  p.y += p.vy * dt;
+  const isFastFalling = !p.onGround && input.duckHeld;
+  const isApex =
+    !p.onGround &&
+    !isFastFalling &&
+    !p.jumpCutActive &&
+    Math.abs(p.vy) < APEX_VELOCITY_THRESHOLD;
+  const activeGravity = isFastFalling
+    ? FAST_FALL_GRAVITY
+    : isApex
+      ? APEX_GRAVITY
+      : p.vy < 0
+        ? GRAVITY
+        : FALL_GRAVITY;
+  const maxFallSpeed = isFastFalling ? MAX_FAST_FALL_SPEED : MAX_FALL_SPEED;
+
+  p.y += p.vy * dt + 0.5 * activeGravity * dt * dt;
+  p.vy = Math.min(maxFallSpeed, p.vy + activeGravity * dt);
+
+  // Ceiling clamp matching Native Android (prevents multi-jump clipping off top edge)
+  const minFeetY = p.height + PLAYER_CEILING_MARGIN;
+  if (p.y < minFeetY) {
+    p.y = minFeetY;
+    if (p.vy < 0) p.vy = 0;
+  }
 
   let landedThisFrame = false;
   const wasOnGround = p.onGround;
@@ -1021,6 +1060,7 @@ export function stepSimulation(
         p.vy = 0;
         p.onGround = true;
         p.onPlatform = true;
+        p.jumpCutActive = false;
         p.jumpsRemaining = p.maxJumps;
         landedThisFrame = !wasOnGround;
         break;
@@ -1033,6 +1073,7 @@ export function stepSimulation(
     p.y = GROUND_Y;
     p.vy = 0;
     p.onGround = true;
+    p.jumpCutActive = false;
     p.jumpsRemaining = p.maxJumps;
     landedThisFrame = !wasOnGround;
   }
@@ -1221,6 +1262,7 @@ export function stepSimulation(
         boss.phaseTimer = 3.6;
         p.vy = STOMP_BOUNCE_VELOCITY * 1.1;
         p.onGround = false;
+        p.jumpCutActive = false;
         p.jumpsRemaining = p.maxJumps - 1;
         p.scaleX = 1.24;
         p.scaleY = 0.78;
@@ -1433,6 +1475,7 @@ export function stepSimulation(
         h.hitFlash = 0.08;
         p.vy = STOMP_BOUNCE_VELOCITY;
         p.onGround = false;
+        p.jumpCutActive = false;
         p.jumpsRemaining = p.maxJumps - 1;
         p.scaleX = 1.24;
         p.scaleY = 0.78;

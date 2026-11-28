@@ -78,6 +78,7 @@ class GameEngine(private val feedback: EngineFeedback) {
     var jumpsRemaining: Int = 2
     var coyoteTimer: Float = 0f
     var jumpBufferTimer: Float = 0f
+    var jumpCutActive: Boolean = false
     var invulnTimer: Float = 0f
     var hurtBlinkTimer: Float = 0f
     var smokeDashTimer: Float = 0f
@@ -286,6 +287,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         jumpsRemaining = maxJumps
         coyoteTimer = 0f
         jumpBufferTimer = 0f
+        jumpCutActive = false
         invulnTimer = 0f
         hurtBlinkTimer = 0f
         smokeDashTimer = 0f
@@ -329,8 +331,9 @@ class GameEngine(private val feedback: EngineFeedback) {
 
     fun releaseJump() {
         holdingJump = false
-        if (phase == GamePhase.PLAYING && playerVy < -140f) {
-            playerVy *= 0.55f
+        if (phase == GamePhase.PLAYING && playerVy < JUMP_CUT_MIN_VY) {
+            playerVy *= JUMP_CUT_MULTIPLIER
+            jumpCutActive = true
         }
     }
 
@@ -355,10 +358,11 @@ class GameEngine(private val feedback: EngineFeedback) {
         if (onPlatform) {
             onPlatform = false
             onGround = false
+            jumpCutActive = false
             playerY += 4f
-            playerVy = 260f
-        } else if (!onGround && playerVy < 340f) {
-            playerVy = 390f
+            playerVy = FAST_FALL_MIN_VY
+        } else if (!onGround && playerVy < FAST_FALL_MIN_VY) {
+            playerVy = FAST_FALL_MIN_VY
         } else if (onGround && !onPlatform && !wasDuck) {
             playerY = groundY - currentPlayerHeight()
         }
@@ -372,6 +376,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         if (phase != GamePhase.PLAYING) return
         holdingJump = false
         jumpBufferTimer = 0f
+        jumpCutActive = false
         if (elapsed - lastGroundJumpElapsed <= 0.10f && playerVy < 0f) {
             onGround = preJumpOnGround
             onPlatform = preJumpOnPlatform
@@ -408,6 +413,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         playerScaleX = 1f
         playerScaleY = 1f
         holdingJump = false
+        jumpCutActive = false
         invulnTimer = 0f
         hurtBlinkTimer = 0f
         smokeDashTimer = 0f
@@ -440,12 +446,13 @@ class GameEngine(private val feedback: EngineFeedback) {
             preJumpOnPlatform = onPlatform
             preJumpJumps = jumpsRemaining
             lastGroundJumpElapsed = elapsed
-            playerVy = -355f
+            playerVy = JUMP_VELOCITY
             onGround = false
             onPlatform = false
             coyoteTimer = 0f
             jumpsRemaining = maxJumps - 1
             jumpBufferTimer = 0f
+            jumpCutActive = false
             ducking = false
             playerScaleX = 0.82f
             playerScaleY = 1.22f
@@ -457,9 +464,10 @@ class GameEngine(private val feedback: EngineFeedback) {
             preJumpOnPlatform = false
             preJumpJumps = jumpsRemaining
             lastGroundJumpElapsed = elapsed
-            playerVy = -325f
+            playerVy = DOUBLE_JUMP_VELOCITY
             jumpsRemaining--
             jumpBufferTimer = 0f
+            jumpCutActive = false
             ducking = false
             playerScaleX = 0.84f
             playerScaleY = 1.18f
@@ -620,17 +628,23 @@ class GameEngine(private val feedback: EngineFeedback) {
         }
 
         val prevBottom = playerY + currentPlayerHeight()
+        val isFastFalling = ducking && !onGround
         val astroGliding = hero == HeroId.ASTRO && holdingJump && !onGround && !ducking && playerVy > 0f
+        val isApex = !onGround && !isFastFalling && !astroGliding && !jumpCutActive && abs(playerVy) < APEX_VELOCITY_THRESHOLD
         val gravity = when {
-            ducking && !onGround -> 1650f
-            astroGliding -> 340f
-            else -> 1080f
+            isFastFalling -> FAST_FALL_GRAVITY
+            astroGliding -> ASTRO_GLIDE_GRAVITY
+            isApex -> APEX_GRAVITY
+            playerVy < 0f -> RISE_GRAVITY
+            else -> FALL_GRAVITY
         }
-        playerVy += gravity * dt
-        if (astroGliding && playerVy > 72f) {
-            playerVy = 72f
+        val maxFall = when {
+            isFastFalling -> MAX_FAST_FALL_SPEED
+            astroGliding -> ASTRO_GLIDE_MAX_FALL
+            else -> MAX_FALL_SPEED
         }
-        playerY += playerVy * dt
+        playerY += playerVy * dt + 0.5f * gravity * dt * dt
+        playerVy = min(maxFall, playerVy + gravity * dt)
         val minPlayerY = if (worldHeight > 360f) 40f else 10f
         if (playerY < minPlayerY) {
             playerY = minPlayerY
@@ -654,6 +668,7 @@ class GameEngine(private val feedback: EngineFeedback) {
                     }
                     onGround = true
                     onPlatform = true
+                    jumpCutActive = false
                     playerY = plat.y - currentPlayerHeight()
                     playerVy = 0f
                     landedOnPlat = true
@@ -676,6 +691,7 @@ class GameEngine(private val feedback: EngineFeedback) {
                 }
                 // Set onGround BEFORE snapping playerY so landing while holding Duck snaps cleanly to duck height!
                 onGround = true
+                jumpCutActive = false
                 playerY = groundY - currentPlayerHeight()
                 playerVy = 0f
                 jumpsRemaining = maxJumps
@@ -938,7 +954,8 @@ class GameEngine(private val feedback: EngineFeedback) {
                     h.defeated = true
                     h.stomped = true
                     h.vy = -140f
-                    playerVy = -290f
+                    playerVy = STOMP_BOUNCE_VELOCITY
+                    jumpCutActive = false
                     jumpsRemaining = maxJumps - 1
                     stomps++
                     bumpCombo()
@@ -1039,9 +1056,10 @@ class GameEngine(private val feedback: EngineFeedback) {
                 boss.telegraphing = false
                 boss.stateTimer = idleCooldown
                 boss.x = max(boss.x + 45f, boss.anchorX)
-                playerVy = -310f
+                playerVy = STOMP_BOUNCE_VELOCITY * 1.05f
                 onGround = false
                 onPlatform = false
+                jumpCutActive = false
                 jumpsRemaining = maxJumps - 1
                 invulnTimer = max(invulnTimer, 0.35f) // Grace invuln prevents phantom contact damage on bounce-up!
                 screenShake = 6f
@@ -1253,6 +1271,23 @@ class GameEngine(private val feedback: EngineFeedback) {
     }
 
     companion object {
+        // Unified Celeste/Mario 3-phase jump arc constants — synced with Web src/game/constants.ts
+        const val RISE_GRAVITY = 1180f
+        const val APEX_GRAVITY = 660f
+        const val FALL_GRAVITY = 1660f
+        const val FAST_FALL_GRAVITY = 2600f
+        const val APEX_VELOCITY_THRESHOLD = 56f
+        const val MAX_FALL_SPEED = 520f
+        const val MAX_FAST_FALL_SPEED = 680f
+        const val FAST_FALL_MIN_VY = 240f
+        const val JUMP_VELOCITY = -356f
+        const val DOUBLE_JUMP_VELOCITY = -324f
+        const val STOMP_BOUNCE_VELOCITY = -305f
+        const val JUMP_CUT_MULTIPLIER = 0.50f
+        const val JUMP_CUT_MIN_VY = -90f
+        const val ASTRO_GLIDE_GRAVITY = 340f
+        const val ASTRO_GLIDE_MAX_FALL = 72f
+
         const val MAX_PARTICLES = 96
         const val MAX_FLOATING_TEXTS = 24
         private val TURBO_TRAIL_COLORS = intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFE848.toInt(), 0xFFFF9820.toInt())
