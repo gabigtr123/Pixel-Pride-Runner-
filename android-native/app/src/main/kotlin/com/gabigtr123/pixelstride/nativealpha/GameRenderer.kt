@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -60,6 +61,7 @@ enum class UiAction {
     CITY_2,
     CITY_3,
     CITY_4,
+    CITY_5,
     SELECT_MODE_ENDLESS,
     SELECT_MODE_DAILY,
     SELECT_MODE_HARDCORE,
@@ -141,6 +143,7 @@ class GameRenderer(
     private var ditherShader2: BitmapShader? = null
 
     val buttons = mutableListOf<HitButton>()
+    var activeModalPanelRect: RectF? = null
 
     private val metaModals = MetaModalsRenderer(
         paint = paint,
@@ -148,11 +151,12 @@ class GameRenderer(
         displayPaint = displayPaint,
         uiPaint = uiPaint,
         buttons = buttons,
+        onModalPanelRect = { rect -> activeModalPanelRect = rect },
         drawPixelPanel = { c, r, dp -> drawPixelPanel(c, r, dp) },
-        drawPrimaryBtn = { c, r, label, sz, dp -> drawPixelButtonPrimary(c, r, label, sz, dp) },
-        drawSecondaryBtn = { c, r, label, sz, dp, col -> drawPixelButtonSecondary(c, r, label, sz, dp, col) },
-        drawModePill = { c, r, label, sel, dp -> drawModePill(c, r, label, sel, dp) },
-        drawShadowTitle = { c, txt, x, y, sz, col, dp, al -> drawShadowDisplayText(c, txt, x, y, sz, col, dp, al) },
+        drawPrimaryBtn = { c, r, label, sz, dp, dimmed -> drawPixelButtonPrimary(c, r, label, sz, dp, dimmed = dimmed) },
+        drawSecondaryBtn = { c, r, label, sz, dp, col, icon -> drawPixelButtonSecondary(c, r, label, sz, dp, col, icon) },
+        drawModePill = { c, r, label, sel, dp, icon, accent, owned, dimmed -> drawModePill(c, r, label, sel, dp, icon, accent, owned, dimmed) },
+        drawShadowTitle = { c, txt, x, y, sz, col, dp, al, maxW -> drawShadowDisplayText(c, txt, x, y, sz, col, dp, al, maxW) },
     )
 
     var toastMessage: String? = null
@@ -206,7 +210,22 @@ class GameRenderer(
             UiAction.CITY_2,
             UiAction.CITY_3,
             UiAction.CITY_4,
+            UiAction.CITY_5,
         )
+    }
+
+    private fun computeWorldOffsetY(vw: Float, vh: Float, isPortrait: Boolean, engine: GameEngine, scale: Float): Float {
+        val base = (vh - engine.worldHeight * scale) / 2f
+        // On shorter portrait screens (16:9 / 4:3 tablets), nudge the Title diorama up so the running hero
+        // stands cleanly above the START RUN arcade deck instead of getting occluded behind it.
+        if (isPortrait && engine.phase == GamePhase.TITLE) {
+            val aspect = vh / vw
+            if (aspect < 1.95f) {
+                val lift = ((1.95f - aspect) * 0.24f * vh).coerceIn(0f, 0.14f * vh)
+                return base - lift
+            }
+        }
+        return base
     }
 
     fun render(
@@ -232,6 +251,7 @@ class GameRenderer(
         insetRightPx: Float = 0f,
     ) {
         buttons.clear()
+        activeModalPanelRect = null
         val vw = viewWidth.toFloat().coerceAtLeast(1f)
         val vh = viewHeight.toFloat().coerceAtLeast(1f)
         val isPortrait = vh >= vw
@@ -239,7 +259,7 @@ class GameRenderer(
         val visibleWorldW = vw / scale
         val visibleWorldH = vh / scale
         val offsetX = (vw - engine.worldWidth * scale) / 2f
-        val offsetY = (vh - engine.worldHeight * scale) / 2f
+        val offsetY = computeWorldOffsetY(vw, vh, isPortrait, engine, scale)
 
         canvas.save()
         canvas.translate(offsetX, offsetY)
@@ -299,7 +319,7 @@ class GameRenderer(
         }
 
         if (toastMessage != null && toastTimer > 0f) {
-            drawToast(canvas, vw, vh - bottomSafe - 62f, toastMessage!!)
+            drawToast(canvas, vw, vh, topSafe, bottomSafe, leftSafe, rightSafe, toastMessage!!)
         }
     }
 
@@ -1183,9 +1203,9 @@ class GameRenderer(
         val availBarW = safeW
         val muteW = 42f * barDp
         val leftBarW = minOf(availBarW - muteW - gap, 404f * barDp)
-        val dailyW = leftBarW * 0.26f
-        val shopW = leftBarW * 0.27f
-        val trophyW = leftBarW * 0.19f
+        val dailyW = leftBarW * 0.24f
+        val shopW = leftBarW * 0.24f
+        val trophyW = leftBarW * 0.17f
         val wxW = leftBarW - dailyW - shopW - trophyW - gap * 3f
 
         var bx = leftSafe
@@ -1273,34 +1293,34 @@ class GameRenderer(
 
         if (isLandscape) {
             // 2-column Landscape Arcade Deck: Left (Logo + Center-Stage START RUN + Perk) | Right (6 Heroes + 4 Modes)
-            val ldp = minOf(safeW / 560f, bodyAvailH / 176f)
+            // Keep left column tucked higher in the sky so the running hero & pet remain visible on the grass below!
+            val ldp = minOf(safeW / 560f, bodyAvailH / 186f)
             val colGap = 14f * ldp
             val leftW = (safeW - colGap) * 0.44f
             val rightW = safeW - colGap - leftW
             val leftCx = leftSafe + leftW / 2f
             val rightLeft = leftSafe + leftW + colGap
 
-            val logoW = minOf(leftW, 232f * ldp)
+            val logoW = minOf(leftW, 218f * ldp)
             val logoH = logoW * (116f / 420f)
-            val startH = 48f * ldp
-            val perkH = 20f * ldp
-            val leftStackH = logoH + 10f * ldp + startH + 8f * ldp + perkH
-            val leftTopY = bodyTop + (bodyAvailH - leftStackH) / 2f
+            val startH = 44f * ldp
+            val perkH = 19f * ldp
+            val leftTopY = bodyTop + 4f * ldp
 
             drawTitleLogo(c, leftCx - logoW / 2f, leftTopY, logoW, logoH)
 
-            val startY = leftTopY + logoH + 10f * ldp
+            val startY = leftTopY + logoH + 8f * ldp
             val startRect = RectF(leftSafe, startY, leftSafe + leftW, startY + startH)
             strokePaint.color = Color.argb(startPulseAlpha, 255, 224, 92)
             strokePaint.strokeWidth = 2.5f * ldp
             c.drawRect(startRect.left - 3f * ldp, startRect.top - 3f * ldp, startRect.right + 3f * ldp, startRect.bottom + 3f * ldp, strokePaint)
-            drawPixelButtonPrimary(c, startRect, Strings.startRun(lang), 12.5f * ldp, ldp, icon = PixelSprites.UiIcon.PLAY_DARK)
+            drawPixelButtonPrimary(c, startRect, Strings.startRun(lang), 12f * ldp, ldp, icon = PixelSprites.UiIcon.PLAY_DARK)
             buttons.add(HitButton(UiAction.START_RUN, startRect))
 
-            val perkY = startY + startH + 8f * ldp
+            val perkY = startY + startH + 6f * ldp
             paint.color = 0xC0111324.toInt()
             c.drawRect(leftSafe, perkY, leftSafe + leftW, perkY + perkH, paint)
-            drawFittedUiText(c, perkText, leftCx, perkY + 13.5f * ldp, 7.4f * ldp, leftW - 8f * ldp, 0xFF78F0A8.toInt())
+            drawFittedUiText(c, perkText, leftCx, perkY + 13f * ldp, 7.2f * ldp, leftW - 8f * ldp, 0xFF78F0A8.toInt())
 
             val heroRowH = 34f * ldp
             val heroRowGap = 5f * ldp
@@ -1353,7 +1373,7 @@ class GameRenderer(
             val deckH = startH + 12f * dp + modeH + 9f * dp + (heroRowH * 2f + heroRowGap) + 7f * dp + perkH
 
             val worldScale = vw / engine.worldWidth
-            val worldOffsetY = (vh - engine.worldHeight * worldScale) / 2f
+            val worldOffsetY = computeWorldOffsetY(vw, vh, true, engine, worldScale)
             val screenGroundY = worldOffsetY + engine.groundY * worldScale
             val minDeckTop = logoY + logoH + 12f * dp
             val maxDeckTop = (vh - bottomSafe - deckH - 8f * dp).coerceAtLeast(minDeckTop)
@@ -1403,6 +1423,12 @@ class GameRenderer(
         }
     }
 
+    private fun expandHitRect(r: RectF, minSize: Float): RectF {
+        val padX = ((minSize - r.width()) / 2f).coerceAtLeast(0f)
+        val padY = ((minSize - r.height()) / 2f).coerceAtLeast(0f)
+        return RectF(r.left - padX, r.top - padY, r.right + padX, r.bottom + padY)
+    }
+
     private fun drawWeatherModal(
         c: Canvas,
         vw: Float,
@@ -1418,58 +1444,73 @@ class GameRenderer(
         c.drawRect(0f, 0f, vw, vh, paint)
         val availW = (vw - leftSafe - rightSafe - 16f).coerceAtLeast(200f)
         val availH = (vh - topSafe - bottomSafe - 12f).coerceAtLeast(180f)
-        val dp = minOf(availW / 336f, availH / 456f)
+        val dp = minOf(availW / 336f, availH / 382f)
         val cx = leftSafe + (vw - leftSafe - rightSafe) / 2f
         val panelW = 336f * dp
-        val panelH = 456f * dp
+        val panelH = 382f * dp
         val topY = topSafe + (vh - topSafe - bottomSafe - panelH) / 2f
         val panelRect = RectF(cx - panelW / 2f, topY, cx + panelW / 2f, topY + panelH)
+        activeModalPanelRect = panelRect
         drawPixelPanel(c, panelRect, dp)
 
-        // Header + Winter Theme toggle (crisp 8-bit Snowflake icon!) + X close
-        drawShadowDisplayText(c, Strings.weatherTitle(lang), panelRect.left + 16f * dp, topY + 34f * dp, 11f * dp, 0xFF78E8FF.toInt(), dp, Paint.Align.LEFT)
-        val winterRect = RectF(panelRect.right - 134f * dp, topY + 12f * dp, panelRect.right - 52f * dp, topY + 42f * dp)
-        drawModePill(c, winterRect, if (engine.winterTheme) "  WINTER" else "CLASSIC", engine.winterTheme, dp)
-        if (engine.winterTheme) {
-            PixelSprites.drawUiIcon(c, PixelSprites.UiIcon.SNOW, winterRect.left + 6f * dp, winterRect.centerY() - 5f * dp, 1.0f * dp)
-        }
+        // Header + Winter Theme toggle (crisp centered 8-bit Snowflake icon!) + X close (40dp hit target)
+        drawShadowDisplayText(
+            c,
+            Strings.weatherTitle(lang),
+            panelRect.left + 16f * dp,
+            topY + 33f * dp,
+            11f * dp,
+            0xFF78E8FF.toInt(),
+            dp,
+            Paint.Align.LEFT,
+            maxW = panelW - 156f * dp,
+        )
+        val winterRect = RectF(panelRect.right - 134f * dp, topY + 12f * dp, panelRect.right - 52f * dp, topY + 40f * dp)
+        drawModePill(
+            c = c,
+            rect = winterRect,
+            label = if (engine.winterTheme) "WINTER" else "CLASSIC",
+            selected = engine.winterTheme,
+            dp = dp,
+            icon = if (engine.winterTheme) PixelSprites.UiIcon.SNOW else null,
+        )
         buttons.add(HitButton(UiAction.TOGGLE_WINTER_THEME, winterRect))
-        val closeRect = RectF(panelRect.right - 46f * dp, topY + 12f * dp, panelRect.right - 14f * dp, topY + 42f * dp)
+        val closeRect = RectF(panelRect.right - 46f * dp, topY + 12f * dp, panelRect.right - 14f * dp, topY + 40f * dp)
         drawPixelButtonSecondary(c, closeRect, "X", 10f * dp, dp)
-        buttons.add(HitButton(UiAction.CLOSE_WEATHER, closeRect))
+        buttons.add(HitButton(UiAction.CLOSE_WEATHER, expandHitRect(closeRect, 40f * dp)))
 
         val innerW = panelW - 32f * dp
         val leftX = cx - innerW / 2f
 
         // Section 1: Day / Night Cycle
-        var curY = topY + 62f * dp
+        var curY = topY + 58f * dp
         displayPaint.textAlign = Paint.Align.LEFT
         displayPaint.textSize = 8.5f * dp
         displayPaint.color = 0xFFFFE05C.toInt()
         c.drawText("DAY / NIGHT CYCLE", leftX, curY, displayPaint)
-        curY += 10f * dp
+        curY += 8f * dp
         val todW = (innerW - 12f * dp) / 3f
         for (i in TOD_OPTIONS.indices) {
             val (tod, act) = TOD_OPTIONS[i]
-            val r = RectF(leftX + i * (todW + 6f * dp), curY, leftX + i * (todW + 6f * dp) + todW, curY + 32f * dp)
+            val r = RectF(leftX + i * (todW + 6f * dp), curY, leftX + i * (todW + 6f * dp) + todW, curY + 30f * dp)
             drawModePill(c, r, tod.label, engine.timeOfDayMode == tod, dp)
             buttons.add(HitButton(act, r))
         }
 
         // Section 2: Weather Condition (AUTO + 5 Manual presets)
-        curY += 50f * dp
+        curY += 46f * dp
         displayPaint.textAlign = Paint.Align.LEFT
         displayPaint.textSize = 8.5f * dp
         displayPaint.color = 0xFFFFE05C.toInt()
         c.drawText("WEATHER ENGINE", leftX, curY, displayPaint)
-        curY += 10f * dp
+        curY += 8f * dp
         val wxColW = (innerW - 10f * dp) / 3f
         for (i in 0 until 6) {
             val col = i % 3
             val row = i / 3
             val rx = leftX + col * (wxColW + 5f * dp)
-            val ry = curY + row * 36f * dp
-            val r = RectF(rx, ry, rx + wxColW, ry + 30f * dp)
+            val ry = curY + row * 34f * dp
+            val r = RectF(rx, ry, rx + wxColW, ry + 29f * dp)
             val label: String
             val active: Boolean
             val act: UiAction
@@ -1509,26 +1550,27 @@ class GameRenderer(
             buttons.add(HitButton(act, r))
         }
 
-        // Section 3: Live Open-Meteo GPS Sync + Preset Cities
-        curY += 86f * dp
+        // Section 3: Live Open-Meteo GPS Sync + 6 Preset Cities (clean 3x2 grid!)
+        curY += 80f * dp
         displayPaint.textAlign = Paint.Align.LEFT
         displayPaint.textSize = 8.5f * dp
         displayPaint.color = 0xFFFFE05C.toInt()
         c.drawText("LIVE SYNC (OPEN-METEO)", leftX, curY, displayPaint)
-        curY += 10f * dp
+        curY += 8f * dp
 
-        val gpsRect = RectF(leftX, curY, leftX + innerW, curY + 42f * dp)
-        drawPixelButtonPrimary(c, gpsRect, "DETECT DEVICE GPS", 10f * dp, dp)
+        val gpsRect = RectF(leftX, curY, leftX + innerW, curY + 38f * dp)
+        drawPixelButtonPrimary(c, gpsRect, "DETECT DEVICE GPS", 9.5f * dp, dp)
         buttons.add(HitButton(UiAction.DETECT_GPS_WEATHER, gpsRect))
 
-        // Preset Cities row
-        curY += 52f * dp
+        // Preset Cities (3x2 full grid)
+        curY += 46f * dp
         val cityW = (innerW - 8f * dp) / 3f
         for (i in WeatherService.PRESET_CITIES.indices) {
+            if (i >= CITY_ACTIONS.size) break
             val col = i % 3
             val row = i / 3
             val rx = leftX + col * (cityW + 4f * dp)
-            val ry = curY + row * 34f * dp
+            val ry = curY + row * 33f * dp
             val r = RectF(rx, ry, rx + cityW, ry + 28f * dp)
             val city = WeatherService.PRESET_CITIES[i]
             val active = engine.weatherSource == WeatherSource.LIVE && engine.liveLocationName == city.label
@@ -1542,7 +1584,7 @@ class GameRenderer(
         } else {
             "Tap GPS or pick a city for real-time weather!"
         }
-        drawFittedUiText(c, status, cx, panelRect.bottom - 18f * dp, 9.5f * dp, innerW, 0xFF78F0A8.toInt())
+        drawFittedUiText(c, status, cx, panelRect.bottom - 14f * dp, 9.2f * dp, innerW, 0xFF78F0A8.toInt())
     }
 
     /**
@@ -1646,22 +1688,69 @@ class GameRenderer(
         c.drawText(hero.displayName, spX + 21f * dp, baseline, displayPaint)
     }
 
-    private fun drawModePill(c: Canvas, rect: RectF, label: String, selected: Boolean, dp: Float) {
-        paint.color = if (selected) 0xFF293568.toInt() else 0xFF12162D.toInt()
+    private fun drawModePill(
+        c: Canvas,
+        rect: RectF,
+        label: String,
+        selected: Boolean,
+        dp: Float,
+        icon: PixelSprites.UiIcon? = null,
+        accentColor: Int = 0xFFFFE05C.toInt(),
+        owned: Boolean = false,
+        dimmed: Boolean = false,
+    ) {
+        paint.color = when {
+            selected -> 0xFF293568.toInt()
+            owned -> 0xFF16203D.toInt()
+            dimmed -> 0xFF0E1122.toInt()
+            else -> 0xFF12162D.toInt()
+        }
         c.drawRect(rect, paint)
-        strokePaint.color = if (selected) 0xFFFFE05C.toInt() else 0xFF3A467A.toInt()
+        strokePaint.color = when {
+            selected -> accentColor
+            owned -> 0xFF56C4A4.toInt()
+            dimmed -> 0xFF27304F.toInt()
+            else -> 0xFF3A467A.toInt()
+        }
         strokePaint.strokeWidth = 2f * dp
         c.drawRect(rect, strokePaint)
-        uiPaint.textAlign = Paint.Align.CENTER
+
+        val textColor = when {
+            selected -> if (accentColor == 0xFFFFE05C.toInt()) 0xFFFFF4A8.toInt() else accentColor
+            owned -> 0xFFD8F6EE.toInt()
+            dimmed -> 0xFF647096.toInt()
+            else -> 0xFFA2B0D8.toInt()
+        }
+
         uiPaint.textSize = 8.5f * dp
         val maxW = (rect.width() - 8f * dp).coerceAtLeast(12f)
-        val measured = uiPaint.measureText(label)
-        if (measured > maxW && measured > 0f) {
-            uiPaint.textSize *= (maxW / measured)
+        if (icon != null) {
+            val iconScale = (8.5f * dp * 1.1f) / icon.rows
+            val iconW = icon.cols * iconScale
+            val iconGap = 3.5f * dp
+            var measured = uiPaint.measureText(label)
+            if (iconW + iconGap + measured > maxW && measured > 0f) {
+                val availTextW = (maxW - iconW - iconGap).coerceAtLeast(8f)
+                uiPaint.textSize *= (availTextW / measured).coerceAtMost(1f)
+                measured = uiPaint.measureText(label)
+            }
+            val startX = rect.centerX() - (iconW + iconGap + measured) / 2f
+            val iy = rect.centerY() - (icon.rows * iconScale) / 2f
+            PixelSprites.drawUiIcon(c, icon, startX, iy, iconScale)
+            uiPaint.textAlign = Paint.Align.LEFT
+            uiPaint.color = textColor
+            val baseline = rect.centerY() - (uiPaint.descent() + uiPaint.ascent()) / 2f
+            c.drawText(label, startX + iconW + iconGap, baseline, uiPaint)
+        } else {
+            uiPaint.textAlign = Paint.Align.CENTER
+            val measured = uiPaint.measureText(label)
+            if (measured > maxW && measured > 0f) {
+                uiPaint.textSize *= (maxW / measured)
+            }
+            uiPaint.color = textColor
+            val baseline = rect.centerY() - (uiPaint.descent() + uiPaint.ascent()) / 2f
+            c.drawText(label, rect.centerX(), baseline, uiPaint)
         }
-        uiPaint.color = if (selected) 0xFFFFF4A8.toInt() else 0xFFA2B0D8.toInt()
-        val baseline = rect.centerY() - (uiPaint.descent() + uiPaint.ascent()) / 2f
-        c.drawText(label, rect.centerX(), baseline, uiPaint)
     }
 
     private fun drawPlayingHud(
@@ -1679,6 +1768,7 @@ class GameRenderer(
         showTouchButtons: Boolean,
     ) {
         val dp = minOf(vw, vh) / 360f
+        val isLandscape = vw > vh
         val hudLeft = leftSafe + 8f * dp
         val hudRight = vw - rightSafe - 4f * dp
         val hudCx = leftSafe + (vw - leftSafe - rightSafe) / 2f
@@ -1697,6 +1787,9 @@ class GameRenderer(
         hudStatsBuilder.append("LV ").append(engine.level).append(" · ").append(engine.distance.toInt()).append("M · ").append(engine.runCoins).append('C')
         uiPaint.textAlign = Paint.Align.LEFT
         uiPaint.textSize = 11f * dp
+        // 1.5dp drop shadow ensures crisp contrast over bright Winter / Sunlit skies!
+        uiPaint.color = 0xFF0F1120.toInt()
+        c.drawText(hudStatsBuilder, 0, hudStatsBuilder.length, hudLeft + 1.5f * dp, topSafe + 43.5f * dp, uiPaint)
         uiPaint.color = 0xFFFFE05C.toInt()
         c.drawText(hudStatsBuilder, 0, hudStatsBuilder.length, hudLeft, topSafe + 42f * dp, uiPaint)
 
@@ -1731,6 +1824,8 @@ class GameRenderer(
         }
         if (activePillsBuilder.isNotEmpty()) {
             uiPaint.textSize = 10f * dp
+            uiPaint.color = 0xFF0F1120.toInt()
+            c.drawText(activePillsBuilder, 0, activePillsBuilder.length, hudLeft + 1.5f * dp, topSafe + 81.5f * dp, uiPaint)
             uiPaint.color = 0xFF78E8FF.toInt()
             c.drawText(activePillsBuilder, 0, activePillsBuilder.length, hudLeft, topSafe + 80f * dp, uiPaint)
         }
@@ -1765,13 +1860,59 @@ class GameRenderer(
             c.drawText(cbLabel, cbX + cbW / 2f, cbBaseline, displayPaint)
         }
 
-        // Retro Level-Up / Biome / Boss / Daily Seed Banner (shifts below activePills when present!)
+        // Top-center Boss HUD Bar (compact segmented bar, stays clear of top corners!)
+        var bannerTopY = topSafe + (if (activePillsBuilder.isNotEmpty()) 92f else 78f) * dp
+        engine.activeBoss?.let { boss ->
+            val bossW = minOf(vw - leftSafe - rightSafe - 24f * dp, 214f * dp)
+            val bossH = 26f * dp
+            val bossX = hudCx - bossW / 2f
+            val bossY = if (isLandscape) topSafe + 4f * dp else bannerTopY
+            paint.color = 0xE6121526.toInt()
+            c.drawRect(bossX, bossY, bossX + bossW, bossY + bossH, paint)
+            strokePaint.color = if (boss.enraged) 0xFFFF38C8.toInt() else 0xFFFF5068.toInt()
+            strokePaint.strokeWidth = 2f * dp
+            c.drawRect(bossX, bossY, bossX + bossW, bossY + bossH, strokePaint)
+
+            val bossTitle = if (boss.enraged) "${boss.kind.displayName} (ENRAGED)" else boss.kind.displayName
+            displayPaint.textAlign = Paint.Align.CENTER
+            displayPaint.textSize = 7.2f * dp
+            val maxBossTitleW = bossW - 12f * dp
+            val measBossTitle = displayPaint.measureText(bossTitle)
+            if (measBossTitle > maxBossTitleW && measBossTitle > 0f) {
+                displayPaint.textSize *= (maxBossTitleW / measBossTitle)
+            }
+            displayPaint.color = if (boss.enraged) 0xFFFF88E8.toInt() else 0xFFFFB0BC.toInt()
+            c.drawText(bossTitle, hudCx, bossY + 11.5f * dp, displayPaint)
+
+            // Segmented HP bar
+            val segGap = 2.5f * dp
+            val segCount = boss.maxHp.coerceAtLeast(1)
+            val barLeft = bossX + 6f * dp
+            val barTotalW = bossW - 12f * dp
+            val segW = (barTotalW - segGap * (segCount - 1)) / segCount
+            for (s in 0 until segCount) {
+                val sx = barLeft + s * (segW + segGap)
+                paint.color = if (s < boss.hp) {
+                    if (boss.enraged) 0xFFFF38C8.toInt() else 0xFFFF4868.toInt()
+                } else {
+                    0xFF222846.toInt()
+                }
+                c.drawRect(sx, bossY + 16f * dp, sx + segW, bossY + bossH - 4f * dp, paint)
+            }
+            if (!isLandscape) {
+                bannerTopY = bossY + bossH + 6f * dp
+            } else {
+                bannerTopY = maxOf(bannerTopY, bossY + bossH + 8f * dp)
+            }
+        }
+
+        // Retro Level-Up / Biome / Boss / Daily Seed Banner (shifts cleanly below activePills & Boss HUD!)
         engine.bannerText?.let { bTxt ->
             if (engine.bannerTimer > 0f) {
                 val bW = minOf(vw - leftSafe - rightSafe - 16f * dp, 268f * dp)
                 val bH = 28f * dp
                 val bX = hudCx - bW / 2f
-                val bY = topSafe + (if (activePillsBuilder.isNotEmpty()) 92f else 78f) * dp
+                val bY = bannerTopY
                 paint.color = 0xE6121526.toInt()
                 c.drawRect(bX, bY, bX + bW, bY + bH, paint)
                 strokePaint.color = engine.bannerColor
@@ -1805,10 +1946,10 @@ class GameRenderer(
         buttons.add(HitButton(UiAction.TOGGLE_PAUSE, pauseRect))
         buttons.add(HitButton(UiAction.TOGGLE_MUTE, muteRect))
 
-        // Bottom touch pads (hidden when user toggles BTNS OFF; swapped when Left-Handed is ON)
+        // Bottom touch pads (hidden when user toggles BTNS OFF; compact & translucent in Landscape so hero stays clear!)
         if (showTouchButtons) {
-            val padW = 108f * dp
-            val padH = 56f * dp
+            val padW = (if (isLandscape) 88f else 108f) * dp
+            val padH = (if (isLandscape) 46f else 56f) * dp
             val padY = vh - bottomSafe - padH
             val leftPadX = leftSafe + 6f * dp
             val rightPadX = vw - rightSafe - 6f * dp - padW
@@ -1816,8 +1957,19 @@ class GameRenderer(
             val rightRect = RectF(rightPadX, padY, rightPadX + padW, padY + padH)
             val duckRect = if (leftHanded) rightRect else leftRect
             val jumpRect = if (leftHanded) leftRect else rightRect
-            drawPixelButtonSecondary(c, duckRect, Strings.duckBtn(lang), 11f * dp, dp)
-            drawPixelButtonPrimary(c, jumpRect, Strings.jumpBtn(lang), 12f * dp, dp)
+
+            val padLayer = if (isLandscape) {
+                @Suppress("DEPRECATION")
+                c.saveLayerAlpha(0f, padY - 6f * dp, vw, vh, 185)
+            } else {
+                -1
+            }
+            val btnTextSz = (if (isLandscape) 10f else 11.5f) * dp
+            drawPixelButtonSecondary(c, duckRect, Strings.duckBtn(lang), btnTextSz, dp)
+            drawPixelButtonPrimary(c, jumpRect, Strings.jumpBtn(lang), btnTextSz + 0.5f * dp, dp)
+            if (padLayer != -1) {
+                c.restoreToCount(padLayer)
+            }
             buttons.add(HitButton(UiAction.DUCK_BTN, duckRect))
             buttons.add(HitButton(UiAction.JUMP_BTN, jumpRect))
         }
@@ -1849,9 +2001,10 @@ class GameRenderer(
         val panelH = 332f * dp
         val topY = topSafe + (vh - topSafe - bottomSafe - panelH) / 2f
         val panelRect = RectF(cx - panelW / 2f, topY, cx + panelW / 2f, topY + panelH)
+        activeModalPanelRect = panelRect
         drawPixelPanel(c, panelRect, dp)
 
-        drawShadowDisplayText(c, Strings.paused(lang), cx, topY + 34f * dp, 17f * dp, 0xFFFFE05C.toInt(), dp)
+        drawShadowDisplayText(c, Strings.paused(lang), cx, topY + 34f * dp, 17f * dp, 0xFFFFE05C.toInt(), dp, maxW = panelW - 32f * dp)
 
         val innerW = panelW - 32f * dp
         val leftX = cx - innerW / 2f
@@ -1884,20 +2037,20 @@ class GameRenderer(
             buttons.add(HitButton(row1[i].third, r))
         }
 
-        // Row 2 toggles: BTNS ON/OFF (hide bottom DUCK/JUMP), L-HAND/R-HAND, EN/RO
+        // Row 2 toggles: BTNS ON/OFF (binary on/off), L-HAND/R-HAND & LANG (neutral cyan selector pills!)
         val row2Y = topY + 234f * dp
         val toggle3W = (innerW - toggleGap * 2f) / 3f
-        val row2 = listOf(
-            Triple(if (showTouchButtons) "BTNS ON" else "BTNS OFF", showTouchButtons, UiAction.TOGGLE_TOUCH_BTNS),
-            Triple(if (leftHanded) "L-HAND" else "R-HAND", leftHanded, UiAction.TOGGLE_LEFT_HAND),
-            Triple("LANG: ${lang.code}", lang == AppLang.RO, UiAction.TOGGLE_LANG),
-        )
-        for (i in row2.indices) {
-            val rx = leftX + i * (toggle3W + toggleGap)
-            val r = RectF(rx, row2Y, rx + toggle3W, row2Y + 32f * dp)
-            drawModePill(c, r, row2[i].first, row2[i].second, dp)
-            buttons.add(HitButton(row2[i].third, r))
-        }
+        val btnsRect = RectF(leftX, row2Y, leftX + toggle3W, row2Y + 32f * dp)
+        drawModePill(c, btnsRect, if (showTouchButtons) "BTNS ON" else "BTNS OFF", showTouchButtons, dp)
+        buttons.add(HitButton(UiAction.TOGGLE_TOUCH_BTNS, btnsRect))
+
+        val handRect = RectF(leftX + (toggle3W + toggleGap), row2Y, leftX + (toggle3W + toggleGap) + toggle3W, row2Y + 32f * dp)
+        drawModePill(c, handRect, if (leftHanded) "L-HAND" else "R-HAND", true, dp, accentColor = 0xFF78E8FF.toInt())
+        buttons.add(HitButton(UiAction.TOGGLE_LEFT_HAND, handRect))
+
+        val langRect = RectF(leftX + 2f * (toggle3W + toggleGap), row2Y, leftX + innerW, row2Y + 32f * dp)
+        drawModePill(c, langRect, "LANG: ${lang.code}", true, dp, accentColor = 0xFF78E8FF.toInt())
+        buttons.add(HitButton(UiAction.TOGGLE_LANG, langRect))
 
         // Row 3: Clipboard Save Code Export / Import
         val row3Y = topY + 276f * dp
@@ -1926,47 +2079,71 @@ class GameRenderer(
         c.drawRect(0f, 0f, vw, vh, paint)
         val availW = (vw - leftSafe - rightSafe - 16f).coerceAtLeast(180f)
         val availH = (vh - topSafe - bottomSafe - 12f).coerceAtLeast(180f)
-        val dp = minOf(availW / 330f, availH / 352f)
+        val snap = engine.lastRun
+        val hasTrophy = meta.newlyUnlockedTrophies.isNotEmpty()
+        val hasNewBest = snap?.isNewBest == true
+        val basePanelH = if (hasTrophy && hasNewBest) 368f else 352f
+        val dp = minOf(availW / 330f, availH / basePanelH)
         val cx = leftSafe + (vw - leftSafe - rightSafe) / 2f
         val panelW = 330f * dp
-        val panelH = 352f * dp
+        val panelH = basePanelH * dp
         val topY = topSafe + (vh - topSafe - bottomSafe - panelH) / 2f
-        val snap = engine.lastRun
+        val innerW = panelW - 32f * dp
 
         val panelRect = RectF(cx - panelW / 2f, topY, cx + panelW / 2f, topY + panelH)
         drawPixelPanel(c, panelRect, dp)
 
-        drawShadowDisplayText(c, Strings.runOver(lang), cx, topY + 42f * dp, 16f * dp, 0xFFFF6878.toInt(), dp)
+        drawShadowDisplayText(c, Strings.runOver(lang), cx, topY + 40f * dp, 16f * dp, 0xFFFF6878.toInt(), dp, maxW = innerW)
 
-        if (meta.newlyUnlockedTrophies.isNotEmpty()) {
-            val tText = Strings.trophyUnlocked(lang, meta.newlyUnlockedTrophies.first().title)
+        var badgeY = topY + 60f * dp
+        if (hasNewBest) {
+            displayPaint.textAlign = Paint.Align.CENTER
+            displayPaint.textSize = 8.5f * dp
+            val nbText = Strings.newBest(lang)
+            val nbMeas = displayPaint.measureText(nbText)
+            if (nbMeas > innerW && nbMeas > 0f) {
+                displayPaint.textSize *= (innerW / nbMeas)
+            }
+            displayPaint.color = 0xFF78F0A8.toInt()
+            c.drawText(nbText, cx, badgeY, displayPaint)
+            badgeY += 16f * dp
+        }
+        if (hasTrophy) {
+            val extra = meta.newlyUnlockedTrophies.size - 1
+            val rawT = Strings.trophyUnlocked(lang, meta.newlyUnlockedTrophies.first().title)
+            val tText = if (extra > 0) "$rawT (+$extra)" else rawT
             uiPaint.textAlign = Paint.Align.LEFT
             uiPaint.textSize = 9.5f * dp
             uiPaint.color = 0xFFFFE05C.toInt()
-            val tw = uiPaint.measureText(tText)
-            val iconS = 1.2f * dp
-            val totalW = 10f * iconS + 5f * dp + tw
-            val startX = cx - totalW / 2f
-            PixelSprites.drawUiIcon(c, PixelSprites.UiIcon.TROPHY, startX, topY + 53f * dp, iconS)
-            c.drawText(tText, startX + 10f * iconS + 5f * dp, topY + 64f * dp, uiPaint)
-        } else if (snap?.isNewBest == true) {
-            displayPaint.textAlign = Paint.Align.CENTER
-            displayPaint.textSize = 8.5f * dp
-            displayPaint.color = 0xFF78F0A8.toInt()
-            c.drawText(Strings.newBest(lang), cx, topY + 63f * dp, displayPaint)
+            val iconS = 1.15f * dp
+            val iconW = 10f * iconS
+            val gapW = 5f * dp
+            var tw = uiPaint.measureText(tText)
+            val maxTextW = (innerW - iconW - gapW).coerceAtLeast(40f)
+            if (tw > maxTextW && tw > 0f) {
+                uiPaint.textSize *= (maxTextW / tw)
+                tw = uiPaint.measureText(tText)
+            }
+            val startX = cx - (iconW + gapW + tw) / 2f
+            PixelSprites.drawUiIcon(c, PixelSprites.UiIcon.TROPHY, startX, badgeY - 10f * dp, iconS)
+            c.drawText(tText, startX + iconW + gapW, badgeY, uiPaint)
+            badgeY += 14f * dp
         }
 
-        // 3-stat readout row (exact v3.0.3 layout)
-        val statY = topY + 86f * dp
+        // 3-stat readout row (auto-fitted & comma-formatted so high scores never overlap!)
+        val statY = maxOf(topY + 86f * dp, badgeY + 12f * dp)
         paint.color = 0xFF303A68.toInt()
         c.drawRect(panelRect.left + 16f * dp, statY - 12f * dp, panelRect.right - 16f * dp, statY - 10f * dp, paint)
         c.drawRect(panelRect.left + 16f * dp, statY + 42f * dp, panelRect.right - 16f * dp, statY + 44f * dp, paint)
 
-        val colW = (panelW - 32f * dp) / 3f
+        val colW = innerW / 3f
+        val scoreNum = snap?.score ?: engine.score.toInt()
+        val bestNum = snap?.bestScore ?: engine.bestScore
+        val distNum = snap?.distance ?: 0
         val cols = listOf(
-            Triple(Strings.score(lang), "${snap?.score ?: engine.score.toInt()}", 0xFFFFFFFF.toInt()),
-            Triple(Strings.best(lang), "${snap?.bestScore ?: engine.bestScore}", 0xFFFFE05C.toInt()),
-            Triple(Strings.dist(lang), "${snap?.distance ?: 0}M", 0xFF78E8FF.toInt()),
+            Triple(Strings.score(lang), String.format(Locale.US, "%,d", scoreNum), 0xFFFFFFFF.toInt()),
+            Triple(Strings.best(lang), String.format(Locale.US, "%,d", bestNum), 0xFFFFE05C.toInt()),
+            Triple(Strings.dist(lang), "${String.format(Locale.US, "%,d", distNum)}M", 0xFF78E8FF.toInt()),
         )
         for (i in cols.indices) {
             val colCx = panelRect.left + 16f * dp + colW * (i + 0.5f)
@@ -1976,27 +2153,31 @@ class GameRenderer(
             c.drawText(cols[i].first, colCx, statY + 6f * dp, uiPaint)
             displayPaint.textAlign = Paint.Align.CENTER
             displayPaint.textSize = 13f * dp
+            val valMaxW = (colW - 6f * dp).coerceAtLeast(24f)
+            val valMeas = displayPaint.measureText(cols[i].second)
+            if (valMeas > valMaxW && valMeas > 0f) {
+                displayPaint.textSize *= (valMaxW / valMeas)
+            }
             displayPaint.color = cols[i].third
             c.drawText(cols[i].second, colCx, statY + 30f * dp, displayPaint)
         }
 
-        uiPaint.textAlign = Paint.Align.CENTER
-        uiPaint.textSize = 11f * dp
-        uiPaint.color = 0xFFE4EAF8.toInt()
-        c.drawText(
+        drawFittedUiText(
+            c,
             Strings.runStatsSummary(lang, snap?.coins ?: 0, snap?.stomps ?: 0, snap?.bossesDefeated ?: 0),
             cx,
-            statY + 66f * dp,
-            uiPaint,
+            statY + 65f * dp,
+            10.8f * dp,
+            innerW,
+            0xFFE4EAF8.toInt(),
         )
 
-        val innerW = panelW - 32f * dp
-        val cardBtnRect = RectF(cx - innerW / 2f, statY + 82f * dp, cx + innerW / 2f, statY + 126f * dp)
+        val cardBtnRect = RectF(cx - innerW / 2f, statY + 80f * dp, cx + innerW / 2f, statY + 124f * dp)
         drawPixelButtonSecondary(c, cardBtnRect, Strings.viewCard(lang), 9f * dp, dp, textColor = 0xFFFFE05C.toInt())
         buttons.add(HitButton(UiAction.VIEW_RUN_CARD, cardBtnRect))
 
-        val retryRect = RectF(cx - innerW / 2f, statY + 140f * dp, cx + innerW / 2f, statY + 190f * dp)
-        val titleRect = RectF(cx - innerW / 2f, statY + 202f * dp, cx + innerW / 2f, statY + 244f * dp)
+        val retryRect = RectF(cx - innerW / 2f, statY + 136f * dp, cx + innerW / 2f, statY + 184f * dp)
+        val titleRect = RectF(cx - innerW / 2f, statY + 196f * dp, cx + innerW / 2f, statY + 236f * dp)
         drawPixelButtonPrimary(c, retryRect, Strings.tryAgain(lang), 12.5f * dp, dp, icon = PixelSprites.UiIcon.PLAY_DARK)
         drawPixelButtonSecondary(c, titleRect, Strings.title(lang), 11f * dp, dp, icon = PixelSprites.UiIcon.HOME)
         buttons.add(HitButton(UiAction.RESTART, retryRect))
@@ -2018,44 +2199,105 @@ class GameRenderer(
         c.drawRect(0f, 0f, vw, vh, paint)
         val availW = (vw - leftSafe - rightSafe - 16f).coerceAtLeast(180f)
         val availH = (vh - topSafe - bottomSafe - 12f).coerceAtLeast(180f)
-        val dp = minOf(availW / 330f, availH / 500f)
         val cx = leftSafe + (vw - leftSafe - rightSafe) / 2f
-        val panelW = 330f * dp
-        val panelH = 500f * dp
-        val topY = topSafe + (vh - topSafe - bottomSafe - panelH) / 2f
-
-        val panelRect = RectF(cx - panelW / 2f, topY, cx + panelW / 2f, topY + panelH)
-        drawPixelPanel(c, panelRect, dp)
-
-        // Preview bitmap inside modal (preserving 640:900 aspect ratio)
-        val imgAvailH = panelH - 124f * dp
-        val imgAvailW = panelW - 28f * dp
+        val isLandscape = vw > vh
         val aspect = 640f / 900f
-        val drawH = minOf(imgAvailH, imgAvailW / aspect)
-        val drawW = drawH * aspect
-        val imgRect = RectF(cx - drawW / 2f, topY + 14f * dp, cx + drawW / 2f, topY + 14f * dp + drawH)
-        if (preview != null && !preview.isRecycled) {
-            c.drawBitmap(preview, null, imgRect, bmpPaint)
-            strokePaint.color = 0xFF121324.toInt()
-            strokePaint.strokeWidth = 2f * dp
-            c.drawRect(imgRect, strokePaint)
+
+        if (isLandscape) {
+            // 2-column side-by-side Landscape layout: Card preview on left | Large action buttons on right!
+            val dp = minOf(availW / 480f, availH / 316f)
+            val panelW = 480f * dp
+            val panelH = 316f * dp
+            val topY = topSafe + (vh - topSafe - bottomSafe - panelH) / 2f
+            val panelRect = RectF(cx - panelW / 2f, topY, cx + panelW / 2f, topY + panelH)
+            activeModalPanelRect = panelRect
+            drawPixelPanel(c, panelRect, dp)
+
+            val closeRect = RectF(panelRect.right - 44f * dp, topY + 12f * dp, panelRect.right - 14f * dp, topY + 40f * dp)
+            drawPixelButtonSecondary(c, closeRect, "X", 10f * dp, dp)
+            buttons.add(HitButton(UiAction.CLOSE_RUN_CARD, expandHitRect(closeRect, 40f * dp)))
+
+            val imgAvailH = panelH - 28f * dp
+            val imgAvailW = panelW * 0.48f - 20f * dp
+            val drawH = minOf(imgAvailH, imgAvailW / aspect)
+            val drawW = drawH * aspect
+            val imgLeft = panelRect.left + 16f * dp + (imgAvailW - drawW) / 2f
+            val imgTop = topY + (panelH - drawH) / 2f
+            val imgRect = RectF(imgLeft, imgTop, imgLeft + drawW, imgTop + drawH)
+            if (preview != null && !preview.isRecycled) {
+                c.drawBitmap(preview, null, imgRect, bmpPaint)
+                strokePaint.color = 0xFF121324.toInt()
+                strokePaint.strokeWidth = 2f * dp
+                c.drawRect(imgRect, strokePaint)
+            }
+
+            val rightX = panelRect.left + panelW * 0.50f
+            val rightW = panelRect.right - 16f * dp - rightX
+            drawShadowDisplayText(
+                c,
+                "RUN CARD",
+                rightX,
+                topY + 34f * dp,
+                12.5f * dp,
+                0xFFFFE05C.toInt(),
+                dp,
+                Paint.Align.LEFT,
+                maxW = rightW - 42f * dp,
+            )
+
+            val btnTop = topY + 70f * dp
+            val shareRect = RectF(rightX, btnTop, rightX + rightW, btnTop + 50f * dp)
+            val saveRect = RectF(rightX, btnTop + 64f * dp, rightX + rightW, btnTop + 114f * dp)
+            val backRect = RectF(rightX, btnTop + 132f * dp, rightX + rightW, btnTop + 178f * dp)
+            drawPixelButtonPrimary(c, shareRect, Strings.sharePng(lang), 10.5f * dp, dp)
+            drawPixelButtonSecondary(c, saveRect, Strings.savePng(lang), 10.5f * dp, dp, textColor = 0xFFFFE05C.toInt())
+            drawPixelButtonSecondary(c, backRect, Strings.backToSummary(lang), 8.5f * dp, dp, textColor = 0xFFD0DCFA.toInt())
+            buttons.add(HitButton(UiAction.SHARE_CARD, shareRect))
+            buttons.add(HitButton(UiAction.SAVE_CARD, saveRect))
+            buttons.add(HitButton(UiAction.CLOSE_RUN_CARD, backRect))
+        } else {
+            val dp = minOf(availW / 330f, availH / 512f)
+            val panelW = 330f * dp
+            val panelH = 512f * dp
+            val topY = topSafe + (vh - topSafe - bottomSafe - panelH) / 2f
+
+            val panelRect = RectF(cx - panelW / 2f, topY, cx + panelW / 2f, topY + panelH)
+            activeModalPanelRect = panelRect
+            drawPixelPanel(c, panelRect, dp)
+
+            val closeRect = RectF(panelRect.right - 44f * dp, topY + 12f * dp, panelRect.right - 14f * dp, topY + 40f * dp)
+            drawPixelButtonSecondary(c, closeRect, "X", 10f * dp, dp)
+            buttons.add(HitButton(UiAction.CLOSE_RUN_CARD, expandHitRect(closeRect, 40f * dp)))
+
+            // Preview bitmap inside modal (preserving 640:900 aspect ratio)
+            val imgAvailH = panelH - 150f * dp
+            val imgAvailW = panelW - 28f * dp
+            val drawH = minOf(imgAvailH, imgAvailW / aspect)
+            val drawW = drawH * aspect
+            val imgRect = RectF(cx - drawW / 2f, topY + 46f * dp, cx + drawW / 2f, topY + 46f * dp + drawH)
+            if (preview != null && !preview.isRecycled) {
+                c.drawBitmap(preview, null, imgRect, bmpPaint)
+                strokePaint.color = 0xFF121324.toInt()
+                strokePaint.strokeWidth = 2f * dp
+                c.drawRect(imgRect, strokePaint)
+            }
+
+            // SHARE PNG + SAVE PNG row
+            val btnRowY = imgRect.bottom + 12f * dp
+            val innerW = panelW - 28f * dp
+            val halfW = (innerW - 10f * dp) / 2f
+            val shareRect = RectF(cx - innerW / 2f, btnRowY, cx - innerW / 2f + halfW, btnRowY + 42f * dp)
+            val saveRect = RectF(cx + 5f * dp, btnRowY, cx + innerW / 2f, btnRowY + 42f * dp)
+            drawPixelButtonPrimary(c, shareRect, Strings.sharePng(lang), 9.5f * dp, dp)
+            drawPixelButtonSecondary(c, saveRect, Strings.savePng(lang), 9.5f * dp, dp, textColor = 0xFFFFE05C.toInt())
+            buttons.add(HitButton(UiAction.SHARE_CARD, shareRect))
+            buttons.add(HitButton(UiAction.SAVE_CARD, saveRect))
+
+            // Back button rendered with Press Start 2P (where '←' is natively supported!)
+            val backRect = RectF(cx - innerW / 2f, btnRowY + 50f * dp, cx + innerW / 2f, btnRowY + 84f * dp)
+            drawPixelButtonSecondary(c, backRect, Strings.backToSummary(lang), 8f * dp, dp, textColor = 0xFFD0DCFA.toInt())
+            buttons.add(HitButton(UiAction.CLOSE_RUN_CARD, backRect))
         }
-
-        // SHARE PNG + SAVE PNG row
-        val btnRowY = imgRect.bottom + 12f * dp
-        val innerW = panelW - 28f * dp
-        val halfW = (innerW - 10f * dp) / 2f
-        val shareRect = RectF(cx - innerW / 2f, btnRowY, cx - innerW / 2f + halfW, btnRowY + 42f * dp)
-        val saveRect = RectF(cx + 5f * dp, btnRowY, cx + innerW / 2f, btnRowY + 42f * dp)
-        drawPixelButtonPrimary(c, shareRect, Strings.sharePng(lang), 9.5f * dp, dp)
-        drawPixelButtonSecondary(c, saveRect, Strings.savePng(lang), 9.5f * dp, dp, textColor = 0xFFFFE05C.toInt())
-        buttons.add(HitButton(UiAction.SHARE_CARD, shareRect))
-        buttons.add(HitButton(UiAction.SAVE_CARD, saveRect))
-
-        // Back button rendered with Press Start 2P (where '←' is natively supported!)
-        val backRect = RectF(cx - innerW / 2f, btnRowY + 50f * dp, cx + innerW / 2f, btnRowY + 84f * dp)
-        drawPixelButtonSecondary(c, backRect, Strings.backToSummary(lang), 8f * dp, dp, textColor = 0xFFD0DCFA.toInt())
-        buttons.add(HitButton(UiAction.CLOSE_RUN_CARD, backRect))
     }
 
     private fun drawPixelPanel(c: Canvas, rect: RectF, dp: Float) {
@@ -2079,10 +2321,23 @@ class GameRenderer(
         textSize: Float,
         dp: Float,
         icon: PixelSprites.UiIcon? = null,
+        dimmed: Boolean = false,
     ) {
         val b = 2.5f * dp
         paint.color = 0xFF0D0F1D.toInt()
         c.drawRect(rect.left, rect.top + 4f * dp, rect.right, rect.bottom + 4f * dp, paint)
+        if (dimmed) {
+            paint.color = 0xFF5A6584.toInt()
+            c.drawRect(rect, paint)
+            paint.color = 0xFF39425E.toInt()
+            c.drawRect(rect.left + b, rect.top + b, rect.right - b, rect.bottom - b, paint)
+            paint.color = 0xFF1A2034.toInt()
+            c.drawRect(rect.left + b * 2f, rect.top + b * 2f, rect.right - b, rect.bottom - b, paint)
+            paint.color = 0xFF262D46.toInt()
+            c.drawRect(rect.left + b * 2f, rect.top + b * 2f, rect.right - b * 2f, rect.bottom - b * 2f, paint)
+            drawButtonLabelAndIcon(c, rect, label, textSize, dp, 0xFF8C98BC.toInt(), icon)
+            return
+        }
         paint.color = 0xFFFFF5D6.toInt()
         c.drawRect(rect, paint)
         paint.color = 0xFFFFD872.toInt()
@@ -2180,9 +2435,16 @@ class GameRenderer(
         color: Int,
         dp: Float,
         align: Paint.Align = Paint.Align.CENTER,
+        maxW: Float = 0f,
     ) {
         displayPaint.textAlign = align
         displayPaint.textSize = size
+        if (maxW > 0f) {
+            val meas = displayPaint.measureText(text)
+            if (meas > maxW && meas > 0f) {
+                displayPaint.textSize *= (maxW / meas)
+            }
+        }
         displayPaint.color = 0xFF0F1120.toInt()
         c.drawText(text, x + 2.5f * dp, y + 2.5f * dp, displayPaint)
         displayPaint.color = color
@@ -2209,11 +2471,23 @@ class GameRenderer(
         c.drawText(text, cx, y, uiPaint)
     }
 
-    private fun drawToast(c: Canvas, vw: Float, y: Float, msg: String) {
-        val dp = (vw / 360f).coerceIn(0.75f, 1.8f)
-        val w = minOf(vw - 24f * dp, 324f * dp)
+    private fun drawToast(
+        c: Canvas,
+        vw: Float,
+        vh: Float,
+        topSafe: Float,
+        bottomSafe: Float,
+        leftSafe: Float,
+        rightSafe: Float,
+        msg: String,
+    ) {
+        val dp = (minOf(vw, vh) / 360f).coerceIn(0.75f, 1.8f)
+        val safeW = (vw - leftSafe - rightSafe).coerceAtLeast(180f)
+        val cx = leftSafe + safeW / 2f
+        val w = minOf(safeW - 24f * dp, 324f * dp)
         val h = 30f * dp
-        val rect = RectF(vw / 2f - w / 2f, y - h / 2f, vw / 2f + w / 2f, y + h / 2f)
+        val y = (vh - bottomSafe - 24f * dp).coerceAtLeast(topSafe + 36f * dp)
+        val rect = RectF(cx - w / 2f, y - h / 2f, cx + w / 2f, y + h / 2f)
         paint.color = 0xEE142A26.toInt()
         c.drawRect(rect, paint)
         strokePaint.color = 0xFF78F0A8.toInt()

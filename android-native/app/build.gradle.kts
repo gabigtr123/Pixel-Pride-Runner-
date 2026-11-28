@@ -10,8 +10,8 @@ android {
         applicationId = "com.gabigtr123.pixelstride"
         minSdk = 26
         targetSdk = 37
-        versionCode = 40205
-        versionName = "4.2.5"
+        versionCode = 40206
+        versionName = "4.2.6"
     }
 
     buildTypes {

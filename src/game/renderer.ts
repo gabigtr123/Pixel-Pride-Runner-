@@ -57,20 +57,38 @@ export interface RenderEnvironment {
   nightFactor?: number;
 }
 
-export function getRenderViewport(mode: OrientationMode): RenderViewport {
+export function getRenderViewport(
+  mode: OrientationMode,
+  screenWidth?: number,
+  screenHeight?: number,
+): RenderViewport {
+  const hasScreen =
+    typeof screenWidth === 'number' &&
+    typeof screenHeight === 'number' &&
+    screenWidth > 0 &&
+    screenHeight > 0;
   if (mode === 'portrait') {
+    const width = 300;
+    const height = hasScreen
+      ? Math.max(420, Math.min(680, Math.round(width * (screenHeight / screenWidth))))
+      : 520;
+    const worldOffsetY = Math.max(88, Math.min(180, Math.round((height - 270) * 0.48)));
     return {
       mode: 'portrait',
-      width: 300,
-      height: 520,
+      width,
+      height,
       cameraX: 36,
-      worldOffsetY: 120,
+      worldOffsetY,
     };
   }
+  const height = VIRTUAL_HEIGHT;
+  const width = hasScreen
+    ? Math.max(360, Math.min(600, Math.round(height * (screenWidth / screenHeight))))
+    : VIRTUAL_WIDTH;
   return {
     mode: 'landscape',
-    width: VIRTUAL_WIDTH,
-    height: VIRTUAL_HEIGHT,
+    width,
+    height,
     cameraX: 0,
     worldOffsetY: 0,
   };
@@ -1121,17 +1139,32 @@ function drawParticlesAndPopups(
     ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
   }
 
-  ctx.font = 'bold 7px "Press Start 2P", monospace';
+  ctx.font = '7px "Press Start 2P", monospace';
   ctx.textAlign = 'center';
-  const minTextX = view.cameraX + 36;
-  const maxTextX = view.cameraX + view.width - 36;
+  const placedYs: number[] = [];
   for (let i = 0; i < MAX_FLOATING_TEXTS; i++) {
     const ft = state.floatingTexts[i];
     if (!ft.active) continue;
-    const x = Math.round(Math.min(maxTextX, Math.max(minTextX, ft.x)));
-    const y = Math.round(ft.y);
-    ctx.fillStyle = '#121324';
-    ctx.fillText(ft.text, x + 1, y + 1);
+    const halfW = Math.ceil(ctx.measureText(ft.text).width * 0.5) + 6;
+    const minTextX = view.cameraX + halfW;
+    const maxTextX = view.cameraX + view.width - halfW;
+    const rawX = ft.x === VIRTUAL_WIDTH * 0.5 ? view.cameraX + view.width * 0.5 : ft.x;
+    const x =
+      minTextX <= maxTextX
+        ? Math.round(Math.min(maxTextX, Math.max(minTextX, rawX)))
+        : Math.round(view.cameraX + view.width * 0.5);
+    let y = Math.round(ft.y);
+    for (let j = 0; j < placedYs.length; j++) {
+      if (Math.abs(y - placedYs[j]) < 10) {
+        y = placedYs[j] - 10;
+      }
+    }
+    placedYs.push(y);
+    ctx.fillStyle = '#0D1022';
+    ctx.fillText(ft.text, x - 1, y);
+    ctx.fillText(ft.text, x + 1, y);
+    ctx.fillText(ft.text, x, y - 1);
+    ctx.fillText(ft.text, x, y + 1);
     ctx.fillStyle = ft.color;
     ctx.fillText(ft.text, x, y);
   }
@@ -1142,9 +1175,11 @@ export function renderGameWorld(
   state: GameState,
   mode: OrientationMode = 'landscape',
   env?: RenderEnvironment,
+  screenWidth?: number,
+  screenHeight?: number,
 ): void {
   ctx.imageSmoothingEnabled = false;
-  const view = getRenderViewport(mode);
+  const view = getRenderViewport(mode, screenWidth, screenHeight);
   const winterTheme = Boolean(env?.winterTheme);
   const baseBiome = winterTheme ? WINTER_BIOME_PALETTE : getBlendedBiome(state);
   const biome =

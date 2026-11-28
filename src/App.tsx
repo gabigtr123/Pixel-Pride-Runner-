@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CreatorModal } from './components/CreatorModal';
 import { DailyModal } from './components/DailyModal';
 import { GameHud } from './components/GameHud';
-import { ShopModal } from './components/ShopModal';
+import { ShopModal, type ShopTab } from './components/ShopModal';
 import { StatusModal } from './components/StatusModal';
 import { TitleOverlay } from './components/TitleOverlay';
 import { TrophyModal } from './components/TrophyModal';
@@ -201,7 +201,7 @@ export default function App() {
   const stateRef = useRef<GameState | null>(null);
   const runRngRef = useRef<() => number>(Math.random);
 
-  // Unified input hub tracking continuous held intents and single-frame edge triggers
+  // Unified input hub tracking continuous held intents, active pointer IDs, and edge triggers
   const inputRef = useRef<{
     jumpHeld: boolean;
     jumpQueued: boolean;
@@ -209,6 +209,8 @@ export default function App() {
     duckHeld: boolean;
     duckQueued: boolean;
     keysHeld: Set<string>;
+    jumpPointerIds: Set<number>;
+    duckPointerIds: Set<number>;
   }>({
     jumpHeld: false,
     jumpQueued: false,
@@ -216,9 +218,20 @@ export default function App() {
     duckHeld: false,
     duckQueued: false,
     keysHeld: new Set<string>(),
+    jumpPointerIds: new Set<number>(),
+    duckPointerIds: new Set<number>(),
   });
 
   const [muted, setMuted] = useState<boolean>(() => (typeof window !== 'undefined' ? loadMuted() : false));
+  const [showTouchControls, setShowTouchControls] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined'
+        ? window.localStorage.getItem('pixel_stride_touch_controls') !== '0'
+        : true;
+    } catch {
+      return true;
+    }
+  });
   const [orientation, setOrientation] = useState<OrientationMode>(() => detectOrientation());
   const orientationRef = useRef<OrientationMode>(orientation);
   orientationRef.current = orientation;
@@ -252,6 +265,7 @@ export default function App() {
   gameModeRef.current = gameMode;
   const [dailyOpen, setDailyOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
+  const [shopInitialTab, setShopInitialTab] = useState<ShopTab>('gear');
   const [trophyOpen, setTrophyOpen] = useState(false);
   const [creatorOpen, setCreatorOpen] = useState(false);
   const [weatherOpen, setWeatherOpen] = useState(false);
@@ -397,11 +411,30 @@ export default function App() {
   const clearHeldInputs = useCallback(() => {
     const inp = inputRef.current;
     inp.keysHeld.clear();
+    inp.jumpPointerIds.clear();
+    inp.duckPointerIds.clear();
     inp.jumpHeld = false;
     inp.jumpQueued = false;
     inp.jumpReleaseQueued = false;
     inp.duckHeld = false;
     inp.duckQueued = false;
+  }, []);
+
+  const handleToggleTouchControls = useCallback(() => {
+    setShowTouchControls((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('pixel_stride_touch_controls', next ? '1' : '0');
+      } catch {
+        // Ignore storage failures
+      }
+      return next;
+    });
+  }, []);
+
+  const handleOpenShop = useCallback((initialTab: ShopTab = 'gear') => {
+    setShopInitialTab(initialTab);
+    setShopOpen(true);
   }, []);
 
   const handleStartOrRestart = useCallback(() => {
@@ -413,6 +446,7 @@ export default function App() {
     setTrophyOpen(false);
     setCreatorOpen(false);
     setWeatherOpen(false);
+    setRunCardOpen(false);
     setNewlyCompletedMissions([]);
     setNewlyUnlockedCosmetics([]);
     setNewlyUnlockedTrophies([]);
@@ -810,23 +844,21 @@ export default function App() {
         return;
       }
 
-      // Title, Paused & Game Over keyboard handshake
-      if (st.phase === 'paused' && (e.code === 'Enter' || e.code === 'Space')) {
-        e.preventDefault();
-        handlersRef.current.handleTogglePause();
-        return;
-      }
-
-      if (st.phase === 'title' && (e.code === 'Enter' || e.code === 'Space')) {
-        e.preventDefault();
-        handlersRef.current.handleStartOrRestart();
-        return;
-      }
-
-      if (st.phase === 'gameover' && (e.code === 'Enter' || e.code === 'Space')) {
-        e.preventDefault();
-        handlersRef.current.handleStartOrRestart();
-        return;
+      // Title, Paused & Game Over keyboard handshake (do NOT hijack Enter/Space on focused buttons!)
+      const isInteractiveFocused = Boolean(
+        target?.closest('button, a, [role="button"], [role="radio"], [role="tab"]'),
+      );
+      if (!isInteractiveFocused && (e.code === 'Enter' || e.code === 'Space')) {
+        if (st.phase === 'paused') {
+          e.preventDefault();
+          handlersRef.current.handleTogglePause();
+          return;
+        }
+        if (st.phase === 'title' || st.phase === 'gameover') {
+          e.preventDefault();
+          handlersRef.current.handleStartOrRestart();
+          return;
+        }
       }
 
       if (st.phase !== 'playing') return;
@@ -854,13 +886,19 @@ export default function App() {
       inp.keysHeld.delete(e.code);
       if (isJumpCode(e.code)) {
         const stillHoldingJump =
-          inp.keysHeld.has('Space') || inp.keysHeld.has('ArrowUp') || inp.keysHeld.has('KeyW');
+          inp.keysHeld.has('Space') ||
+          inp.keysHeld.has('ArrowUp') ||
+          inp.keysHeld.has('KeyW') ||
+          inp.jumpPointerIds.size > 0;
         if (!stillHoldingJump && inp.jumpHeld) {
           inp.jumpHeld = false;
           inp.jumpReleaseQueued = true;
         }
       } else if (isDuckCode(e.code)) {
-        inp.duckHeld = inp.keysHeld.has('ArrowDown') || inp.keysHeld.has('KeyS');
+        inp.duckHeld =
+          inp.keysHeld.has('ArrowDown') ||
+          inp.keysHeld.has('KeyS') ||
+          inp.duckPointerIds.size > 0;
       }
     };
 
@@ -881,14 +919,16 @@ export default function App() {
     };
 
     let lastRenderedMode: OrientationMode = orientationRef.current;
+    let lastViewportKey = '';
 
     const syncCanvasSize = (mode: OrientationMode) => {
-      const vp = getRenderViewport(mode);
+      const vp = getRenderViewport(mode, window.innerWidth, window.innerHeight);
       if (canvas.width !== vp.width || canvas.height !== vp.height) {
         canvas.width = vp.width;
         canvas.height = vp.height;
       }
       document.body.dataset.orientation = mode;
+      return `${mode}:${vp.width}x${vp.height}`;
     };
 
     syncCanvasSize(orientationRef.current);
@@ -898,8 +938,8 @@ export default function App() {
       if (nextMode !== orientationRef.current) {
         orientationRef.current = nextMode;
         setOrientation(nextMode);
-        syncCanvasSize(nextMode);
       }
+      syncCanvasSize(nextMode);
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -922,6 +962,7 @@ export default function App() {
       if (st) {
         const mode = orientationRef.current;
         const isFrozen = st.phase === 'paused' || st.phase === 'gameover';
+        const viewportKey = syncCanvasSize(mode);
         if (!isFrozen) {
           const inp = inputRef.current;
           const inputFrame: InputFrame = {
@@ -957,22 +998,26 @@ export default function App() {
             weatherOverride: getEffectiveWeather(weatherRef.current),
             nightFactor: computeNightFactor(weatherRef.current, cycleClock),
           };
-          syncCanvasSize(mode);
-          renderGameWorld(ctx, st, mode, env);
+          renderGameWorld(ctx, st, mode, env, window.innerWidth, window.innerHeight);
           lastRenderedPhase = st.phase;
           lastRenderedMode = mode;
+          lastViewportKey = viewportKey;
           handlersRef.current.syncDomAndHud(st);
-        } else if (lastRenderedPhase !== st.phase || lastRenderedMode !== mode) {
+        } else if (
+          lastRenderedPhase !== st.phase ||
+          lastRenderedMode !== mode ||
+          lastViewportKey !== viewportKey
+        ) {
           const cycleClock = st.phase === 'playing' ? st.runTime : st.elapsed;
           const env = {
             winterTheme: weatherRef.current.theme === 'winter',
             weatherOverride: getEffectiveWeather(weatherRef.current),
             nightFactor: computeNightFactor(weatherRef.current, cycleClock),
           };
-          syncCanvasSize(mode);
-          renderGameWorld(ctx, st, mode, env);
+          renderGameWorld(ctx, st, mode, env, window.innerWidth, window.innerHeight);
           lastRenderedPhase = st.phase;
           lastRenderedMode = mode;
+          lastViewportKey = viewportKey;
           handlersRef.current.syncDomAndHud(st);
         }
       }
@@ -994,33 +1039,46 @@ export default function App() {
     };
   }, []);
 
-  // Touch & pointer canvas tap-to-jump for effortless desktop/mobile play
-  const handleTouchJumpStart = useCallback(() => {
+  // Touch & pointer canvas tap-to-jump with pointer-ID isolation for multi-touch play
+  const handleTouchJumpStart = useCallback((pointerId: number) => {
     const st = stateRef.current;
     if (!st || st.phase !== 'playing') return;
     const inp = inputRef.current;
+    inp.jumpPointerIds.add(pointerId);
     inp.jumpHeld = true;
     inp.jumpQueued = true;
   }, []);
 
-  const handleTouchJumpEnd = useCallback(() => {
+  const handleTouchJumpEnd = useCallback((pointerId: number) => {
     const inp = inputRef.current;
-    if (inp.jumpHeld) {
+    inp.jumpPointerIds.delete(pointerId);
+    const stillHeld =
+      inp.jumpPointerIds.size > 0 ||
+      inp.keysHeld.has('Space') ||
+      inp.keysHeld.has('ArrowUp') ||
+      inp.keysHeld.has('KeyW');
+    if (!stillHeld && inp.jumpHeld) {
       inp.jumpHeld = false;
       inp.jumpReleaseQueued = true;
     }
   }, []);
 
-  const handleTouchDuckStart = useCallback(() => {
+  const handleTouchDuckStart = useCallback((pointerId: number) => {
     const st = stateRef.current;
     if (!st || st.phase !== 'playing') return;
     const inp = inputRef.current;
+    inp.duckPointerIds.add(pointerId);
     inp.duckHeld = true;
     inp.duckQueued = true;
   }, []);
 
-  const handleTouchDuckEnd = useCallback(() => {
-    inputRef.current.duckHeld = false;
+  const handleTouchDuckEnd = useCallback((pointerId: number) => {
+    const inp = inputRef.current;
+    inp.duckPointerIds.delete(pointerId);
+    inp.duckHeld =
+      inp.duckPointerIds.size > 0 ||
+      inp.keysHeld.has('ArrowDown') ||
+      inp.keysHeld.has('KeyS');
   }, []);
 
   const handleCanvasPointerDown = useCallback(
@@ -1028,14 +1086,17 @@ export default function App() {
       if (e.button !== 0) return;
       const st = stateRef.current;
       if (!st || st.phase !== 'playing') return;
-      handleTouchJumpStart();
+      handleTouchJumpStart(e.pointerId);
     },
     [handleTouchJumpStart],
   );
 
-  const handleCanvasPointerUp = useCallback(() => {
-    handleTouchJumpEnd();
-  }, [handleTouchJumpEnd]);
+  const handleCanvasPointerUp = useCallback(
+    (e: React.PointerEvent<HTMLCanvasElement>) => {
+      handleTouchJumpEnd(e.pointerId);
+    },
+    [handleTouchJumpEnd],
+  );
 
   const handleWeatherChange = useCallback((next: WeatherSettings) => {
     weatherRef.current = next;
@@ -1082,6 +1143,9 @@ export default function App() {
   const hasUnclaimedTrophy = achievements.unlockedIds.some(
     (id) => !achievements.claimedIds.includes(id),
   );
+  const armedBoosterCount = shop.armedBoosters.filter(
+    (b) => (shop.boosters[b] ?? 0) > 0,
+  ).length;
   const effectiveWeather = getEffectiveWeather(weather);
   const weatherLabel =
     weather.source === 'live' && weather.liveWeather
@@ -1096,10 +1160,10 @@ export default function App() {
 
   return (
     <main
-      className="relative w-screen h-screen overflow-hidden bg-[#111324]"
+      className="relative w-full h-dvh overflow-hidden bg-[#111324]"
       data-orientation={orientation}
     >
-      {/* Full-bleed pixel canvas in both true Portrait (300x520) and Landscape (480x270) modes */}
+      {/* Aspect-matched full-bleed pixel canvas — zero boss/telegraph/border cropping on any device */}
       <div className="fixed inset-0 flex items-center justify-center bg-[#111324]">
         <canvas
           ref={canvasRef}
@@ -1107,7 +1171,7 @@ export default function App() {
           onPointerDown={handleCanvasPointerDown}
           onPointerUp={handleCanvasPointerUp}
           onPointerCancel={handleCanvasPointerUp}
-          className="pixel-canvas w-full h-full object-cover object-left"
+          className="pixel-canvas w-full h-full object-fill touch-none select-none"
         />
       </div>
 
@@ -1119,6 +1183,7 @@ export default function App() {
           customCharacter={creator.config}
           unlockedCharacters={shop.unlockedCharacters}
           coinsBank={shop.coinsBank}
+          armedBoosterCount={armedBoosterCount}
           orientation={orientation}
           streakDays={daily.streakDays}
           hasUnclaimedDaily={!daily.claimedToday}
@@ -1130,7 +1195,7 @@ export default function App() {
           onSelectCharacter={handleSelectCharacter}
           onSelectGameMode={handleSelectGameMode}
           onOpenDaily={() => setDailyOpen(true)}
-          onOpenShop={() => setShopOpen(true)}
+          onOpenShop={handleOpenShop}
           onOpenTrophy={() => setTrophyOpen(true)}
           onOpenCreator={() => setCreatorOpen(true)}
           onOpenWeather={() => setWeatherOpen(true)}
@@ -1144,6 +1209,7 @@ export default function App() {
           hud={hud}
           muted={muted}
           orientation={orientation}
+          showTouchControls={showTouchControls}
           onToggleMute={handleToggleMute}
           onTogglePause={handleTogglePause}
           onRestart={handleStartOrRestart}
@@ -1160,6 +1226,9 @@ export default function App() {
         hatId={shop.activeHat}
         capeId={shop.activeCape}
         petId={shop.activePet}
+        hasGoldenTouch={shop.equippedGadgets.includes('goldenTouch')}
+        showTouchControls={showTouchControls}
+        onToggleTouchControls={handleToggleTouchControls}
         newlyCompletedMissions={newlyCompletedMissions}
         newlyUnlockedCosmetics={newlyUnlockedCosmetics}
         newlyUnlockedTrophies={newlyUnlockedTrophies}
@@ -1183,9 +1252,12 @@ export default function App() {
 
       <ShopModal
         open={shopOpen}
+        initialTab={shopInitialTab}
         shop={shop}
         customCharacter={creator.config}
+        isKnightEquipped={hud.characterId === 'knight'}
         onBuyKnight={handleBuyKnight}
+        onEquipKnight={() => handleSelectCharacter('knight')}
         onBuyUpgrade={handleBuyUpgrade}
         onSelectTrail={handleSelectTrail}
         onSelectHat={handleSelectHat}

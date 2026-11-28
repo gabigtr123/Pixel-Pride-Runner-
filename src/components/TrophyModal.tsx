@@ -34,28 +34,31 @@ export function TrophyModal({
       aria-label="Trophy Room"
       data-testid="trophy-modal"
       onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="pixel-panel flex max-h-full w-full max-w-[460px] flex-col gap-2.5 overflow-hidden px-4 py-3.5 text-[#F6F4E8]">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-2 border-b-2 border-[#303A68] pb-2">
-          <div>
-            <h2 className="font-pixel-display pixel-text-shadow text-xs text-[#FFE05C] sm:text-sm">
+        {/* Pinned Header */}
+        <div className="flex items-center justify-between gap-2 border-b-2 border-[#303A68] pb-2 shrink-0">
+          <div className="min-w-0">
+            <h2 className="font-pixel-display pixel-text-shadow text-xs text-[#FFE05C] sm:text-sm truncate">
               🏆 TROPHY ROOM
             </h2>
-            <p className="mt-1 font-pixel-ui text-[9px] text-[#98D8FF]">
+            <p className="mt-1 font-pixel-ui text-[10px] text-[#98D8FF]">
               {unlockedCount}/{ACHIEVEMENTS_CATALOG.length} UNLOCKED
               {unclaimedCount > 0 ? ` • ${unclaimedCount} READY!` : ''}
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="border-2 border-[#121324] bg-[#241A08] px-2 py-1 font-pixel-display text-[9px] text-[#FFE05C]">
-              ● {coinsBank} C
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="border-2 border-[#121324] bg-[#241A08] px-2 py-1 font-pixel-display text-[9px] text-[#FFE05C] whitespace-nowrap">
+              ● {coinsBank.toLocaleString()} C
             </span>
             <button
               type="button"
               onClick={onClose}
               aria-label="Close Trophy Room"
-              className="pixel-icon-btn px-2.5 py-1.5 font-pixel-display text-[10px] cursor-pointer"
+              className="pixel-icon-btn w-10 h-10 flex items-center justify-center font-pixel-display text-[10px] cursor-pointer shrink-0"
             >
               X
             </button>
@@ -63,25 +66,29 @@ export function TrophyModal({
         </div>
 
         {/* Tabs */}
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-2 gap-1.5 shrink-0" role="tablist" aria-label="Trophy Room tabs">
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === 'trophies'}
             onClick={() => setTab('trophies')}
             className={`py-2 px-2 font-pixel-display text-[8px] sm:text-[9px] border-2 cursor-pointer ${
               tab === 'trophies'
                 ? 'bg-[#293568] border-[#FFE05C] text-[#FFF4A8]'
-                : 'bg-[#141830] border-[#3A467A] text-[#A2B0D8]'
+                : 'bg-[#141830] border-[#3A467A] text-[#B4C2E8]'
             }`}
           >
             TROPHIES ({unlockedCount}/{ACHIEVEMENTS_CATALOG.length})
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === 'stats'}
             onClick={() => setTab('stats')}
             className={`py-2 px-2 font-pixel-display text-[8px] sm:text-[9px] border-2 cursor-pointer ${
               tab === 'stats'
                 ? 'bg-[#293568] border-[#FFE05C] text-[#FFF4A8]'
-                : 'bg-[#141830] border-[#3A467A] text-[#A2B0D8]'
+                : 'bg-[#141830] border-[#3A467A] text-[#B4C2E8]'
             }`}
           >
             CAREER STATS
@@ -89,7 +96,7 @@ export function TrophyModal({
         </div>
 
         {/* Body */}
-        <div className="flex-1 space-y-1.5 overflow-y-auto pr-1">
+        <div className="flex-1 min-h-0 space-y-1.5 overflow-y-auto pr-1">
           {tab === 'trophies' ? (
             ACHIEVEMENTS_CATALOG.map((ach) => {
               const unlocked = unlockedSet.has(ach.id);
@@ -98,39 +105,41 @@ export function TrophyModal({
                 <div
                   key={ach.id}
                   className={`flex items-center justify-between gap-2 border-2 border-[#121324] px-2.5 py-2 ${
-                    unlocked ? 'bg-[#1D2B4C]' : 'bg-[#12172B] opacity-75'
+                    unlocked ? 'bg-[#1D2B4C]' : 'bg-[#12172B]'
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className="text-base leading-none">{ach.icon}</span>
+                    <span className={`text-base leading-none ${unlocked ? '' : 'opacity-65'}`}>
+                      {ach.icon}
+                    </span>
                     <div className="min-w-0">
                       <p
                         className={`truncate font-pixel-display text-[9px] ${
-                          unlocked ? 'text-[#FFE05C]' : 'text-[#90A0C4]'
+                          unlocked ? 'text-[#FFE05C]' : 'text-[#A2B0D8]'
                         }`}
                       >
                         {ach.title}
                       </p>
-                      <p className="mt-0.5 font-pixel-ui text-[9px] leading-relaxed text-[#C2D0F0]">
+                      <p className="mt-0.5 font-pixel-ui text-[10px] leading-relaxed text-[#C2D0F0]">
                         {ach.desc}
                       </p>
                     </div>
                   </div>
                   <div className="shrink-0">
                     {claimed ? (
-                      <span className="border-2 border-[#121324] bg-[#163826] px-2 py-1 font-pixel-display text-[7px] text-[#78F0A8]">
+                      <span className="border-2 border-[#121324] bg-[#163826] px-2 py-1 font-pixel-display text-[8px] text-[#78F0A8] whitespace-nowrap">
                         ✓ CLAIMED
                       </span>
                     ) : unlocked ? (
                       <button
                         type="button"
                         onClick={() => onClaim(ach.id)}
-                        className="pixel-btn-primary px-2.5 py-1 font-pixel-display text-[8px] cursor-pointer"
+                        className="pixel-btn-primary px-2.5 py-1.5 font-pixel-display text-[9px] cursor-pointer whitespace-nowrap"
                       >
                         +{ach.rewardCoins} C
                       </button>
                     ) : (
-                      <span className="border-2 border-[#121324] bg-[#1A2038] px-2 py-1 font-pixel-display text-[7px] text-[#8090B8]">
+                      <span className="border-2 border-[#121324] bg-[#1A2038] px-2 py-1 font-pixel-display text-[8px] text-[#9AA8D0] whitespace-nowrap">
                         +{ach.rewardCoins} C
                       </span>
                     )}
@@ -141,21 +150,24 @@ export function TrophyModal({
           ) : (
             <div className="grid grid-cols-2 gap-2">
               {[
-                { label: 'TOTAL RUNS', value: String(s.totalRuns), color: '#FFE05C' },
+                { label: 'TOTAL RUNS', value: s.totalRuns.toLocaleString(), color: '#FFE05C' },
                 { label: 'BEST SCORE', value: s.bestScore.toLocaleString(), color: '#78F0A8' },
                 { label: 'TOTAL DISTANCE', value: `${s.totalDistance.toLocaleString()}M`, color: '#98D8FF' },
                 { label: 'COINS EARNED', value: s.totalCoins.toLocaleString(), color: '#FFE05C' },
-                { label: 'ENEMIES STOMPED', value: String(s.totalStomps), color: '#FF9858' },
-                { label: 'BOSSES KO', value: String(s.bossesDefeated), color: '#FF6888' },
+                { label: 'ENEMIES STOMPED', value: s.totalStomps.toLocaleString(), color: '#FF9858' },
+                { label: 'BOSSES KO', value: s.bossesDefeated.toLocaleString(), color: '#FF6888' },
                 { label: 'HIGHEST LEVEL', value: `LV ${s.bestLevel}`, color: '#78F0A8' },
-                { label: 'HARDCORE RUNS', value: String(s.hardcoreRuns), color: '#FF5874' },
+                { label: 'HARDCORE 1.5K+', value: s.hardcoreRuns.toLocaleString(), color: '#FF5874' },
               ].map((stat) => (
                 <div
                   key={stat.label}
-                  className="border-2 border-[#121324] bg-[#161E3A] px-2.5 py-2.5 text-center"
+                  className="border-2 border-[#121324] bg-[#161E3A] px-2.5 py-2.5 text-center min-w-0"
                 >
-                  <p className="text-[7px] text-[#98B0DC]">{stat.label}</p>
-                  <p className="mt-1.5 text-xs" style={{ color: stat.color }}>
+                  <p className="font-pixel-ui text-[9px] text-[#B4C4EC] truncate">{stat.label}</p>
+                  <p
+                    className="mt-1.5 font-pixel-display text-xs truncate"
+                    style={{ color: stat.color }}
+                  >
                     {stat.value}
                   </p>
                 </div>

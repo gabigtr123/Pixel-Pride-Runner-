@@ -364,16 +364,16 @@ export function renderRunCardToCanvas(
     }
   }
 
-  // Hero Nameplate Ribbon overlaid at bottom of art frame
+  // Hero Nameplate Ribbon overlaid at top-left of art frame
   ctx.fillStyle = 'rgba(12, 16, 36, 0.88)';
   ctx.fillRect(artX + 12, artY + 12, 260, 42);
   ctx.strokeStyle = rarityInfo.borderOuter;
   ctx.lineWidth = 2;
   ctx.strokeRect(artX + 12, artY + 12, 260, 42);
-  ctx.font = 'bold 14px "Press Start 2P", monospace';
+  ctx.font = '14px "Press Start 2P", monospace';
   ctx.textAlign = 'left';
   ctx.fillStyle = '#FFFFFF';
-  ctx.fillText(spriteSet.name, artX + 26, artY + 39);
+  ctx.fillText(spriteSet.name, artX + 26, artY + 39, 232);
 
   // 4. Level & Biome Banner Strip
   ctx.fillStyle = '#1D254A';
@@ -381,10 +381,10 @@ export function renderRunCardToCanvas(
   ctx.strokeStyle = '#3B4A84';
   ctx.lineWidth = 2;
   ctx.strokeRect(50, 486, W - 100, 42);
-  ctx.font = 'bold 12px "Press Start 2P", monospace';
+  ctx.font = '11px "Press Start 2P", monospace';
   ctx.textAlign = 'center';
   ctx.fillStyle = '#78F0A8';
-  ctx.fillText(`LV ${summary.level} ${levelName} · ${summary.zoneName}`, W / 2, 513);
+  ctx.fillText(`LV ${summary.level} ${levelName} · ${summary.zoneName}`, W / 2, 513, W - 124);
 
   // 5. Primary Score Hero Box
   ctx.fillStyle = '#10142A';
@@ -393,18 +393,18 @@ export function renderRunCardToCanvas(
   ctx.lineWidth = 3;
   ctx.strokeRect(50, 542, W - 100, 96);
 
-  ctx.font = 'bold 11px "Press Start 2P", monospace';
+  ctx.font = '11px "Press Start 2P", monospace';
   ctx.fillStyle = '#A8B8E8';
   ctx.fillText('FINAL SCORE', W / 2, 568);
-  ctx.font = 'bold 34px "Press Start 2P", monospace';
+  ctx.font = '32px "Press Start 2P", monospace';
   ctx.fillStyle = '#FFE05C';
-  ctx.fillText(summary.score.toLocaleString(), W / 2, 620);
+  ctx.fillText(Math.round(summary.score).toLocaleString(), W / 2, 620, W - 130);
 
   // 6. 4-Cell Stat Grid (BEST, DIST, COINS, BOSS KO / STOMPS)
   const stats = [
-    { label: 'BEST SCORE', value: summary.bestScore.toLocaleString(), color: '#FFFFFF' },
-    { label: 'DISTANCE', value: `${summary.distance}M`, color: '#78E8FF' },
-    { label: 'COINS', value: `${summary.coins} C`, color: '#FFE05C' },
+    { label: 'BEST SCORE', value: Math.round(summary.bestScore).toLocaleString(), color: '#FFFFFF' },
+    { label: 'DISTANCE', value: `${Math.round(summary.distance).toLocaleString()}M`, color: '#78E8FF' },
+    { label: 'COINS', value: `${summary.coins.toLocaleString()} C`, color: '#FFE05C' },
     {
       label: summary.bossesDefeated > 0 ? 'BOSSES KO' : 'STOMPS',
       value: summary.bossesDefeated > 0 ? `${summary.bossesDefeated} KO` : String(summary.stomps),
@@ -424,25 +424,25 @@ export function renderRunCardToCanvas(
     ctx.lineWidth = 2;
     ctx.strokeRect(cx, cy, cellW, cellH);
 
-    ctx.font = 'bold 10px "Press Start 2P", monospace';
+    ctx.font = '10px "Press Start 2P", monospace';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#98ACDC';
-    ctx.fillText(stats[i].label, cx + cellW / 2, cy + 26);
+    ctx.fillText(stats[i].label, cx + cellW / 2, cy + 26, cellW - 16);
 
-    ctx.font = 'bold 18px "Press Start 2P", monospace';
+    ctx.font = '17px "Press Start 2P", monospace';
     ctx.fillStyle = stats[i].color;
-    ctx.fillText(stats[i].value, cx + cellW / 2, cy + 56);
+    ctx.fillText(stats[i].value, cx + cellW / 2, cy + 56, cellW - 18);
   }
 
-  // 7. Holographic corner sparkles for EPIC / LEGENDARY cards
+  // 7. Holographic corner sparkles for EPIC / LEGENDARY cards (kept cleanly outside Hero Nameplate)
   if (rarityInfo.rarity === 'EPIC' || rarityInfo.rarity === 'LEGENDARY') {
     const sparkles = [
-      [74, 152],
-      [W - 86, 156],
+      [W - 86, 158],
+      [W - 148, 178],
+      [84, 212],
       [84, 444],
       [W - 92, 438],
-      [W / 2 - 110, 174],
-      [W / 2 + 106, 182],
+      [W / 2 + 120, 210],
     ];
     for (const [sx, sy] of sparkles) {
       ctx.fillStyle = rarityInfo.accent;
@@ -453,18 +453,18 @@ export function renderRunCardToCanvas(
     }
   }
 
-  // 8. Trading Card Footer
+  // 8. Trading Card Footer (non-overlapping left/right columns with maxWidth caps)
   const now = new Date();
   const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const dateStr = data.dateLabel ?? localDate;
-  ctx.font = 'bold 10px "Press Start 2P", monospace';
+  ctx.font = '8px "Press Start 2P", monospace';
   ctx.textAlign = 'left';
   ctx.fillStyle = '#8898C8';
-  ctx.fillText(`PIXEL STRIDE v3.0.3 · ${dateStr}`, 52, H - 50);
+  ctx.fillText(`PIXEL STRIDE v4.2.6 · ${dateStr}`, 52, H - 50, 290);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = rarityInfo.accent;
-  ctx.fillText('PLAY FREE ON WEB & ANDROID', W - 52, H - 50);
+  ctx.fillText('PLAY FREE ON WEB & ANDROID', W - 52, H - 50, 224);
 }
 
 export interface RunCardActionResult {
@@ -610,6 +610,6 @@ export async function shareRunCardPng(
     if (isShareCanceledError(err)) {
       return { ok: false, canceled: true };
     }
-    return { ok: false };
+    return { ok: false, status: 'SHARE FAILED' };
   }
 }

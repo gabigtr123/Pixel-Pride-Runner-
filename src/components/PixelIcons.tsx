@@ -133,12 +133,15 @@ export function SoundIcon({ muted }: { muted: boolean }) {
       <path d="M2 6h3l3-3h1v10H8l-3-3H2V6z" fill="currentColor" />
       {muted ? (
         <>
-          <rect x="11" y="5" width="2" height="2" fill="#FF6878" />
-          <rect x="13" y="7" width="2" height="2" fill="#FF6878" />
-          <rect x="11" y="9" width="2" height="2" fill="#FF6878" />
-          <rect x="13" y="5" width="2" height="2" fill="#FF6878" />
-          <rect x="11" y="7" width="2" height="2" fill="#FF6878" />
-          <rect x="13" y="9" width="2" height="2" fill="#FF6878" />
+          <rect x="11" y="5" width="1" height="1" fill="#FF6878" />
+          <rect x="15" y="5" width="1" height="1" fill="#FF6878" />
+          <rect x="12" y="6" width="1" height="1" fill="#FF6878" />
+          <rect x="14" y="6" width="1" height="1" fill="#FF6878" />
+          <rect x="13" y="7" width="1" height="2" fill="#FF6878" />
+          <rect x="12" y="9" width="1" height="1" fill="#FF6878" />
+          <rect x="14" y="9" width="1" height="1" fill="#FF6878" />
+          <rect x="11" y="10" width="1" height="1" fill="#FF6878" />
+          <rect x="15" y="10" width="1" height="1" fill="#FF6878" />
         </>
       ) : (
         <>
@@ -170,10 +173,10 @@ export function RestartIcon() {
 
 export function PixelStrideTitleLogo() {
   return (
-    <div className="flex flex-col items-center select-none">
+    <div className="flex flex-col items-center select-none max-w-full">
       <svg
         viewBox="0 0 420 116"
-        className="title-logo-svg w-[300px] sm:w-[440px] md:w-[520px] h-auto"
+        className="title-logo-svg w-[290px] sm:w-[440px] md:w-[520px] max-w-full h-auto"
         role="img"
         aria-label="Pixel Stride"
         shapeRendering="crispEdges"

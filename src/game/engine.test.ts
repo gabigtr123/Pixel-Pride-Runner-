@@ -989,5 +989,31 @@ test('v4.2.5 score, bestScore, and finalRun.bestScore stay exact integers under 
   assert.ok(Number.isInteger(st.finalRun!.bestScore), `finalRun.bestScore must be integer, got ${st.finalRun!.bestScore}`);
 });
 
+test('v4.2.6 aspect-adaptive getRenderViewport avoids cropping across portrait, landscape, and 4:3 screens', async () => {
+  const { getRenderViewport } = await import('./renderer');
+
+  // Tall mobile portrait (390x844 -> ratio ~2.16)
+  const tallPort = getRenderViewport('portrait', 390, 844);
+  assert.equal(tallPort.width, 300);
+  assert.ok(tallPort.height >= 640 && tallPort.height <= 680, `tall portrait height should adapt (~649), got ${tallPort.height}`);
+  assert.ok(tallPort.worldOffsetY >= 88 && tallPort.worldOffsetY <= 180);
+
+  // Ultra-wide mobile landscape (844x390 -> ratio ~2.16)
+  const wideLand = getRenderViewport('landscape', 844, 390);
+  assert.equal(wideLand.height, 270);
+  assert.ok(wideLand.width >= 575 && wideLand.width <= 600, `wide landscape width should adapt (~584), got ${wideLand.width}`);
+
+  // 4:3 tablet landscape (1024x768 -> ratio 1.333) — must keep width >= 360 so Boss targetX (282..318) stays in-bounds!
+  const tabletLand = getRenderViewport('landscape', 1024, 768);
+  assert.equal(tabletLand.height, 270);
+  assert.ok(tabletLand.width >= 360, `4:3 landscape width must be >= 360 so bosses never crop, got ${tabletLand.width}`);
+
+  // Default fallback when screen dimensions are omitted
+  const defLand = getRenderViewport('landscape');
+  assert.equal(defLand.width, 480);
+  assert.equal(defLand.height, 270);
+});
+
+
 
 

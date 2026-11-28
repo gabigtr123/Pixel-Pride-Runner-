@@ -893,7 +893,6 @@ export function stepSimulation(
     state.zoneIndex = diff.zoneIndex;
     state.zoneBannerTimer = 2.4;
     state.audioQueue.push({ type: 'zoneUp' });
-    spawnFloatingText(state, VIRTUAL_WIDTH * 0.5, 86, BIOMES[state.zoneIndex].name, '#FFF4A8');
   }
   if (state.zoneBannerTimer > 0) {
     state.zoneBannerTimer = Math.max(0, state.zoneBannerTimer - dt);

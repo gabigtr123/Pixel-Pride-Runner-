@@ -45,6 +45,7 @@ object WeatherService {
         PresetCity("New York", "NEW YORK", 40.7128, -74.0060),
         PresetCity("Tokyo", "TOKYO", 35.6762, 139.6503),
         PresetCity("Oslo", "OSLO", 59.9139, 10.7522),
+        PresetCity("Paris", "PARIS", 48.8566, 2.3522),
     )
 
     fun mapWmoCode(code: Int): WeatherCondition = when {

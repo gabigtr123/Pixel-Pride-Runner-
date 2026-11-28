@@ -349,7 +349,7 @@ class MetaProgressionManager(private val prefs: SharedPreferences) {
         for (m in dailyMissions) {
             if (m.completed) continue
             when (m.id) {
-                "score" -> m.progress = maxOf(m.progress, snap.score)
+                "score" -> m.progress = maxOf(m.progress, snap.score).coerceAtMost(m.target)
                 "coins" -> m.progress = (m.progress + snap.coins).coerceAtMost(m.target)
                 "stomps" -> m.progress = (m.progress + snap.stomps).coerceAtMost(m.target)
                 "dist" -> m.progress = (m.progress + snap.distance).coerceAtMost(m.target)
@@ -406,12 +406,15 @@ class MetaProgressionManager(private val prefs: SharedPreferences) {
                 save()
                 return coinBank to "UNEQUIPPED ${g.label}"
             }
-            if (equippedGadgets.size >= maxGadgetSlots()) {
+            val replaced = if (equippedGadgets.size >= maxGadgetSlots()) {
                 equippedGadgets.removeAt(0)
+            } else {
+                null
             }
             equippedGadgets.add(g)
             save()
-            return coinBank to "EQUIPPED ${g.label}"
+            val msg = if (replaced != null) "SWAPPED ${replaced.label} -> ${g.label}" else "EQUIPPED ${g.label}"
+            return coinBank to msg
         }
         if (coinBank < g.price) return coinBank to "NEED ${g.price}C!"
         ownedGadgets.add(g)

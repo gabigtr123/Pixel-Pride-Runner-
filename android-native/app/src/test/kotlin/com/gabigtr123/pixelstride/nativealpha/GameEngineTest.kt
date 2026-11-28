@@ -630,5 +630,13 @@ class GameEngineTest {
         engine.update(0.02f)
         assertTrue("shakePhase must continue oscillating during GAME_OVER shake", engine.shakePhase > p1)
     }
+
+    @Test
+    fun weatherPresetCitiesFillFull3x2GridAndHeartEmptyIconIsSymmetric10x8() {
+        assertEquals("Weather preset cities should form a full 3x2 grid with no orphan slot", 6, WeatherService.PRESET_CITIES.size)
+        assertEquals("Empty heart icon must match filled 10x8 heart sprite width", 10, PixelSprites.UiIcon.HEART_EMPTY.cols)
+        assertEquals("Empty heart icon must match filled 10x8 heart sprite height", 8, PixelSprites.UiIcon.HEART_EMPTY.rows)
+    }
 }
+
 

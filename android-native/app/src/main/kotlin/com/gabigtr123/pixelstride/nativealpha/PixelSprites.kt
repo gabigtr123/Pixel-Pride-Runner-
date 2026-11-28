@@ -955,7 +955,7 @@ object PixelSprites {
         HOME(10, 10),
         CHECK(9, 9),
         STAR(9, 9),
-        HEART_EMPTY(9, 8),
+        HEART_EMPTY(10, 8),
     }
 
     private val UI_ICON_PALETTE = mapOf(
@@ -1106,7 +1106,7 @@ object PixelSprites {
         "KWWWWWWK.RR",
         "KWWWWWWK.RR",
         "KKKKWWWKRR.",
-        "...KWWWK..R",
+        "...KWWWK...",
         "....KWWK...",
         ".....KK....",
     )
@@ -1181,14 +1181,14 @@ object PixelSprites {
         "..K...K..",
     )
     private val ICON_HEART_EMPTY = listOf(
-        ".KKK.KKK.",
-        "KEeEKKEEK",
-        "KeEEEEEKK",
-        "KEEEEEEK.",
-        ".KEEEEK..",
-        "..KEEK...",
-        "...KK....",
-        ".........",
+        ".KKK..KKK.",
+        "KEeEKKeeEK",
+        "KeEEEEEEeK",
+        "KEEEEEEEEK",
+        ".KEEEEEEK.",
+        "..KEEEEK..",
+        "...KEEK...",
+        "....KK....",
     )
 
     fun weatherUiIcon(cond: WeatherCondition, isNight: Boolean): UiIcon = when (cond) {

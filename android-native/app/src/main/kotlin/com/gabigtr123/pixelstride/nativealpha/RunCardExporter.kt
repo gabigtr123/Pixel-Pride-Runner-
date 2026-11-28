@@ -121,14 +121,21 @@ object RunCardExporter {
         c.drawRect(artX, artY, artX + artW, artY + artH, paint)
         paint.shader = null
 
-        // Stars + Celestial body
+        // Stars + Celestial body (authentic crescent moon on night biome)
         paint.color = 0xC0FFFADC.toInt()
         val stars = listOf(82f to 162f, 148f to 190f, 220f to 158f, 310f to 178f, 412f to 155f, 510f to 185f, 548f to 160f)
         for ((sx, sy) in stars) c.drawRect(sx, sy, sx + 4f, sy + 4f, paint)
+        val celLeft = artX + artW - 96f
+        val celTop = artY + 32f
         paint.color = biome.celestialColor
-        c.drawRect(artX + artW - 96f, artY + 32f, artX + artW - 48f, artY + 80f, paint)
-        paint.color = 0x66FFFFFF
-        c.drawRect(artX + artW - 90f, artY + 38f, artX + artW - 74f, artY + 54f, paint)
+        c.drawRect(celLeft, celTop, celLeft + 48f, celTop + 48f, paint)
+        if (biome.isNight) {
+            paint.color = biome.skyTop
+            c.drawRect(celLeft + 16f, celTop + 4f, celLeft + 46f, celTop + 34f, paint)
+        } else {
+            paint.color = 0x66FFFFFF
+            c.drawRect(celLeft + 6f, celTop + 6f, celLeft + 22f, celTop + 22f, paint)
+        }
 
         // Ground masonry
         val groundTop = artY + artH - 62f
@@ -178,20 +185,22 @@ object RunCardExporter {
             PixelSprites.drawPet(c, snapshot.pet, petX, petY, 6f)
         }
 
-        // Hero nameplate
-        paint.color = 0xE00C1024.toInt()
-        c.drawRect(artX + 12f, artY + 12f, artX + 264f, artY + 54f, paint)
-        strokePaint.color = borderOuter
-        strokePaint.strokeWidth = 2f
-        c.drawRect(artX + 12f, artY + 12f, artX + 264f, artY + 54f, strokePaint)
+        // Hero nameplate (tightly fitted to hero name width)
         textPaint.textAlign = Paint.Align.LEFT
         textPaint.textSize = 14f
+        val heroName = snapshot.hero.displayName
+        val nameBoxW = (textPaint.measureText(heroName) + 32f).coerceIn(136f, 260f)
+        paint.color = 0xE00C1024.toInt()
+        c.drawRect(artX + 12f, artY + 12f, artX + 12f + nameBoxW, artY + 54f, paint)
+        strokePaint.color = borderOuter
+        strokePaint.strokeWidth = 2f
+        c.drawRect(artX + 12f, artY + 12f, artX + 12f + nameBoxW, artY + 54f, strokePaint)
         textPaint.color = 0xFFFFFFFF.toInt()
-        c.drawText(snapshot.hero.displayName, artX + 26f, artY + 39f, textPaint)
+        c.drawText(heroName, artX + 28f, artY + 39f, textPaint)
 
-        // Holographic sparkles for EPIC / LEGENDARY
+        // Holographic sparkles for EPIC / LEGENDARY (kept cleanly outside Hero Nameplate)
         if (rarity == "EPIC" || rarity == "LEGENDARY") {
-            val sparkles = listOf(74f to 152f, (w - 86f) to 156f, 84f to 444f, (w - 92f) to 438f, (w / 2f - 110f) to 174f, (w / 2f + 106f) to 182f)
+            val sparkles = listOf((w - 86f) to 158f, (w - 148f) to 178f, 84f to 214f, 84f to 444f, (w - 92f) to 438f, (w / 2f + 116f) to 206f)
             for ((sx, sy) in sparkles) {
                 paint.color = accent
                 c.drawRect(sx - 4f, sy, sx + 5f, sy + 2f, paint)
@@ -201,7 +210,7 @@ object RunCardExporter {
             }
         }
 
-        // 4. Level & Biome Banner
+        // 4. Level & Biome Banner (auto-fitted to banner width)
         paint.color = 0xFF1D254A.toInt()
         c.drawRect(50f, 486f, w - 50f, 528f, paint)
         strokePaint.color = 0xFF3B4A84.toInt()
@@ -211,7 +220,12 @@ object RunCardExporter {
         textPaint.textSize = 11f
         textPaint.color = 0xFF78F0A8.toInt()
         val levelName = LEVEL_NAMES[(snapshot.level - 1).coerceAtLeast(0) % LEVEL_NAMES.size]
-        c.drawText("LV ${snapshot.level} $levelName · ${snapshot.zoneName}", w / 2f, 513f, textPaint)
+        val bannerLabel = "LV ${snapshot.level} $levelName · ${snapshot.zoneName}"
+        val bannerMeas = textPaint.measureText(bannerLabel)
+        if (bannerMeas > (w - 124f) && bannerMeas > 0f) {
+            textPaint.textSize *= (w - 124f) / bannerMeas
+        }
+        c.drawText(bannerLabel, w / 2f, 513f, textPaint)
 
         // 5. Primary Score Box
         paint.color = 0xFF10142A.toInt()
@@ -222,15 +236,20 @@ object RunCardExporter {
         textPaint.textSize = 11f
         textPaint.color = 0xFFA8B8E8.toInt()
         c.drawText("FINAL SCORE", w / 2f, 568f, textPaint)
+        val scoreStr = nf.format(snapshot.score)
         textPaint.textSize = 34f
+        val scoreMeas = textPaint.measureText(scoreStr)
+        if (scoreMeas > (w - 130f) && scoreMeas > 0f) {
+            textPaint.textSize *= (w - 130f) / scoreMeas
+        }
         textPaint.color = 0xFFFFE05C.toInt()
-        c.drawText(nf.format(snapshot.score), w / 2f, 620f, textPaint)
+        c.drawText(scoreStr, w / 2f, 620f, textPaint)
 
         // 6. 4-Cell Stat Grid
         val stats = listOf(
             Triple("BEST SCORE", nf.format(snapshot.bestScore), 0xFFFFFFFF.toInt()),
-            Triple("DISTANCE", "${snapshot.distance}M", 0xFF78E8FF.toInt()),
-            Triple("COINS", "${snapshot.coins} C", 0xFFFFE05C.toInt()),
+            Triple("DISTANCE", "${nf.format(snapshot.distance)}M", 0xFF78E8FF.toInt()),
+            Triple("COINS", "${nf.format(snapshot.coins)} C", 0xFFFFE05C.toInt()),
             if (snapshot.bossesDefeated > 0) {
                 Triple("BOSSES KO", "${snapshot.bossesDefeated} KO", 0xFFFF6888.toInt())
             } else {
@@ -254,6 +273,10 @@ object RunCardExporter {
             textPaint.color = 0xFF98ACDC.toInt()
             c.drawText(stats[i].first, cx + cellW / 2f, cy + 26f, textPaint)
             textPaint.textSize = 18f
+            val valMeas = textPaint.measureText(stats[i].second)
+            if (valMeas > (cellW - 20f) && valMeas > 0f) {
+                textPaint.textSize *= (cellW - 20f) / valMeas
+            }
             textPaint.color = stats[i].third
             c.drawText(stats[i].second, cx + cellW / 2f, cy + 56f, textPaint)
         }
@@ -263,7 +286,7 @@ object RunCardExporter {
         textPaint.textSize = 9f
         textPaint.textAlign = Paint.Align.LEFT
         textPaint.color = 0xFF8898C8.toInt()
-        c.drawText("PIXEL STRIDE v4.2.5 · $dateStr", 52f, h - 50f, textPaint)
+        c.drawText("PIXEL STRIDE v4.2.6 · $dateStr", 52f, h - 50f, textPaint)
         textPaint.textAlign = Paint.Align.RIGHT
         textPaint.color = accent
         c.drawText("100% NATIVE ANDROID 17", w - 52f, h - 50f, textPaint)

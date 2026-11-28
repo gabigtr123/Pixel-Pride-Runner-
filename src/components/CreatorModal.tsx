@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   HAIR_OPTIONS,
   isOptionUnlocked,
@@ -26,12 +27,14 @@ function SwatchSection({
   selectedId,
   stats,
   onSelect,
+  onLockedTap,
 }: {
   title: string;
   options: ColorOption[];
   selectedId: string;
   stats: CareerStats;
   onSelect: (id: string) => void;
+  onLockedTap: (hint: string) => void;
 }) {
   return (
     <div className="flex flex-col gap-1.5">
@@ -47,15 +50,21 @@ function SwatchSection({
             <button
               key={opt.id}
               type="button"
-              disabled={!unlocked}
+              aria-disabled={!unlocked}
               title={unlocked ? opt.name : `Locked: ${opt.unlock?.label} (${progressText})`}
-              onClick={() => onSelect(opt.id)}
+              onClick={() => {
+                if (unlocked) {
+                  onSelect(opt.id);
+                } else if (opt.unlock) {
+                  onLockedTap(`🔒 ${opt.name}: ${opt.unlock.label} (${progressText})`);
+                }
+              }}
               className={`px-2 py-1.5 border-2 flex items-center gap-1.5 text-left ${
                 selected
                   ? 'bg-[#293568] border-[#FFE05C] text-[#FFF4A8] cursor-pointer'
                   : unlocked
                     ? 'bg-[#12162D] border-[#3A467A] text-[#D8E2FA] hover:border-[#F8F6EE] cursor-pointer'
-                    : 'bg-[#0F1224] border-[#262E52] text-[#7A88B4] cursor-not-allowed'
+                    : 'bg-[#0F1224] border-[#2C355C] text-[#98A6CE] cursor-not-allowed'
               }`}
             >
               <span
@@ -84,6 +93,8 @@ export function CreatorModal({
   onSaveAndUse,
   onClose,
 }: CreatorModalProps) {
+  const [lockedHint, setLockedHint] = useState<string | null>(null);
+
   if (!open) return null;
 
   const lockedItems = [...HAIR_OPTIONS, ...SCARF_OPTIONS, ...OUTFIT_OPTIONS].filter(
@@ -100,6 +111,14 @@ export function CreatorModal({
     });
   };
 
+  const handleSave = () => {
+    const normalized = (config.name.trim() || PRESET_NAMES[config.gender][0]).slice(0, 12).toUpperCase();
+    if (normalized !== config.name) {
+      onChange({ ...config, name: normalized });
+    }
+    onSaveAndUse();
+  };
+
   return (
     <div
       className="fixed inset-0 z-40 flex items-center justify-center modal-safe-area bg-[#0B0D1A]/75"
@@ -107,11 +126,14 @@ export function CreatorModal({
       aria-modal="true"
       aria-labelledby="creator-modal-title"
       data-testid="creator-modal"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="pixel-panel w-full max-w-lg max-h-full overflow-y-auto p-4 sm:p-5 flex flex-col gap-3.5">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-2 border-b-2 border-[#303A68] pb-2.5">
-          <div>
+      <div className="pixel-panel w-full max-w-lg max-h-full overflow-hidden p-4 sm:p-5 flex flex-col gap-3">
+        {/* Pinned Header */}
+        <div className="flex items-center justify-between gap-2 border-b-2 border-[#303A68] pb-2.5 shrink-0">
+          <div className="min-w-0">
             <h2
               id="creator-modal-title"
               className="font-pixel-display text-sm sm:text-base text-[#FFE05C] pixel-text-shadow"
@@ -126,34 +148,35 @@ export function CreatorModal({
             type="button"
             onClick={onClose}
             aria-label="Close Hero Creator"
-            className="pixel-icon-btn px-2.5 py-1.5 font-pixel-display text-[10px] cursor-pointer"
+            className="pixel-icon-btn w-10 h-10 flex items-center justify-center font-pixel-display text-[10px] cursor-pointer shrink-0"
           >
             X
           </button>
         </div>
 
-        {/* Live Preview + Style & Name */}
-        <div className="flex flex-col sm:flex-row items-center gap-3.5 bg-[#12162D] border-2 border-[#3A467A] p-3">
-          <div className="w-24 h-24 bg-[#1D2852] border-2 border-[#5870B8] flex flex-col items-center justify-center shrink-0">
+        {/* Pinned Live Preview + Style & Name so changes stay visible while scrolling swatches */}
+        <div className="flex items-center gap-3 bg-[#12162D] border-2 border-[#3A467A] p-2.5 sm:p-3 shrink-0">
+          <div className="w-20 h-20 sm:w-24 sm:h-24 bg-[#1D2852] border-2 border-[#5870B8] flex flex-col items-center justify-center shrink-0">
             <CharacterPreviewIcon
               characterId="custom"
               customCharacter={config}
-              className="w-16 h-18"
+              className="w-14 h-16 sm:w-16 sm:h-18"
             />
           </div>
 
-          <div className="flex-1 w-full flex flex-col gap-2">
+          <div className="flex-1 min-w-0 flex flex-col gap-1.5 sm:gap-2">
             {/* Gender / Style Toggle */}
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-1.5">
               {(['male', 'female'] as const).map((g) => (
                 <button
                   key={g}
                   type="button"
+                  aria-pressed={config.gender === g}
                   onClick={() => handleGenderChange(g)}
-                  className={`py-1.5 font-pixel-display text-[10px] border-2 cursor-pointer ${
+                  className={`py-1.5 font-pixel-display text-[9px] sm:text-[10px] border-2 cursor-pointer ${
                     config.gender === g
                       ? 'bg-[#293568] border-[#FFE05C] text-[#FFF4A8]'
-                      : 'bg-[#141830] border-[#3A467A] text-[#A2B0D8]'
+                      : 'bg-[#141830] border-[#3A467A] text-[#B4C2E8]'
                   }`}
                 >
                   {g === 'male' ? 'MALE' : 'FEMALE'}
@@ -161,15 +184,23 @@ export function CreatorModal({
               ))}
             </div>
 
-            {/* Name Input */}
+            {/* Name Input (CSS uppercase avoids caret jump on mid-string edits) */}
             <input
               type="text"
               maxLength={12}
               value={config.name}
-              onChange={(e) => onChange({ ...config, name: e.target.value.toUpperCase() })}
+              onChange={(e) => onChange({ ...config, name: e.target.value })}
+              onBlur={() => {
+                const normalized = (config.name.trim() || PRESET_NAMES[config.gender][0])
+                  .slice(0, 12)
+                  .toUpperCase();
+                if (normalized !== config.name) {
+                  onChange({ ...config, name: normalized });
+                }
+              }}
               placeholder="HERO NAME"
               aria-label="Hero Name"
-              className="w-full bg-[#0B0E1D] border-2 border-[#4C5C96] px-2.5 py-1.5 font-pixel-display text-xs text-[#FFFFFF] focus:border-[#FFE05C] focus:outline-none"
+              className="w-full min-w-0 bg-[#0B0E1D] border-2 border-[#4C5C96] px-2.5 py-1.5 font-pixel-display text-xs uppercase text-[#FFFFFF] focus:border-[#FFE05C] focus:outline-none"
             />
 
             {/* Predefined Names */}
@@ -179,8 +210,8 @@ export function CreatorModal({
                   key={preset}
                   type="button"
                   onClick={() => onChange({ ...config, name: preset })}
-                  className={`px-2 py-0.5 font-pixel-ui text-[10px] border cursor-pointer ${
-                    config.name === preset
+                  className={`px-1.5 py-0.5 font-pixel-ui text-[9px] sm:text-[10px] border cursor-pointer ${
+                    config.name.toUpperCase() === preset
                       ? 'bg-[#293568] border-[#FFE05C] text-[#FFF4A8]'
                       : 'bg-[#171C38] border-[#303A68] text-[#B8C4E4] hover:border-[#F8F6EE]'
                   }`}
@@ -192,72 +223,96 @@ export function CreatorModal({
           </div>
         </div>
 
-        {/* Color Swatches */}
-        <SwatchSection
-          title="SKIN TONE"
-          options={SKIN_OPTIONS}
-          selectedId={config.skinId}
-          stats={stats}
-          onSelect={(skinId) => onChange({ ...config, skinId })}
-        />
-        <SwatchSection
-          title="HAIR / CAP"
-          options={HAIR_OPTIONS}
-          selectedId={config.hairId}
-          stats={stats}
-          onSelect={(hairId) => onChange({ ...config, hairId })}
-        />
-        <SwatchSection
-          title="SCARF / RIBBON"
-          options={SCARF_OPTIONS}
-          selectedId={config.scarfId}
-          stats={stats}
-          onSelect={(scarfId) => onChange({ ...config, scarfId })}
-        />
-        <SwatchSection
-          title="OUTFIT"
-          options={OUTFIT_OPTIONS}
-          selectedId={config.outfitId}
-          stats={stats}
-          onSelect={(outfitId) => onChange({ ...config, outfitId })}
-        />
-
-        {/* Mission Unlocks Checklist */}
-        {lockedItems.length > 0 && (
-          <div className="bg-[#12162D] border-2 border-[#303A68] p-2.5 flex flex-col gap-1.5">
-            <span className="font-pixel-display text-[9px] text-[#FFE05C]">
-              MISSION UNLOCKS ({6 - lockedItems.length}/6)
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
-              {lockedItems.map((item) => {
-                const rule = item.unlock!;
-                const current = Math.min(stats[rule.stat], rule.target);
-                return (
-                  <div
-                    key={item.id}
-                    className="font-pixel-ui text-[10px] text-[#B8C4E4] flex items-center justify-between gap-2 bg-[#0E1226] px-2 py-1 border border-[#242C50]"
-                  >
-                    <span>
-                      🔒 <strong className="text-[#F8F6EE]">{item.name}</strong>: {rule.label}
-                    </span>
-                    <span className="text-[#78E8FF] shrink-0">
-                      {current}/{rule.target}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+        {lockedHint && (
+          <div className="bg-[#241F3E] border border-[#FFE05C] px-2.5 py-1.5 font-pixel-ui text-[10px] text-[#FFF4A8] shrink-0">
+            {lockedHint}
           </div>
         )}
 
-        {/* Save & Equip CTA */}
+        {/* Scrollable Swatches & Unlocks */}
+        <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-3 pr-0.5">
+          <SwatchSection
+            title="SKIN TONE"
+            options={SKIN_OPTIONS}
+            selectedId={config.skinId}
+            stats={stats}
+            onSelect={(skinId) => {
+              setLockedHint(null);
+              onChange({ ...config, skinId });
+            }}
+            onLockedTap={setLockedHint}
+          />
+          <SwatchSection
+            title="HAIR / CAP"
+            options={HAIR_OPTIONS}
+            selectedId={config.hairId}
+            stats={stats}
+            onSelect={(hairId) => {
+              setLockedHint(null);
+              onChange({ ...config, hairId });
+            }}
+            onLockedTap={setLockedHint}
+          />
+          <SwatchSection
+            title="SCARF / RIBBON"
+            options={SCARF_OPTIONS}
+            selectedId={config.scarfId}
+            stats={stats}
+            onSelect={(scarfId) => {
+              setLockedHint(null);
+              onChange({ ...config, scarfId });
+            }}
+            onLockedTap={setLockedHint}
+          />
+          <SwatchSection
+            title="OUTFIT"
+            options={OUTFIT_OPTIONS}
+            selectedId={config.outfitId}
+            stats={stats}
+            onSelect={(outfitId) => {
+              setLockedHint(null);
+              onChange({ ...config, outfitId });
+            }}
+            onLockedTap={setLockedHint}
+          />
+
+          {/* Mission Unlocks Checklist */}
+          {lockedItems.length > 0 && (
+            <div className="bg-[#12162D] border-2 border-[#303A68] p-2.5 flex flex-col gap-1.5">
+              <span className="font-pixel-display text-[9px] text-[#FFE05C]">
+                MISSION UNLOCKS ({6 - lockedItems.length}/6)
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
+                {lockedItems.map((item) => {
+                  const rule = item.unlock!;
+                  const current = Math.min(stats[rule.stat], rule.target);
+                  return (
+                    <div
+                      key={item.id}
+                      className="font-pixel-ui text-[10px] text-[#C4D0EE] flex items-center justify-between gap-2 bg-[#0E1226] px-2 py-1 border border-[#242C50]"
+                    >
+                      <span className="min-w-0">
+                        🔒 <strong className="text-[#F8F6EE]">{item.name}</strong>: {rule.label}
+                      </span>
+                      <span className="text-[#78E8FF] shrink-0">
+                        {current}/{rule.target}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Pinned Save & Equip CTA */}
         <button
           type="button"
           data-testid="save-custom-hero-btn"
-          onClick={onSaveAndUse}
-          className="pixel-btn-primary w-full font-pixel-display text-xs py-3 cursor-pointer"
+          onClick={handleSave}
+          className="pixel-btn-primary w-full font-pixel-display text-xs py-3 cursor-pointer shrink-0"
         >
-          PLAY AS {(config.name.trim() || 'HERO').slice(0, 12)}
+          PLAY AS {(config.name.trim() || 'HERO').slice(0, 12).toUpperCase()}
         </button>
       </div>
     </div>

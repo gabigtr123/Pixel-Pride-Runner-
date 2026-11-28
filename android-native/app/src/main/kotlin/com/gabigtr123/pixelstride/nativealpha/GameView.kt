@@ -78,6 +78,16 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         loadSave()
     }
 
+    fun updateInsets(top: Float, bottom: Float, left: Float, right: Float) {
+        synchronized(engine) {
+            insetTopPx = top
+            insetBottomPx = bottom
+            insetLeftPx = left
+            insetRightPx = right
+            renderDirty = true
+        }
+    }
+
     private fun loadSave() {
         engine.bestScore = prefs.getInt("best_score", 0)
         engine.totalCoins = prefs.getInt("total_coins", 0)
@@ -87,6 +97,15 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         engine.timeOfDayMode = TimeOfDayMode.entries.getOrElse(prefs.getInt("tod_ordinal", 0)) { TimeOfDayMode.AUTO }
         engine.weatherSource = WeatherSource.entries.getOrElse(prefs.getInt("wx_src_ordinal", 0)) { WeatherSource.AUTO }
         engine.manualWeather = WeatherCondition.entries.getOrElse(prefs.getInt("wx_man_ordinal", 1)) { WeatherCondition.RAIN }
+        val savedLiveOrd = prefs.getInt("wx_live_ordinal", -1)
+        if (savedLiveOrd in WeatherCondition.entries.indices) {
+            engine.liveWeather = WeatherCondition.entries[savedLiveOrd]
+            engine.liveIsDay = if (prefs.contains("wx_live_is_day")) prefs.getBoolean("wx_live_is_day", true) else null
+            engine.liveTemperatureC = if (prefs.contains("wx_live_temp_c")) prefs.getInt("wx_live_temp_c", 20) else null
+            engine.liveLocationName = prefs.getString("wx_live_location", "") ?: ""
+        } else if (engine.weatherSource == WeatherSource.LIVE) {
+            engine.weatherSource = WeatherSource.AUTO
+        }
         engine.hat = meta.equippedHat
         engine.cape = meta.equippedCape
         engine.trailId = meta.equippedTrail
@@ -100,10 +119,13 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         lang = AppLang.entries.getOrElse(prefs.getInt("lang_ordinal", 0)) { AppLang.EN }
         leftHanded = prefs.getBoolean("left_handed", false)
         showTouchButtons = prefs.getBoolean("show_touch_buttons", true)
+        if (!showTouchButtons && !swipeEnabled) {
+            swipeEnabled = true
+        }
     }
 
     private fun persistSave() {
-        prefs.edit()
+        val editor = prefs.edit()
             .putInt("best_score", engine.bestScore)
             .putInt("total_coins", engine.totalCoins)
             .putInt("hero_ordinal", engine.hero.ordinal)
@@ -121,7 +143,14 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             .putInt("lang_ordinal", lang.ordinal)
             .putBoolean("left_handed", leftHanded)
             .putBoolean("show_touch_buttons", showTouchButtons)
-            .apply()
+        val liveWx = engine.liveWeather
+        if (liveWx != null) {
+            editor.putInt("wx_live_ordinal", liveWx.ordinal)
+            engine.liveIsDay?.let { editor.putBoolean("wx_live_is_day", it) }
+            engine.liveTemperatureC?.let { editor.putInt("wx_live_temp_c", it) }
+            editor.putString("wx_live_location", engine.liveLocationName)
+        }
+        editor.apply()
         meta.save()
     }
 
@@ -394,6 +423,31 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                             handleButtonPress(hit, pointerId)
                             return true
                         }
+                        if (action == MotionEvent.ACTION_DOWN) {
+                            val panelRect = renderer.activeModalPanelRect
+                            if (panelRect != null && !panelRect.contains(x, y)) {
+                                val dismissed = when (engine.phase) {
+                                    GamePhase.SHOP, GamePhase.CREATOR, GamePhase.DAILY, GamePhase.TROPHY, GamePhase.WEATHER -> {
+                                        engine.phase = GamePhase.TITLE
+                                        true
+                                    }
+                                    GamePhase.RUN_CARD -> {
+                                        engine.phase = GamePhase.GAME_OVER
+                                        true
+                                    }
+                                    GamePhase.PAUSED -> {
+                                        engine.phase = GamePhase.PLAYING
+                                        synth.startMusic()
+                                        true
+                                    }
+                                    else -> false
+                                }
+                                if (dismissed) {
+                                    vibrate(8, 40)
+                                    return true
+                                }
+                            }
+                        }
                     }
                     if (engine.phase == GamePhase.PLAYING) {
                         swipePointerId = pointerId
@@ -496,9 +550,11 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             }
             UiAction.CLOSE_MODAL, UiAction.CLOSE_WEATHER -> {
                 engine.phase = GamePhase.TITLE
+                vibrate(8, 40)
             }
             UiAction.SHOP_TAB -> {
                 runCatching { shopTab = ShopTab.valueOf(hit.payload) }
+                vibrate(8, 40)
             }
             UiAction.SHOP_HAT -> {
                 runCatching {
@@ -599,6 +655,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 engine.phase = GamePhase.TITLE
                 persistSave()
                 showToast("CUSTOM HERO READY!")
+                vibrate(12, 60)
             }
             UiAction.CLAIM_DAILY -> {
                 val idx = hit.payload.toIntOrNull() ?: return
@@ -608,6 +665,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                     persistSave()
                     synth.playPowerUp()
                     showToast("CLAIMED +${reward}C!")
+                    vibrate(14, 70)
                 }
             }
             UiAction.CLAIM_TROPHY -> {
@@ -617,10 +675,12 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                     persistSave()
                     synth.playPowerUp()
                     showToast("TROPHY REWARD +${reward}C!")
+                    vibrate(14, 70)
                 }
             }
             UiAction.TROPHY_PAGE -> {
                 trophyPage = hit.payload.toIntOrNull() ?: 0
+                vibrate(8, 40)
             }
             UiAction.SET_TOD_AUTO -> setTimeOfDay(TimeOfDayMode.AUTO)
             UiAction.SET_TOD_DAY -> setTimeOfDay(TimeOfDayMode.DAY)
@@ -629,6 +689,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 engine.weatherSource = WeatherSource.AUTO
                 engine.weatherStatusMsg = "Weather follows biome automatically."
                 persistSave()
+                vibrate(8, 40)
             }
             UiAction.SET_WX_CLEAR -> setManualWeather(WeatherCondition.CLEAR)
             UiAction.SET_WX_RAIN -> setManualWeather(WeatherCondition.RAIN)
@@ -637,6 +698,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             UiAction.SET_WX_FOG -> setManualWeather(WeatherCondition.FOG)
             UiAction.DETECT_GPS_WEATHER -> {
                 engine.weatherStatusMsg = "Requesting GPS permission..."
+                vibrate(10, 50)
                 post { onRequestGpsLocation?.invoke() }
             }
             UiAction.CITY_0 -> syncPresetCity(0)
@@ -644,6 +706,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             UiAction.CITY_2 -> syncPresetCity(2)
             UiAction.CITY_3 -> syncPresetCity(3)
             UiAction.CITY_4 -> syncPresetCity(4)
+            UiAction.CITY_5 -> syncPresetCity(5)
             UiAction.SELECT_MODE_ENDLESS -> selectMode(GameMode.ENDLESS)
             UiAction.SELECT_MODE_DAILY -> selectMode(GameMode.DAILY)
             UiAction.SELECT_MODE_HARDCORE -> selectMode(GameMode.HARDCORE)
@@ -658,16 +721,19 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 resetTouchPointers()
                 engine.togglePause()
                 if (engine.phase == GamePhase.PAUSED) synth.stopMusic() else synth.startMusic()
+                vibrate(8, 40)
             }
             UiAction.RESUME -> {
                 engine.phase = GamePhase.PLAYING
                 synth.startMusic()
+                vibrate(8, 40)
             }
             UiAction.TITLE -> {
                 runCardPreview?.recycle()
                 runCardPreview = null
                 synth.stopMusic()
                 engine.returnToTitle()
+                vibrate(8, 40)
             }
             UiAction.TOGGLE_MUTE -> {
                 synth.muted = !synth.muted
@@ -675,6 +741,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                     synth.startMusic()
                 }
                 persistSave()
+                vibrate(8, 40)
             }
             UiAction.TOGGLE_MUSIC -> {
                 synth.musicMuted = !synth.musicMuted
@@ -696,6 +763,10 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             }
             UiAction.TOGGLE_SWIPE -> {
                 swipeEnabled = !swipeEnabled
+                if (!swipeEnabled && !showTouchButtons) {
+                    showTouchButtons = true
+                    showToast(if (lang == AppLang.RO) "BUTOANE ACTIVATE PT DUCK!" else "TOUCH BUTTONS AUTO-ON (FOR DUCK!)")
+                }
                 persistSave()
                 vibrate(10, 50)
             }
@@ -713,9 +784,14 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             }
             UiAction.TOGGLE_TOUCH_BTNS -> {
                 showTouchButtons = !showTouchButtons
+                if (!showTouchButtons && !swipeEnabled) {
+                    swipeEnabled = true
+                    showToast(if (lang == AppLang.RO) "SWIPE ACTIVAT AUTOMAT!" else "SWIPE AUTO-ON (SWIPE DOWN TO DUCK)")
+                } else {
+                    showToast(if (showTouchButtons) "TOUCH BUTTONS ON" else "TOUCH BUTTONS HIDDEN (TAP & SWIPE)")
+                }
                 persistSave()
                 vibrate(10, 50)
-                showToast(if (showTouchButtons) "TOUCH BUTTONS ON" else "TOUCH BUTTONS HIDDEN (TAP & SWIPE)")
             }
             UiAction.EXPORT_SAVE -> {
                 val code = meta.exportSaveCode(engine)
@@ -774,6 +850,9 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                                 renderDirty = true
                             } else {
                                 bmp?.recycle()
+                                if (bmp == null && engine.phase == GamePhase.GAME_OVER && engine.lastRun === snap) {
+                                    showToast(if (lang == AppLang.RO) "EROARE GENERARE CARD" else "CARD RENDER FAILED")
+                                }
                             }
                         }
                     }
@@ -782,6 +861,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             UiAction.CLOSE_RUN_CARD -> {
                 engine.phase = GamePhase.GAME_OVER
                 renderDirty = true
+                vibrate(8, 40)
             }
             UiAction.SHARE_CARD -> {
                 val snap = engine.lastRun ?: return
@@ -846,6 +926,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     private fun setTimeOfDay(tod: TimeOfDayMode) {
         engine.timeOfDayMode = tod
         persistSave()
+        vibrate(8, 40)
     }
 
     private fun setManualWeather(cond: WeatherCondition) {
@@ -853,10 +934,12 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         engine.manualWeather = cond
         engine.weatherStatusMsg = "Manual weather: ${cond.label}"
         persistSave()
+        vibrate(8, 40)
     }
 
     private fun syncPresetCity(index: Int) {
         val city = WeatherService.PRESET_CITIES.getOrNull(index) ?: return
+        vibrate(8, 40)
         syncWeatherForCoords(city.lat, city.lon, city.label)
     }
 

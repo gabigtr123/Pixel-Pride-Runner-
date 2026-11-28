@@ -39,10 +39,12 @@ class MainActivity : AppCompatActivity() {
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
             )
-            gameView.insetTopPx = bars.top.toFloat()
-            gameView.insetBottomPx = bars.bottom.toFloat()
-            gameView.insetLeftPx = bars.left.toFloat()
-            gameView.insetRightPx = bars.right.toFloat()
+            gameView.updateInsets(
+                top = bars.top.toFloat(),
+                bottom = bars.bottom.toFloat(),
+                left = bars.left.toFloat(),
+                right = bars.right.toFloat(),
+            )
             insets
         }
 
