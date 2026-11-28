@@ -1023,75 +1023,99 @@ class GameRenderer(
             }
         }
 
-        // 12. Hero + Contact Shadow + Squash & Stretch + Exact v3.0.3 Turbo Aura, Orbiting 4-Star Shield & Magnet Field
-        val blink = engine.invulnTimer > 0f && ((engine.elapsed * 20f).toInt() % 2 == 0)
-        if (!blink) {
-            val pH = engine.currentPlayerHeight()
-            val shadowY = if (engine.onPlatform) engine.playerY + pH else groundY
-            val altitude = maxOf(0f, shadowY - (engine.playerY + pH))
-            val shadowW = maxOf(6f, (16f - altitude * 0.08f).roundToInt().toFloat())
-            paint.color = Color.argb(115, 12, 14, 30)
-            val shadowX = (engine.playerX + (engine.playerWidth - shadowW) * 0.5f).roundToInt().toFloat()
-            c.drawRect(shadowX, shadowY - 1f, shadowX + shadowW, shadowY + 2f, paint)
+        // 12. Hero + Contact Shadow + Squash & Stretch + Smoke Dash Aura, Turbo Aura, Shield & Magnet Field
+        val pH = engine.currentPlayerHeight()
+        val shadowY = if (engine.onPlatform) engine.playerY + pH else groundY
+        val altitude = maxOf(0f, shadowY - (engine.playerY + pH))
+        val shadowW = maxOf(6f, (16f - altitude * 0.08f).roundToInt().toFloat())
+        paint.color = Color.argb(115, 12, 14, 30)
+        val shadowX = (engine.playerX + (engine.playerWidth - shadowW) * 0.5f).roundToInt().toFloat()
+        c.drawRect(shadowX, shadowY - 1f, shadowX + shadowW, shadowY + 2f, paint)
 
-            val spriteScale = 1.35f
-            val isDuck = engine.ducking && engine.onGround
-            val spriteY = (if (isDuck) engine.playerY - 1f else engine.playerY - 2f).roundToInt().toFloat()
-            c.save()
-            val footX = engine.playerX + engine.playerWidth * 0.5f
-            val footY = engine.playerY + pH
-            c.translate(footX, footY)
-            c.scale(engine.playerScaleX, engine.playerScaleY)
-            c.translate(-footX, -footY)
-            PixelSprites.drawHero(
-                canvas = c,
-                hero = engine.hero,
-                x = (engine.playerX - 1f).roundToInt().toFloat(),
-                y = spriteY,
-                scale = spriteScale,
-                onGround = engine.onGround,
-                ducking = isDuck,
-                animTime = engine.elapsed,
-                custom = engine.customHero,
-                hat = engine.hat,
-                cape = engine.cape,
+        val pCx = (engine.playerX + engine.playerWidth * 0.5f).roundToInt().toFloat()
+        val pCy = (engine.playerY + pH * 0.5f).roundToInt().toFloat()
+
+        // Shadow Ninja Smoke Dash visual aura + trailing shadow streaks (never blinks/hides hero!)
+        if (engine.smokeDashTimer > 0f) {
+            val alphaFrac = (engine.smokeDashTimer / 0.45f).coerceIn(0f, 1f)
+            paint.color = Color.argb((78 * alphaFrac).toInt(), 200, 120, 255)
+            c.drawRect(pCx - 13f, pCy - 12f, pCx + 13f, pCy + 12f, paint)
+            paint.color = Color.argb((175 * alphaFrac).toInt(), 218, 160, 255)
+            c.drawRect(pCx - 20f, pCy - 7f, pCx - 11f, pCy - 5f, paint)
+            c.drawRect(pCx - 24f, pCy + 1f, pCx - 12f, pCy + 3f, paint)
+            c.drawRect(pCx - 17f, pCy + 7f, pCx - 10f, pCy + 9f, paint)
+        }
+
+        val spriteScale = 1.35f
+        val isDuck = engine.ducking && engine.onGround
+        val spriteY = (if (isDuck) engine.playerY - 1f else engine.playerY - 2f).roundToInt().toFloat()
+        val hurtDimFrame = engine.hurtBlinkTimer > 0f && ((engine.elapsed * 16f).toInt() % 2 == 0)
+        val hurtLayer = if (hurtDimFrame) {
+            @Suppress("DEPRECATION")
+            c.saveLayerAlpha(
+                engine.playerX - 18f,
+                spriteY - 18f,
+                engine.playerX + engine.playerWidth + 18f,
+                spriteY + pH + 18f,
+                110,
             )
-            c.restore()
+        } else {
+            -1
+        }
+        c.save()
+        val footX = engine.playerX + engine.playerWidth * 0.5f
+        val footY = engine.playerY + pH
+        c.translate(footX, footY)
+        c.scale(engine.playerScaleX, engine.playerScaleY)
+        c.translate(-footX, -footY)
+        PixelSprites.drawHero(
+            canvas = c,
+            hero = engine.hero,
+            x = (engine.playerX - 1f).roundToInt().toFloat(),
+            y = spriteY,
+            scale = spriteScale,
+            onGround = engine.onGround,
+            ducking = isDuck,
+            animTime = engine.elapsed,
+            custom = engine.customHero,
+            hat = engine.hat,
+            cape = engine.cape,
+        )
+        c.restore()
+        if (hurtLayer != -1) {
+            c.restoreToCount(hurtLayer)
+        }
 
-            val pCx = (engine.playerX + engine.playerWidth * 0.5f).roundToInt().toFloat()
-            val pCy = (engine.playerY + pH * 0.5f).roundToInt().toFloat()
+        // Golden electric aura + speed streaks when Turbo Dash is active
+        if (engine.turboTimer > 0f) {
+            paint.color = Color.argb(72, 255, 232, 72)
+            c.drawRect(pCx - 14f, pCy - 13f, pCx + 14f, pCy + 13f, paint)
+            paint.color = 0xFFFFF8C0.toInt()
+            c.drawRect(pCx - 18f, pCy - 6f, pCx - 10f, pCy - 4f, paint)
+            c.drawRect(pCx - 22f, pCy + 2f, pCx - 12f, pCy + 4f, paint)
+        }
 
-            // Golden electric aura + speed streaks when Turbo Dash is active
-            if (engine.turboTimer > 0f) {
-                paint.color = Color.argb(72, 255, 232, 72)
-                c.drawRect(pCx - 14f, pCy - 13f, pCx + 14f, pCy + 13f, paint)
-                paint.color = 0xFFFFF8C0.toInt()
-                c.drawRect(pCx - 18f, pCy - 6f, pCx - 10f, pCy - 4f, paint)
-                c.drawRect(pCx - 22f, pCy + 2f, pCx - 12f, pCy + 4f, paint)
+        // Orbiting 4-Star Pixel Shield barrier (exact v3.0.3 — no vector circles!)
+        if (engine.hasShield) {
+            val r = 16f
+            paint.color = Color.argb(56, 88, 216, 255)
+            c.drawRect(pCx - r + 2f, pCy - r + 2f, pCx + r - 2f, pCy + r - 2f, paint)
+            for (i in 0 until 4) {
+                val a = engine.elapsed * 5f + (i * PI.toFloat() / 2f)
+                val sx = (pCx + cos(a) * r).roundToInt() - 1f
+                val sy = (pCy + sin(a) * r).roundToInt() - 1f
+                paint.color = if (i % 2 == 0) 0xFFFFFFFF.toInt() else 0xFF58D8FF.toInt()
+                c.drawRect(sx, sy, sx + 3f, sy + 3f, paint)
             }
+        }
 
-            // Orbiting 4-Star Pixel Shield barrier (exact v3.0.3 — no vector circles!)
-            if (engine.hasShield) {
-                val r = 16f
-                paint.color = Color.argb(56, 88, 216, 255)
-                c.drawRect(pCx - r + 2f, pCy - r + 2f, pCx + r - 2f, pCy + r - 2f, paint)
-                for (i in 0 until 4) {
-                    val a = engine.elapsed * 5f + (i * PI.toFloat() / 2f)
-                    val sx = (pCx + cos(a) * r).roundToInt() - 1f
-                    val sy = (pCy + sin(a) * r).roundToInt() - 1f
-                    paint.color = if (i % 2 == 0) 0xFFFFFFFF.toInt() else 0xFF58D8FF.toInt()
-                    c.drawRect(sx, sy, sx + 3f, sy + 3f, paint)
-                }
-            }
-
-            // Magnet field pulsing pink pixel arcs
-            if (engine.magnetTimer > 0f) {
-                val pulse = 18f + (sin(engine.elapsed * 12f) * 3f).roundToInt().toFloat()
-                paint.color = Color.argb(140, 255, 144, 216)
-                c.drawRect(pCx - pulse, pCy - 2f, pCx - pulse + 2f, pCy + 2f, paint)
-                c.drawRect(pCx + pulse - 2f, pCy - 2f, pCx + pulse, pCy + 2f, paint)
-                c.drawRect(pCx - 2f, pCy - pulse, pCx + 2f, pCy - pulse + 2f, paint)
-            }
+        // Magnet field pulsing pink pixel arcs
+        if (engine.magnetTimer > 0f) {
+            val pulse = 18f + (sin(engine.elapsed * 12f) * 3f).roundToInt().toFloat()
+            paint.color = Color.argb(140, 255, 144, 216)
+            c.drawRect(pCx - pulse, pCy - 2f, pCx - pulse + 2f, pCy + 2f, paint)
+            c.drawRect(pCx + pulse - 2f, pCy - 2f, pCx + pulse, pCy + 2f, paint)
+            c.drawRect(pCx - 2f, pCy - pulse, pCx + 2f, pCy - pulse + 2f, paint)
         }
 
         // 13. Particles

@@ -637,6 +637,32 @@ class GameEngineTest {
         assertEquals("Empty heart icon must match filled 10x8 heart sprite width", 10, PixelSprites.UiIcon.HEART_EMPTY.cols)
         assertEquals("Empty heart icon must match filled 10x8 heart sprite height", 8, PixelSprites.UiIcon.HEART_EMPTY.rows)
     }
+
+    @Test
+    fun ninjaDoubleJumpTriggersSmokeDashWithoutHurtBlinkAndRespectsCeiling() {
+        val engine = GameEngine(RecordingFeedback())
+        engine.configureViewport(isPortrait = false)
+        engine.hero = HeroId.NINJA
+        engine.startNewRun()
+
+        // First jump -> in air
+        engine.pressJump()
+        engine.update(0.05f)
+        assertEquals(0f, engine.hurtBlinkTimer, 0.001f)
+
+        // Second jump -> Smoke Dash activates invuln + smokeDashTimer, NEVER hurtBlinkTimer!
+        engine.pressJump()
+        assertTrue("Ninja double jump should grant Smoke Dash invulnerability", engine.invulnTimer >= 0.44f)
+        assertTrue("Ninja double jump should activate visual smokeDashTimer", engine.smokeDashTimer >= 0.44f)
+        assertEquals("Ninja double jump must NOT trigger hurtBlinkTimer flicker", 0f, engine.hurtBlinkTimer, 0.001f)
+
+        // Even jumping upward from near the top in Landscape must stay clamped inside visible ceiling (>= 10f)
+        engine.playerY = 18f
+        engine.playerVy = -350f
+        repeat(6) { engine.update(0.02f) }
+        assertTrue("Player must never disappear above visible ceiling on double/triple jump", engine.playerY >= 10f)
+    }
 }
+
 
 

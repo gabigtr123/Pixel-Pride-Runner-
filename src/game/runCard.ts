@@ -460,7 +460,7 @@ export function renderRunCardToCanvas(
   ctx.font = '8px "Press Start 2P", monospace';
   ctx.textAlign = 'left';
   ctx.fillStyle = '#8898C8';
-  ctx.fillText(`PIXEL STRIDE v4.2.6 · ${dateStr}`, 52, H - 50, 290);
+  ctx.fillText(`PIXEL STRIDE v4.2.7 · ${dateStr}`, 52, H - 50, 290);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = rarityInfo.accent;

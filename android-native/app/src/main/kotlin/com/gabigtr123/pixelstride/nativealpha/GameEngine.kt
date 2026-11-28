@@ -79,6 +79,8 @@ class GameEngine(private val feedback: EngineFeedback) {
     var coyoteTimer: Float = 0f
     var jumpBufferTimer: Float = 0f
     var invulnTimer: Float = 0f
+    var hurtBlinkTimer: Float = 0f
+    var smokeDashTimer: Float = 0f
     var hp: Int = 3
     var maxHp: Int = 3
     var hasShield: Boolean = false
@@ -285,6 +287,8 @@ class GameEngine(private val feedback: EngineFeedback) {
         coyoteTimer = 0f
         jumpBufferTimer = 0f
         invulnTimer = 0f
+        hurtBlinkTimer = 0f
+        smokeDashTimer = 0f
         screenShake = 0f
         hitstopTimer = 0f
         playerScaleX = 1f
@@ -405,6 +409,8 @@ class GameEngine(private val feedback: EngineFeedback) {
         playerScaleY = 1f
         holdingJump = false
         invulnTimer = 0f
+        hurtBlinkTimer = 0f
+        smokeDashTimer = 0f
         magnetTimer = 0f
         doubleScoreTimer = 0f
         slowMoTimer = 0f
@@ -458,8 +464,9 @@ class GameEngine(private val feedback: EngineFeedback) {
             playerScaleX = 0.84f
             playerScaleY = 1.18f
             if (hero == HeroId.NINJA) {
-                // Shadow Ninja perk: Smoke Dash grants brief invulnerability + purple smoke burst!
+                // Shadow Ninja perk: Smoke Dash grants brief invulnerability + smooth purple shadow aura (no hurt-blink vanish!)
                 invulnTimer = max(invulnTimer, 0.45f)
+                smokeDashTimer = max(smokeDashTimer, 0.45f)
                 spawnDust(playerX + 10f, playerY + playerStandHeight * 0.5f, 12, 0xFFC878FF.toInt())
             } else {
                 spawnDust(playerX + 10f, playerY + playerStandHeight, 8, hero.accentColor)
@@ -504,6 +511,8 @@ class GameEngine(private val feedback: EngineFeedback) {
         elapsed += dt
         if (screenShake > 0f) screenShake = max(0f, screenShake - dt * 18f)
         if (invulnTimer > 0f) invulnTimer = max(0f, invulnTimer - dt)
+        if (hurtBlinkTimer > 0f) hurtBlinkTimer = max(0f, hurtBlinkTimer - dt)
+        if (smokeDashTimer > 0f) smokeDashTimer = max(0f, smokeDashTimer - dt)
         if (magnetTimer > 0f) magnetTimer = max(0f, magnetTimer - dt)
         if (doubleScoreTimer > 0f) doubleScoreTimer = max(0f, doubleScoreTimer - dt)
         if (slowMoTimer > 0f) slowMoTimer = max(0f, slowMoTimer - dt)
@@ -622,6 +631,11 @@ class GameEngine(private val feedback: EngineFeedback) {
             playerVy = 72f
         }
         playerY += playerVy * dt
+        val minPlayerY = if (worldHeight > 360f) 40f else 10f
+        if (playerY < minPlayerY) {
+            playerY = minPlayerY
+            if (playerVy < 0f) playerVy = 0f
+        }
         val pH = currentPlayerHeight()
         val newBottom = playerY + pH
 
@@ -1145,6 +1159,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         if (hasShield) {
             hasShield = false
             invulnTimer = 1.2f + invulnBonusSec
+            hurtBlinkTimer = invulnTimer
             screenShake = 5f
             spawnDust(playerX + 10f, playerY + 10f, 12, 0xFF58E8FF.toInt())
             floatingTexts.add(FloatingText(playerX, playerY - 12f, "SHIELD SAVED!", 0xFF58E8FF.toInt()))
@@ -1156,6 +1171,7 @@ class GameEngine(private val feedback: EngineFeedback) {
             secondWindReady = false
             hp = 1
             invulnTimer = 1.8f + invulnBonusSec
+            hurtBlinkTimer = invulnTimer
             screenShake = 6f
             spawnDust(playerX + 10f, playerY + 10f, 18, 0xFFFFE05C.toInt())
             floatingTexts.add(FloatingText(playerX + 10f, playerY - 16f, "SECOND WIND!", 0xFFFFE05C.toInt(), 1.2f))
@@ -1163,6 +1179,7 @@ class GameEngine(private val feedback: EngineFeedback) {
             return
         }
         invulnTimer = 1.35f + invulnBonusSec
+        hurtBlinkTimer = invulnTimer
         screenShake = 7f
         spawnDust(playerX + 10f, playerY + 10f, 14, 0xFFFF4868.toInt())
         feedback.onHit()
