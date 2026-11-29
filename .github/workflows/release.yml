@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   build-and-release:
@@ -137,3 +138,16 @@ jobs:
             node scripts/generate-release-notes.mjs "${NOTES_ARGS[@]}"
             gh release create "$RELEASE_TAG" "$APK" "$AAB" "$ZIP" "${RELEASE_FLAGS[@]}"
           fi
+
+      - name: Trigger F-Droid Repo & GitHub Pages Deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          FORCE_PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || false }}
+        run: |
+          if [[ "$FORCE_PRERELEASE" == "true" ]] || [[ "$RELEASE_TAG" =~ -(alpha|beta|rc) ]]; then
+            echo "Skipping F-Droid/Pages deploy for pre-release ${RELEASE_TAG}."
+            exit 0
+          fi
+          gh workflow run deploy-pages.yml --ref main
+          echo "Triggered deploy-pages.yml on main to index ${RELEASE_TAG} in the signed F-Droid repo."
