@@ -23,7 +23,7 @@
 
 | Platform | Download | Notes |
 | :--- | :--- | :--- |
-| **Android** | [Download Latest APK (`v4.2.7`)](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest) | Lightweight **~811 KB** native Kotlin app (Android 8–17) |
+| **Android** | [Download Latest APK (`v4.3.0`)](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest) | Lightweight **~811 KB** native Kotlin app (Android 8–17) |
 | **Web / Mobile Browser** | [Play Now](https://gabigtr123.github.io/Pixel-Pride-Runner-/) | Instant play in any browser; installable as a PWA for offline play |
 | **Static Web Bundle** | [Download Web ZIP](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest) | Self-hostable bundle for Netlify, Vercel, or any static server |
 
