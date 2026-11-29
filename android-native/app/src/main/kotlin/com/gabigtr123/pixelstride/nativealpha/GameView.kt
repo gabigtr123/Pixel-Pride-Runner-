@@ -90,6 +90,15 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
 
     private fun loadSave() {
         engine.bestScore = prefs.getInt("best_score", 0)
+        var anyModeBest = false
+        for (m in GameMode.entries) {
+            val v = prefs.getInt("best_score_${m.name}", 0).coerceAtLeast(0)
+            engine.modeBestScores[m] = v
+            if (v > 0) anyModeBest = true
+        }
+        if (!anyModeBest && engine.bestScore > 0) {
+            engine.modeBestScores[GameMode.ENDLESS] = engine.bestScore
+        }
         engine.bestDistance = prefs.getInt("best_distance", 0)
         engine.totalCoins = prefs.getInt("total_coins", 0)
         engine.hero = HeroId.entries.getOrElse(prefs.getInt("hero_ordinal", 0)) { HeroId.STRIDE }
@@ -130,6 +139,10 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             .putInt("best_score", engine.bestScore)
             .putInt("best_distance", engine.bestDistance)
             .putInt("total_coins", engine.totalCoins)
+        for (m in GameMode.entries) {
+            editor.putInt("best_score_${m.name}", engine.bestScoreForMode(m))
+        }
+        editor
             .putInt("hero_ordinal", engine.hero.ordinal)
             .putInt("pet_ordinal", engine.pet.ordinal)
             .putInt("mode_ordinal", engine.mode.ordinal)

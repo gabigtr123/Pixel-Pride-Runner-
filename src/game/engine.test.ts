@@ -1301,5 +1301,33 @@ test('Spring Pads launch player sky-high and Crumbling Platforms collapse after 
   assert.equal(crSt.player.onPlatform, false, 'collapsed platform no longer supports player');
 });
 
+test('Per-mode best scores track Endless, Hardcore, Daily, and Boss Rush independently', () => {
+  const title = createInitialState(500, 'title');
+  assert.equal(title.modeBestScores.endless, 500);
+  assert.equal(title.modeBestScores.hardcore, 0);
+
+  // Play a Hardcore run and earn score -> updates hardcore best without overwriting endless
+  const hcRun = startNewRun(title, { gameMode: 'hardcore' });
+  hcRun.bonusScore = 920;
+  stepSimulation(hcRun, 1 / 60, IDLE_INPUT, makeSeededRng(501));
+  assert.ok(hcRun.modeBestScores.hardcore >= 920, 'Hardcore mode best should update live');
+  assert.equal(hcRun.modeBestScores.endless, 500, 'Endless best should remain intact');
+  assert.ok(hcRun.bestScore >= 920, 'Global best should reflect highest mode best');
+
+  // Return to title and start Boss Rush -> previous mode bests are preserved
+  const backTitle = returnToTitle(hcRun);
+  assert.ok(backTitle.modeBestScores.hardcore >= 920);
+  assert.equal(backTitle.modeBestScores.endless, 500);
+  assert.equal(backTitle.modeBestScores.bossRush, 0);
+
+  const brRun = startNewRun(backTitle, { gameMode: 'bossRush' });
+  brRun.bonusScore = 310;
+  stepSimulation(brRun, 1 / 60, IDLE_INPUT, makeSeededRng(502));
+  assert.ok(brRun.modeBestScores.bossRush >= 310);
+  assert.ok(brRun.modeBestScores.hardcore >= 920, 'Hardcore best must persist across mode switches');
+  assert.equal(brRun.modeBestScores.endless, 500);
+});
+
+
 
 

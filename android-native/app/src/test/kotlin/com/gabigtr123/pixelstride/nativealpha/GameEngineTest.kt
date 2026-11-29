@@ -911,6 +911,28 @@ class GameEngineTest {
         assertTrue("Collapsed platform must fall downward", crE.platforms.first().y > initialPlatY)
         assertFalse("Collapsed platform no longer supports player", crE.onPlatform)
     }
+
+    @Test
+    fun perModeBestScoresTrackIndependentlyAcrossModes() {
+        val engine = GameEngine(RecordingFeedback())
+        engine.recordModeBestScore(GameMode.ENDLESS, 600)
+        assertEquals(600, engine.bestScoreForMode(GameMode.ENDLESS))
+        assertEquals(0, engine.bestScoreForMode(GameMode.HARDCORE))
+        assertEquals(600, engine.bestScore)
+
+        // Hardcore fatal run with higher score updates HARDCORE and global bestScore without touching ENDLESS
+        engine.mode = GameMode.HARDCORE
+        engine.startNewRun()
+        engine.score = 1250f
+        engine.hazards.add(HazardEntity(engine.playerX + 4f, engine.groundY - 16f, 18f, 16f, HazardType.SPIKE))
+        engine.update(0.016f)
+
+        assertEquals(GamePhase.GAME_OVER, engine.phase)
+        assertTrue("Hardcore mode best should be >= 1250", engine.bestScoreForMode(GameMode.HARDCORE) >= 1250)
+        assertEquals("Endless mode best must remain intact", 600, engine.bestScoreForMode(GameMode.ENDLESS))
+        assertEquals(0, engine.bestScoreForMode(GameMode.BOSS_RUSH))
+        assertTrue("Global bestScore should reflect max across modes", engine.bestScore >= 1250)
+    }
 }
 
 

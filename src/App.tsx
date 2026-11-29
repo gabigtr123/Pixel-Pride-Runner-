@@ -31,6 +31,7 @@ import {
   BEST_DISTANCE_STORAGE_KEY,
   BEST_SCORE_STORAGE_KEY,
   CHARACTER_STORAGE_KEY,
+  MODE_BEST_SCORES_STORAGE_KEY,
   MUTED_STORAGE_KEY,
 } from './game/constants';
 import {
@@ -134,6 +135,40 @@ function loadBestDistance(): number {
 function saveBestDistance(distance: number): void {
   try {
     window.localStorage.setItem(BEST_DISTANCE_STORAGE_KEY, String(Math.floor(distance)));
+  } catch {
+    // Ignore storage failures in sandboxed frames
+  }
+}
+
+function loadModeBestScores(legacyBest: number): Record<GameMode, number> {
+  const base: Record<GameMode, number> = {
+    endless: 0,
+    daily: 0,
+    hardcore: 0,
+    bossRush: 0,
+  };
+  try {
+    const raw = window.localStorage.getItem(MODE_BEST_SCORES_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<Record<GameMode, unknown>>;
+      const safe = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+      base.endless = safe(parsed.endless);
+      base.daily = safe(parsed.daily);
+      base.hardcore = safe(parsed.hardcore);
+      base.bossRush = safe(parsed.bossRush);
+    }
+  } catch {
+    // Ignore storage parse failures
+  }
+  if (base.endless === 0 && base.daily === 0 && base.hardcore === 0 && base.bossRush === 0 && legacyBest > 0) {
+    base.endless = Math.floor(legacyBest);
+  }
+  return base;
+}
+
+function saveModeBestScores(scores: Record<GameMode, number>): void {
+  try {
+    window.localStorage.setItem(MODE_BEST_SCORES_STORAGE_KEY, JSON.stringify(scores));
   } catch {
     // Ignore storage failures in sandboxed frames
   }
@@ -282,6 +317,11 @@ export default function App() {
   const [gameMode, setGameMode] = useState<GameMode>('endless');
   const gameModeRef = useRef<GameMode>(gameMode);
   gameModeRef.current = gameMode;
+  const [modeBestScores, setModeBestScores] = useState<Record<GameMode, number>>(() =>
+    typeof window !== 'undefined'
+      ? loadModeBestScores(loadBestScore())
+      : { endless: 0, daily: 0, hardcore: 0, bossRush: 0 },
+  );
   const [dailyOpen, setDailyOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const [shopInitialTab, setShopInitialTab] = useState<ShopTab>('gear');
@@ -779,6 +819,7 @@ export default function App() {
     const autoStart = shouldAutostart();
     const initialBest = loadBestScore();
     const initialBestDist = loadBestDistance();
+    const initialModeBests = loadModeBestScores(initialBest);
     const rawCharacter = loadCharacter();
     const initialCharacter: CharacterId =
       rawCharacter === 'knight' && !shopRef.current.unlockedCharacters.includes('knight')
@@ -788,6 +829,7 @@ export default function App() {
       saveCharacter(initialCharacter);
     }
     const baseState = createInitialState(initialBest, 'title', initialCharacter);
+    baseState.modeBestScores = { ...initialModeBests };
     baseState.bestDistance = initialBestDist;
     baseState.runStartBestDistance = initialBestDist;
     baseState.customCharacter = creatorRef.current.config;
@@ -975,6 +1017,7 @@ export default function App() {
     let lastTime = performance.now();
     let persistedBest = initialBest;
     let persistedBestDist = initialBestDist;
+    const persistedModeBests: Record<GameMode, number> = { ...initialModeBests };
     let lastRenderedPhase = '';
 
     const frame = (now: number) => {
@@ -1017,6 +1060,13 @@ export default function App() {
           if (st.bestDistance > persistedBestDist) {
             persistedBestDist = st.bestDistance;
             saveBestDistance(persistedBestDist);
+          }
+          const activeModeBest = st.modeBestScores[st.gameMode] ?? 0;
+          if (activeModeBest > (persistedModeBests[st.gameMode] ?? 0)) {
+            persistedModeBests[st.gameMode] = activeModeBest;
+            const snapshot = { ...persistedModeBests };
+            saveModeBestScores(snapshot);
+            setModeBestScores(snapshot);
           }
 
           const cycleClock = st.phase === 'playing' ? st.runTime : st.elapsed;
@@ -1205,6 +1255,7 @@ export default function App() {
       {hud.phase === 'title' && (
         <TitleOverlay
           bestScore={hud.bestScore}
+          modeBestScores={modeBestScores}
           muted={muted}
           characterId={hud.characterId}
           customCharacter={creator.config}

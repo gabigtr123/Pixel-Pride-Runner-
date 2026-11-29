@@ -234,6 +234,12 @@ export function createInitialState(
     score: 0,
     bonusScore: 0,
     bestScore,
+    modeBestScores: {
+      endless: bestScore,
+      daily: 0,
+      hardcore: 0,
+      bossRush: 0,
+    },
     runStartBestScore: bestScore,
     coins: 0,
     stomps: 0,
@@ -276,6 +282,10 @@ export function startNewRun(
   const best = Math.max(state.bestScore, state.score);
   const bestDist = Math.max(state.bestDistance, Math.floor(state.distance));
   const next = createInitialState(best, 'playing', state.characterId);
+  next.modeBestScores = {
+    ...state.modeBestScores,
+    [state.gameMode]: Math.max(state.modeBestScores[state.gameMode] ?? 0, Math.floor(state.score)),
+  };
   next.bestDistance = bestDist;
   next.runStartBestDistance = bestDist;
   next.customCharacter = state.customCharacter;
@@ -389,6 +399,10 @@ export function returnToTitle(state: GameState): GameState {
   const best = Math.max(state.bestScore, state.score);
   const bestDist = Math.max(state.bestDistance, Math.floor(state.distance));
   const next = createInitialState(best, 'title', state.characterId);
+  next.modeBestScores = {
+    ...state.modeBestScores,
+    [state.gameMode]: Math.max(state.modeBestScores[state.gameMode] ?? 0, Math.floor(state.score)),
+  };
   next.bestDistance = bestDist;
   next.runStartBestDistance = bestDist;
   next.customCharacter = state.customCharacter;
@@ -1867,6 +1881,9 @@ export function stepSimulation(
   state.score = Math.floor(state.distance * 10 + state.bonusScore);
   if (state.score > state.bestScore) {
     state.bestScore = state.score;
+  }
+  if (state.score > (state.modeBestScores[state.gameMode] ?? 0)) {
+    state.modeBestScores[state.gameMode] = state.score;
   }
 }
 

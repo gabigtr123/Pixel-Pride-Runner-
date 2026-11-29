@@ -671,6 +671,11 @@ class MetaProgressionManager(private val prefs: SharedPreferences) {
             put("v", 425)
             put("best", engine.bestScore)
             put("bestDist", engine.bestDistance)
+            put("modeBest", JSONObject().apply {
+                for (m in GameMode.entries) {
+                    put(m.name, engine.bestScoreForMode(m))
+                }
+            })
             put("coins", engine.totalCoins)
             put("hero", engine.hero.name)
             put("pet", engine.pet.name)
@@ -700,6 +705,12 @@ class MetaProgressionManager(private val prefs: SharedPreferences) {
             }
             engine.bestScore = best
             engine.bestDistance = bestDist
+            val modeBestObj = obj.optJSONObject("modeBest")
+            if (modeBestObj != null) {
+                for (m in GameMode.entries) {
+                    engine.modeBestScores[m] = modeBestObj.optInt(m.name, engine.bestScoreForMode(m)).coerceAtLeast(0)
+                }
+            }
             engine.totalCoins = coins
             obj.optString("hero", "").takeIf { it.isNotEmpty() }?.let { h ->
                 runCatching { engine.hero = HeroId.valueOf(h) }

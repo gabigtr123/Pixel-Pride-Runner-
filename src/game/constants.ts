@@ -57,6 +57,7 @@ export const CLOSE_CALL_BONUS_POINTS = 50;
 export const BEST_FLAG_MIN_DISTANCE = 25;
 
 export const BEST_SCORE_STORAGE_KEY = 'pixel_stride_best_score_v1';
+export const MODE_BEST_SCORES_STORAGE_KEY = 'pixel_stride_mode_best_scores_v1';
 export const BEST_DISTANCE_STORAGE_KEY = 'pixel_stride_best_distance_v1';
 export const MUTED_STORAGE_KEY = 'pixel_stride_muted_v1';
 export const CHARACTER_STORAGE_KEY = 'pixel_stride_character_v1';
