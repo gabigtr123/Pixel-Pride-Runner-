@@ -22,9 +22,6 @@ on:
       - ".github/PULL_REQUEST_TEMPLATE.md"
   release:
     types: [published, edited]
-  workflow_run:
-    workflows: ["Release (Android 17 + Web)"]
-    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -38,7 +35,6 @@ concurrency:
 
 jobs:
   build:
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

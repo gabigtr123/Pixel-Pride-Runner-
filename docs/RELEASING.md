@@ -38,3 +38,4 @@ Pushing any `v*` tag triggers [release.yml](../.github/workflows/release.yml):
 - Builds and tests Web + Native Android 17 (signed APK + Google Play AAB + Web ZIP).
 - Automatically generates categorized release notes from commits since the previous tag (you can preview locally with `npm run release-notes -- v4.2.8`).
 - Tags containing `-alpha`, `-beta`, or `-rc` are automatically published as **GitHub Pre-releases** so `/releases/latest` stays pinned to the latest stable version.
+- Stable releases automatically dispatch [deploy-pages.yml](../.github/workflows/deploy-pages.yml) on `main` right after publishing the APK, rebuilding and deploying the signed F-Droid repository and Web/PWA bundle to GitHub Pages.
