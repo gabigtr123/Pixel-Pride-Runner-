@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pixel Stride — F-Droid Repository</title>
+    <meta
+      name="description"
+      content="Official F-Droid repository for Pixel Stride — an open-source, lightweight 8-bit endless runner for Android."
+    />
+    <link rel="icon" href="../icon-192.png" type="image/png" />
+    <style>
+      :root {
+        --bg: #0e1020;
+        --panel: #171b33;
+        --panel-border: #2c3460;
+        --text: #eef1ff;
+        --muted: #a3accb;
+        --gold: #f5c542;
+        --green: #3ddc84;
+        --green-dark: #103522;
+        --accent: #7f52ff;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: radial-gradient(circle at top, #1d2347 0%, var(--bg) 65%);
+        color: var(--text);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px 16px;
+        line-height: 1.5;
+      }
+
+      .card {
+        width: 100%;
+        max-width: 680px;
+        background: var(--panel);
+        border: 2px solid var(--panel-border);
+        border-radius: 18px;
+        padding: 28px 24px;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+      }
+
+      .header {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 18px;
+      }
+
+      .icon {
+        width: 68px;
+        height: 68px;
+        border-radius: 14px;
+        image-rendering: pixelated;
+        border: 2px solid var(--panel-border);
+        flex-shrink: 0;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 1.55rem;
+        letter-spacing: 0.02em;
+        color: var(--gold);
+      }
+
+      .subtitle {
+        margin: 4px 0 0;
+        color: var(--muted);
+        font-size: 0.95rem;
+      }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin: 20px 0 24px;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 12px 18px;
+        border-radius: 10px;
+        font-weight: 700;
+        text-decoration: none;
+        font-size: 0.95rem;
+        border: none;
+        cursor: pointer;
+        transition: transform 0.12s ease, opacity 0.12s ease;
+      }
+
+      .btn:hover {
+        transform: translateY(-1px);
+        opacity: 0.95;
+      }
+
+      .btn-primary {
+        background: var(--green);
+        color: var(--green-dark);
+      }
+
+      .btn-secondary {
+        background: #252b4f;
+        color: var(--text);
+        border: 1px solid #3a4478;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: 180px 1fr;
+        gap: 20px;
+        align-items: center;
+        background: #111428;
+        border: 1px solid var(--panel-border);
+        border-radius: 14px;
+        padding: 18px;
+      }
+
+      .qr-box {
+        background: #ffffff;
+        padding: 10px;
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .qr-box img {
+        width: 100%;
+        height: auto;
+        display: block;
+        image-rendering: pixelated;
+      }
+
+      .label {
+        font-size: 0.78rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--muted);
+        margin: 0 0 6px;
+      }
+
+      .code-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+
+      .code-row:last-child {
+        margin-bottom: 0;
+      }
+
+      code {
+        flex: 1;
+        display: block;
+        background: #0a0c19;
+        border: 1px solid #262e57;
+        border-radius: 8px;
+        padding: 9px 10px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 0.8rem;
+        color: #d7e2ff;
+        word-break: break-all;
+      }
+
+      .copy-btn {
+        padding: 8px 12px;
+        border-radius: 8px;
+        background: #252b4f;
+        color: var(--text);
+        border: 1px solid #3a4478;
+        font-size: 0.8rem;
+        font-weight: 600;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+
+      .copy-btn:hover {
+        background: #313968;
+      }
+
+      .steps {
+        margin: 22px 0 0;
+        padding-left: 20px;
+        color: var(--muted);
+        font-size: 0.92rem;
+      }
+
+      .steps li {
+        margin-bottom: 6px;
+      }
+
+      .steps strong {
+        color: var(--text);
+      }
+
+      .footer {
+        margin-top: 22px;
+        padding-top: 16px;
+        border-top: 1px solid var(--panel-border);
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 10px;
+        font-size: 0.85rem;
+        color: var(--muted);
+      }
+
+      .footer a {
+        color: var(--gold);
+        text-decoration: none;
+      }
+
+      .footer a:hover {
+        text-decoration: underline;
+      }
+
+      @media (max-width: 580px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+
+        .qr-box {
+          max-width: 190px;
+          margin: 0 auto;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="header">
+        <img class="icon" src="../icon-512.png" alt="Pixel Stride icon" />
+        <div>
+          <h1>Pixel Stride — F-Droid Repo</h1>
+          <p class="subtitle">
+            Official F-Droid repository for Android updates · MIT License · Zero Ads · Zero Trackers
+          </p>
+        </div>
+      </div>
+
+      <div class="actions">
+        <a
+          class="btn btn-primary"
+          href="fdroidrepos://gabigtr123.github.io/Pixel-Pride-Runner-/fdroid/repo?fingerprint=E1D366113C9CAAAA3CB54B299C17A28CD9FDB2D8211F08AE701721477F9FDCE3"
+        >
+          + Add to F-Droid / Droid-ify
+        </a>
+        <a
+          class="btn btn-secondary"
+          href="https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest"
+        >
+          Direct APK Download
+        </a>
+        <a class="btn btn-secondary" href="../">
+          Play Online (Web)
+        </a>
+      </div>
+
+      <section class="grid" aria-label="F-Droid repository connection details">
+        <div class="qr-box">
+          <img
+            src="qr.png"
+            alt="QR code to add Pixel Stride F-Droid repository"
+            width="160"
+            height="160"
+          />
+        </div>
+        <div>
+          <p class="label">Repository URL</p>
+          <div class="code-row">
+            <code id="repo-url">https://gabigtr123.github.io/Pixel-Pride-Runner-/fdroid/repo</code>
+            <button class="copy-btn" type="button" data-copy="repo-url">Copy</button>
+          </div>
+
+          <p class="label">Signing Key SHA-256 Fingerprint</p>
+          <div class="code-row">
+            <code id="repo-fp">E1D366113C9CAAAA3CB54B299C17A28CD9FDB2D8211F08AE701721477F9FDCE3</code>
+            <button class="copy-btn" type="button" data-copy="repo-fp">Copy</button>
+          </div>
+        </div>
+      </section>
+
+      <ol class="steps">
+        <li>
+          On Android, tap <strong>Add to F-Droid / Droid-ify</strong> above, or scan the QR code from
+          <strong>F-Droid → Settings → Repositories → +</strong>.
+        </li>
+        <li>
+          Confirm the SHA-256 fingerprint matches, refresh repositories, and install
+          <strong>Pixel Stride</strong>.
+        </li>
+        <li>
+          Prefer <strong>Obtainium</strong>? Add
+          <code>https://github.com/gabigtr123/Pixel-Pride-Runner-</code> directly to track GitHub Releases.
+        </li>
+      </ol>
+
+      <footer class="footer">
+        <span>Package ID: <strong>com.gabigtr123.pixelstride</strong></span>
+        <span>
+          <a href="https://github.com/gabigtr123/Pixel-Pride-Runner-">Source Code</a> ·
+          <a href="https://github.com/gabigtr123/Pixel-Pride-Runner-/blob/main/CHANGELOG.md">Changelog</a> ·
+          <a href="repo/">Raw Repo Index</a>
+        </span>
+      </footer>
+    </main>
+
+    <script>
+      for (const btn of document.querySelectorAll('[data-copy]')) {
+        btn.addEventListener('click', async () => {
+          const el = document.getElementById(btn.dataset.copy);
+          if (!el) return;
+          try {
+            await navigator.clipboard.writeText(el.textContent.trim());
+            const prev = btn.textContent;
+            btn.textContent = 'Copied!';
+            setTimeout(() => {
+              btn.textContent = prev;
+            }, 1500);
+          } catch {
+            // Ignore clipboard errors on restricted contexts
+          }
+        });
+      }
+    </script>
+  </body>
+</html>

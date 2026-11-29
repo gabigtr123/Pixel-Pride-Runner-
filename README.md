@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://gabigtr123.github.io/Pixel-Pride-Runner-/"><img src="https://img.shields.io/badge/Play_Online-Web_App-F5C542?style=for-the-badge" alt="Play Online" /></a>
+  <a href="https://gabigtr123.github.io/Pixel-Pride-Runner-/fdroid/"><img src="https://img.shields.io/badge/F--Droid-Add_Repo-1976D2?style=for-the-badge&logo=f-droid&logoColor=white" alt="F-Droid Repository" /></a>
   <a href="https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest"><img src="https://img.shields.io/badge/Download-Android_APK-3DDC84?style=for-the-badge&logo=android&logoColor=111324" alt="Download Android APK" /></a>
   <img src="https://img.shields.io/badge/Kotlin-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/React-61DAFB?style=for-the-badge&logo=react&logoColor=111324" alt="React" />
@@ -23,7 +24,8 @@
 
 | Platform | Download | Notes |
 | :--- | :--- | :--- |
-| **Android** | [Download Latest APK (`v4.3.0`)](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest) | Lightweight **~811 KB** native Kotlin app (Android 8–17) |
+| **F-Droid (Android)** | [Add Official F-Droid Repo](https://gabigtr123.github.io/Pixel-Pride-Runner-/fdroid/) | 1-tap setup & QR code for automatic Android updates via **F-Droid**, **Droid-ify**, or **Obtainium** |
+| **Android (Direct APK)** | [Download Latest APK (`v4.3.0`)](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest) | Lightweight **~785 KB** native Kotlin app (Android 8–17) |
 | **Web / Mobile Browser** | [Play Now](https://gabigtr123.github.io/Pixel-Pride-Runner-/) | Instant play in any browser; installable as a PWA for offline play |
 | **Static Web Bundle** | [Download Web ZIP](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest) | Self-hostable bundle for Netlify, Vercel, or any static server |
 

@@ -1,4 +1,4 @@
-name: Deploy PWA to GitHub Pages
+name: Deploy PWA & F-Droid Repo to GitHub Pages
 
 on:
   push:
@@ -14,10 +14,17 @@ on:
       - "SECURITY.md"
       - "LICENSE"
       - "assets/**"
-      - "scripts/**"
+      - "scripts/bump-version.mjs"
+      - "scripts/generate-release-notes.mjs"
+      - "scripts/release-scripts.test.mjs"
       - ".github/dependabot.yml"
       - ".github/ISSUE_TEMPLATE/**"
       - ".github/PULL_REQUEST_TEMPLATE.md"
+  release:
+    types: [published, edited]
+  workflow_run:
+    workflows: ["Release (Android 17 + Web)"]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -31,21 +38,46 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          ref: main
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
           node-version: "24"
 
-      - name: Install dependencies
+      - name: Install Web dependencies
         run: npm install --no-audit --no-fund
 
       - name: Build Web PWA bundle
         run: npm run build
+
+      - name: Setup Java 21 (for F-Droid index signing)
+        uses: actions/setup-java@v6
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Setup Python & install fdroidserver
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install fdroidserver
+        run: python3 -m pip install --no-cache-dir "fdroidserver>=2.4.0"
+
+      - name: Build signed F-Droid repository (v1 + v2)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./scripts/build-fdroid-repo.sh dist/fdroid
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v5
