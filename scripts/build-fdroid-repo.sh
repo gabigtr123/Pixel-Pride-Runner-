@@ -41,18 +41,21 @@ cp "$ROOT_DIR/public/icon-512.png" "$WORK_DIR/repo-icon.png"
 if [[ -n "${LOCAL_APK_PATH:-}" ]]; then
   cp "$LOCAL_APK_PATH" "$WORK_DIR/repo/"
 else
+  RELEASES_JSON="$WORK_DIR/releases.json"
+  gh release list --repo "$REPO_SLUG" --exclude-drafts --exclude-pre-releases --limit 20 --json tagName > "$RELEASES_JSON"
   mapfile -t TAGS < <(
-    gh release list --repo "$REPO_SLUG" --exclude-drafts --exclude-pre-releases --limit 20 --json tagName \
-      | python3 - "$MIN_VERSION" "$MAX_RELEASES" <<'PY'
+    python3 - "$RELEASES_JSON" "$MIN_VERSION" "$MAX_RELEASES" <<'PY'
 import json, re, sys
 
 def parse_ver(tag):
     m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)$", tag.strip())
     return tuple(int(x) for x in m.groups()) if m else None
 
-min_ver = parse_ver(sys.argv[1])
-max_count = int(sys.argv[2])
-releases = json.load(sys.stdin)
+releases_path = sys.argv[1]
+min_ver = parse_ver(sys.argv[2])
+max_count = int(sys.argv[3])
+with open(releases_path, "r", encoding="utf-8") as f:
+    releases = json.load(f)
 
 selected = []
 for rel in releases:
