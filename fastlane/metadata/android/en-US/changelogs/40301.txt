@@ -1,0 +1,3 @@
+- Unified 3-phase Celeste/Mario jump arc physics (ascent, apex hang, fast descent) with crisp short-hop release damping, jump buffering, and coyote time.
+- F-Droid and IzzyOnDroid packaging support: removed Google encrypted DependencyInfoBlock from release APKs and added Fastlane metadata (EN/RO).
+- Updated Android Gradle Plugin, Gradle wrapper config, and automated release pipeline.

@@ -5,7 +5,7 @@ coverage/
 .DS_Store
 *.log
 .env*
-android/
+/android/
 android-native/.gradle/
 android-native/build/
 android-native/app/build/

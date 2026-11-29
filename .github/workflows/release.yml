@@ -92,6 +92,21 @@ jobs:
           BUILD_TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
           "$BUILD_TOOLS/apksigner" verify --print-certs "pixel-stride-${RELEASE_TAG}-android.apk"
           "$BUILD_TOOLS/aapt2" dump badging "pixel-stride-${RELEASE_TAG}-android.apk" | grep -E "^(package:|sdkVersion:|targetSdkVersion:|uses-permission:|application-label:)"
+          python3 - "pixel-stride-${RELEASE_TAG}-android.apk" <<'PY'
+          import struct, sys
+          data = open(sys.argv[1], "rb").read()
+          idx = data.rfind(b"APK Sig Block 42")
+          assert idx != -1, "APK Signing Block missing"
+          block_size = struct.unpack("<Q", data[idx-8:idx])[0]
+          pos = idx + 16 - block_size
+          end = idx - 8
+          while pos < end:
+              pair_len = struct.unpack("<Q", data[pos:pos+8])[0]
+              pair_id = struct.unpack("<I", data[pos+8:pos+12])[0]
+              assert pair_id != 0x504b4453, "Found Google DependencyInfoBlock (0x504b4453) in APK!"
+              pos += 8 + pair_len
+          print("OK: No DependencyInfoBlock (0x504b4453) present in APK.")
+          PY
 
       - name: Publish Unified GitHub Release
         env:

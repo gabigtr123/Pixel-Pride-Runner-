@@ -1,0 +1,3 @@
+- Fizică de săritură unificată în 3 faze (stil Celeste/Mario: urcare, plutire la vârf, coborâre rapidă) cu short-hop precis, jump buffering și coyote time.
+- Pregătire completă pentru F-Droid și IzzyOnDroid: eliminat blocul criptat Google DependencyInfoBlock din APK și adăugate metadate Fastlane (EN/RO).
+- Actualizări AGP, configurare Gradle wrapper și verificări automate în pipeline-ul de release.
