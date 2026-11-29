@@ -9,6 +9,8 @@ import {
   CLOSE_CALL_JUMP_MARGIN,
   COMBO_DURATION,
   COYOTE_TIME,
+  CRUMBLE_DELAY,
+  CRUMBLE_FALL_GRAVITY,
   CYCLES_PER_LEVEL,
   DAY_NIGHT_CYCLE_SECONDS,
   DISTANCE_PER_ZONE,
@@ -36,8 +38,10 @@ import {
   PLAYER_X,
   SAFE_OPENING_SECONDS,
   SPEED_EASING_RATE,
+  SPRING_LAUNCH_VELOCITY,
   STOMP_BOUNCE_VELOCITY,
   STOMP_HIGH_BOUNCE_VELOCITY,
+  VIRTUAL_HEIGHT,
   VIRTUAL_WIDTH,
 } from './constants';
 import { getTrailColors, type RunModifiers } from './shop';
@@ -52,6 +56,7 @@ import type {
   HudSnapshot,
   InputFrame,
   Particle,
+  PlatformKind,
   PlayerState,
 } from './types';
 
@@ -687,8 +692,23 @@ function spawnHazardPattern(state: GameState, rng: () => number): void {
 }
 
 function spawnPlatformAndCoins(state: GameState, rng: () => number): void {
-  const width = 64 + Math.floor(rng() * 3) * 16; // 64, 80, or 96
-  const y = rng() < 0.55 ? GROUND_Y - 46 : GROUND_Y - 72;
+  let kind: PlatformKind = 'solid';
+  if (state.runTime >= 10) {
+    const roll = rng();
+    if (roll < 0.25) kind = 'spring';
+    else if (roll < 0.5) kind = 'crumbling';
+  }
+
+  const width =
+    kind === 'spring'
+      ? 56
+      : 64 + Math.floor(rng() * 3) * 16; // 64, 80, or 96
+  const y =
+    kind === 'spring'
+      ? GROUND_Y - 44
+      : rng() < 0.55
+        ? GROUND_Y - 46
+        : GROUND_Y - 72;
   const x = VIRTUAL_WIDTH + 24;
 
   state.platforms.push({
@@ -697,22 +717,43 @@ function spawnPlatformAndCoins(state: GameState, rng: () => number): void {
     y,
     width,
     height: 10,
+    kind,
   });
 
-  // Place a neat row of 3-5 coins atop the platform
-  const coinCount = Math.min(5, Math.floor((width - 12) / 16));
-  const startX = x + (width - coinCount * 16) * 0.5 + 3;
-  for (let i = 0; i < coinCount; i++) {
-    state.pickups.push({
-      id: state.nextEntityId++,
-      kind: 'coin',
-      x: startX + i * 16,
-      y: y - 16,
-      width: 10,
-      height: 10,
-      bobOffset: i * 0.45,
-      collected: false,
-    });
+  if (kind === 'spring') {
+    // High-altitude bonus coin arc rewarding a Spring Pad launch
+    const arcCount = 5;
+    for (let i = 0; i < arcCount; i++) {
+      const t = i / (arcCount - 1);
+      const cx = x + width * 0.5 + 18 + i * 18;
+      const cy = y - 62 - Math.sin(t * Math.PI) * 34;
+      state.pickups.push({
+        id: state.nextEntityId++,
+        kind: 'coin',
+        x: cx,
+        y: Math.max(24, cy),
+        width: 10,
+        height: 10,
+        bobOffset: i * 0.5,
+        collected: false,
+      });
+    }
+  } else {
+    // Place a neat row of 3-5 coins atop the platform
+    const coinCount = Math.min(5, Math.floor((width - 12) / 16));
+    const startX = x + (width - coinCount * 16) * 0.5 + 3;
+    for (let i = 0; i < coinCount; i++) {
+      state.pickups.push({
+        id: state.nextEntityId++,
+        kind: 'coin',
+        x: startX + i * 16,
+        y: y - 16,
+        width: 10,
+        height: 10,
+        bobOffset: i * 0.45,
+        collected: false,
+      });
+    }
   }
 
   state.platformCooldown = 4.2 + rng() * 2.8;
@@ -1101,8 +1142,38 @@ export function stepSimulation(
   if (p.vy >= 0 && !input.duckHeld) {
     for (let i = 0; i < state.platforms.length; i++) {
       const plat = state.platforms[i];
+      if (plat.collapsed) continue;
       const horizontalOverlap = p.x + p.width - 3 > plat.x && p.x + 3 < plat.x + plat.width;
       if (horizontalOverlap && prevY <= plat.y + 4 && p.y >= plat.y) {
+        if (plat.kind === 'spring') {
+          // Spring Pad launches player sky-high!
+          p.y = plat.y;
+          p.vy = SPRING_LAUNCH_VELOCITY;
+          p.onGround = false;
+          p.onPlatform = false;
+          p.jumpCutActive = false;
+          p.airStompChain = 0;
+          p.coyoteTimer = 0;
+          p.jumpsRemaining = p.maxJumps - 1;
+          p.scaleX = 0.74;
+          p.scaleY = 1.32;
+          plat.springAnimTimer = 0.35;
+          spawnParticles(
+            state,
+            p.x + p.width * 0.5,
+            plat.y - 2,
+            12,
+            ['#FFE05C', '#FF4868', '#FFFFFF'],
+            40,
+            120,
+            180,
+            rng,
+            -75,
+          );
+          spawnFloatingText(state, p.x + 6, plat.y - 16, 'BOING!', '#FFE05C');
+          state.audioQueue.push({ type: 'doubleJump', pitchScale: 1.15 });
+          break;
+        }
         landingVy = p.vy;
         p.y = plat.y;
         p.vy = 0;
@@ -1112,6 +1183,10 @@ export function stepSimulation(
         p.airStompChain = 0;
         p.jumpsRemaining = p.maxJumps;
         landedThisFrame = !wasOnGround;
+        if (plat.kind === 'crumbling' && !plat.crumbling) {
+          plat.crumbling = true;
+          plat.crumbleTimer = CRUMBLE_DELAY;
+        }
         break;
       }
     }
@@ -1219,11 +1294,36 @@ export function stepSimulation(
     }
   }
 
-  // Update platforms
+  // Update platforms (scroll + spring bounce anim + crumbling collapse)
   for (let i = state.platforms.length - 1; i >= 0; i--) {
     const plat = state.platforms[i];
     plat.x -= scrollDx;
-    if (plat.x + plat.width < -24) {
+    if (plat.springAnimTimer && plat.springAnimTimer > 0) {
+      plat.springAnimTimer = Math.max(0, plat.springAnimTimer - dt);
+    }
+    if (plat.crumbling && !plat.collapsed) {
+      plat.crumbleTimer = (plat.crumbleTimer ?? 0) - dt;
+      if (plat.crumbleTimer <= 0) {
+        plat.collapsed = true;
+        plat.fallVy = 40;
+        spawnParticles(
+          state,
+          plat.x + plat.width * 0.5,
+          plat.y + 4,
+          10,
+          ['#C8A068', '#8C643C', '#E8D0A8'],
+          24,
+          95,
+          260,
+          rng,
+          -30,
+        );
+      }
+    } else if (plat.collapsed) {
+      plat.fallVy = (plat.fallVy ?? 0) + CRUMBLE_FALL_GRAVITY * dt;
+      plat.y += plat.fallVy * dt;
+    }
+    if (plat.x + plat.width < -24 || plat.y > VIRTUAL_HEIGHT + 40) {
       state.platforms.splice(i, 1);
     }
   }

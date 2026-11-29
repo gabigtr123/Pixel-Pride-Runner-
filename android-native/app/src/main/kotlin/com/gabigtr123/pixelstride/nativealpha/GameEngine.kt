@@ -637,7 +637,7 @@ class GameEngine(private val feedback: EngineFeedback) {
             }
         }
 
-        // Floating platforms scroll & spawn
+        // Floating platforms scroll, tick spring/crumble states & spawn
         platformSpawnTimer -= dt
         if (platformSpawnTimer <= 0f) {
             spawnPlatform()
@@ -646,7 +646,23 @@ class GameEngine(private val feedback: EngineFeedback) {
         for (i in platforms.lastIndex downTo 0) {
             val plat = platforms[i]
             plat.x -= currentSpeed * dt
-            if (plat.x + plat.width < -24f) platforms.removeAt(i)
+            if (plat.springAnimTimer > 0f) {
+                plat.springAnimTimer = max(0f, plat.springAnimTimer - dt)
+            }
+            if (plat.crumbling && !plat.collapsed) {
+                plat.crumbleTimer -= dt
+                if (plat.crumbleTimer <= 0f) {
+                    plat.collapsed = true
+                    plat.fallVy = 40f
+                    spawnDust(plat.x + plat.width * 0.5f, plat.y + 4f, 10, 0xFFC8A068.toInt())
+                }
+            } else if (plat.collapsed) {
+                plat.fallVy += CRUMBLE_FALL_GRAVITY * dt
+                plat.y += plat.fallVy * dt
+            }
+            if (plat.x + plat.width < -24f || plat.y > worldHeight + 40f) {
+                platforms.removeAt(i)
+            }
         }
 
         // Player vertical physics + Astro Bot Low-G Glide + one-way floating platform landing
@@ -688,14 +704,37 @@ class GameEngine(private val feedback: EngineFeedback) {
             val pRight = playerX + playerWidth - 4f
             for (i in 0 until platforms.size) {
                 val plat = platforms[i]
+                if (plat.collapsed) continue
                 val horizOverlap = pRight > plat.x + 2f && pLeft < plat.x + plat.width - 2f
                 if (horizOverlap && prevBottom <= plat.y + 6f && newBottom >= plat.y) {
+                    if (plat.kind == PlatformKind.SPRING) {
+                        // Spring Pad launches player sky-high!
+                        playerY = plat.y - currentPlayerHeight()
+                        playerVy = SPRING_LAUNCH_VELOCITY
+                        onGround = false
+                        onPlatform = false
+                        jumpCutActive = false
+                        airStompChain = 0
+                        jumpsRemaining = maxJumps - 1
+                        coyoteTimer = 0f
+                        playerScaleX = 0.74f
+                        playerScaleY = 1.32f
+                        plat.springAnimTimer = 0.35f
+                        spawnDust(playerX + playerWidth * 0.5f, plat.y, 12, 0xFFFFE05C.toInt())
+                        floatingTexts.add(FloatingText(playerX + 4f, plat.y - 16f, "BOING!", 0xFFFFE05C.toInt()))
+                        feedback.onJump(true)
+                        break
+                    }
                     if (!onGround) {
                         val impact = ((playerVy - 140f) / 480f).coerceIn(0f, 1f)
                         playerScaleX = 1.12f + impact * 0.24f
                         playerScaleY = 0.88f - impact * 0.21f
                         spawnDust(playerX + 10f, plat.y, 3 + (impact * 6f).toInt(), 0xFFD8E4F8.toInt())
                         if (impact >= 0.72f) screenShake = max(screenShake, 2.4f)
+                    }
+                    if (plat.kind == PlatformKind.CRUMBLING && !plat.crumbling) {
+                        plat.crumbling = true
+                        plat.crumbleTimer = CRUMBLE_DELAY
                     }
                     onGround = true
                     onPlatform = true
@@ -811,22 +850,52 @@ class GameEngine(private val feedback: EngineFeedback) {
     }
 
     private fun spawnPlatform() {
-        val platW = (48 + runRng.nextInt(3) * 12).toFloat()
-        val platY = groundY - (48f + runRng.nextFloat() * 24f)
+        val kind = if (elapsed >= 10f) {
+            val roll = runRng.nextFloat()
+            when {
+                roll < 0.25f -> PlatformKind.SPRING
+                roll < 0.50f -> PlatformKind.CRUMBLING
+                else -> PlatformKind.SOLID
+            }
+        } else {
+            PlatformKind.SOLID
+        }
+        val platW = if (kind == PlatformKind.SPRING) 52f else (48 + runRng.nextInt(3) * 12).toFloat()
+        val platY = if (kind == PlatformKind.SPRING) groundY - 44f else groundY - (48f + runRng.nextFloat() * 24f)
         val spawnX = worldWidth + 24f
-        platforms.add(PlatformEntity(nextPlatformId++, spawnX, platY, platW, 10f))
-        // Place a neat row of 3-4 coins atop the platform
-        val coinCount = if (platW >= 68f) 4 else 3
-        val spacing = (platW - 16f) / (coinCount - 1).coerceAtLeast(1)
-        for (i in 0 until coinCount) {
-            collectibles.add(
-                CollectibleEntity(
-                    x = spawnX + 8f + i * spacing,
-                    y = platY - 12f,
-                    type = CollectibleType.COIN,
-                    bobPhase = i * 0.55f,
-                ),
-            )
+        platforms.add(PlatformEntity(nextPlatformId++, spawnX, platY, platW, 10f, kind = kind))
+
+        if (kind == PlatformKind.SPRING) {
+            // High-altitude bonus coin arc rewarding a Spring Pad launch
+            val arcCount = 5
+            val minCoinY = if (worldHeight > 360f) 56f else 24f
+            for (i in 0 until arcCount) {
+                val t = i.toFloat() / (arcCount - 1)
+                val cx = spawnX + platW * 0.5f + 18f + i * 18f
+                val cy = (platY - 62f - sin(t * Math.PI.toFloat()) * 34f).coerceAtLeast(minCoinY)
+                collectibles.add(
+                    CollectibleEntity(
+                        x = cx,
+                        y = cy,
+                        type = CollectibleType.COIN,
+                        bobPhase = i * 0.5f,
+                    ),
+                )
+            }
+        } else {
+            // Place a neat row of 3-4 coins atop the platform
+            val coinCount = if (platW >= 68f) 4 else 3
+            val spacing = (platW - 16f) / (coinCount - 1).coerceAtLeast(1)
+            for (i in 0 until coinCount) {
+                collectibles.add(
+                    CollectibleEntity(
+                        x = spawnX + 8f + i * spacing,
+                        y = platY - 12f,
+                        type = CollectibleType.COIN,
+                        bobPhase = i * 0.55f,
+                    ),
+                )
+            }
         }
     }
 
@@ -1351,6 +1420,9 @@ class GameEngine(private val feedback: EngineFeedback) {
         const val DOUBLE_JUMP_VELOCITY = -324f
         const val STOMP_BOUNCE_VELOCITY = -305f
         const val STOMP_HIGH_BOUNCE_VELOCITY = -362f
+        const val SPRING_LAUNCH_VELOCITY = -455f
+        const val CRUMBLE_DELAY = 0.42f
+        const val CRUMBLE_FALL_GRAVITY = 900f
         const val JUMP_CUT_MULTIPLIER = 0.50f
         const val JUMP_CUT_MIN_VY = -90f
         const val SPEED_EASING_RATE = 12f

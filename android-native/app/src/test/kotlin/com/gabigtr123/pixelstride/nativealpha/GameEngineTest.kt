@@ -869,6 +869,48 @@ class GameEngineTest {
         assertTrue("Passing runStartBestDistance must trigger Best Distance Flag celebration", flagE.bestDistanceFlagPassed)
         assertTrue("bestDistance should update live", flagE.bestDistance >= 50)
     }
+
+    @Test
+    fun springPadLaunchAndCrumblingPlatformCollapseWorkCleanly() {
+        // 1. Spring Pad launches player strongly upward and activates spring animation
+        val spFb = RecordingFeedback()
+        val spE = GameEngine(spFb).apply {
+            startNewRun()
+            val platY = groundY - 44f
+            platforms.add(PlatformEntity(id = 70, x = playerX - 10f, y = platY, width = 56f, kind = PlatformKind.SPRING))
+            playerY = platY - playerStandHeight - 2f
+            playerVy = 160f
+            onGround = false
+            jumpsRemaining = 0
+        }
+        spE.update(0.02f)
+        assertFalse("Spring Pad must launch player airborne", spE.onGround)
+        assertTrue("Spring Pad must launch strongly upward, got ${spE.playerVy}", spE.playerVy < -400f)
+        assertEquals(spE.maxJumps - 1, spE.jumpsRemaining)
+        assertTrue("Spring Pad animation timer should activate", spE.platforms.first().springAnimTimer > 0f)
+        assertEquals(1, spFb.doubleJumps)
+
+        // 2. Crumbling Platform supports landing, starts countdown, then collapses and drops away
+        val crE = GameEngine(RecordingFeedback()).apply {
+            startNewRun()
+            val platY = groundY - 52f
+            platforms.add(PlatformEntity(id = 71, x = playerX - 10f, y = platY, width = 260f, kind = PlatformKind.CRUMBLING))
+            playerY = platY - playerStandHeight - 2f
+            playerVy = 140f
+            onGround = false
+        }
+        val initialPlatY = crE.platforms.first().y
+        crE.update(0.02f)
+        assertTrue("Player initially lands on crumbling platform", crE.onPlatform)
+        assertTrue("Landing starts crumble countdown", crE.platforms.first().crumbling)
+        assertFalse("Platform should not collapse immediately", crE.platforms.first().collapsed)
+
+        // Step past CRUMBLE_DELAY (0.42s) -> platform collapses and drops downward
+        repeat(30) { crE.update(1f / 60f) }
+        assertTrue("Crumbling platform must collapse after delay", crE.platforms.first().collapsed)
+        assertTrue("Collapsed platform must fall downward", crE.platforms.first().y > initialPlatY)
+        assertFalse("Collapsed platform no longer supports player", crE.onPlatform)
+    }
 }
 
 
