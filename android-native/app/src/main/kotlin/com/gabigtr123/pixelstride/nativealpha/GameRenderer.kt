@@ -1486,7 +1486,9 @@ class GameRenderer(
                 val (m, action) = MODE_ACTIONS[i]
                 val rx = rightLeft + i * (modeW + modeGap)
                 val rect = RectF(rx, modeY, rx + modeW, modeY + modeH)
-                drawModePill(c, rect, m.shortLabel, engine.mode == m, ldp)
+                val modeBest = engine.bestScoreForMode(m)
+                val bestSub = if (modeBest > 0) formatCompactBest(modeBest) else null
+                drawModePill(c, rect, m.shortLabel, engine.mode == m, ldp, subLabel = bestSub)
                 buttons.add(HitButton(action, rect))
             }
         } else {
@@ -1533,7 +1535,9 @@ class GameRenderer(
                 val (m, action) = MODE_ACTIONS[i]
                 val rx = cx - stackW / 2f + i * (modeW + modeGap)
                 val rect = RectF(rx, modeY, rx + modeW, modeY + modeH)
-                drawModePill(c, rect, m.shortLabel, engine.mode == m, dp)
+                val modeBest = engine.bestScoreForMode(m)
+                val bestSub = if (modeBest > 0) formatCompactBest(modeBest) else null
+                drawModePill(c, rect, m.shortLabel, engine.mode == m, dp, subLabel = bestSub)
                 buttons.add(HitButton(action, rect))
             }
 
@@ -1826,6 +1830,13 @@ class GameRenderer(
         c.drawText(hero.displayName, spX + 21f * dp, baseline, displayPaint)
     }
 
+    private fun formatCompactBest(score: Int): String = when {
+        score >= 100_000 -> "${score / 1000}K"
+        score >= 10_000 -> "${score / 1000}.${(score % 1000) / 100}K"
+        score >= 1_000 -> "${score / 1000}.${(score % 1000) / 100}K"
+        else -> "$score"
+    }
+
     private fun drawModePill(
         c: Canvas,
         rect: RectF,
@@ -1836,6 +1847,7 @@ class GameRenderer(
         accentColor: Int = 0xFFFFE05C.toInt(),
         owned: Boolean = false,
         dimmed: Boolean = false,
+        subLabel: String? = null,
     ) {
         paint.color = when {
             selected -> 0xFF293568.toInt()
@@ -1860,7 +1872,7 @@ class GameRenderer(
             else -> 0xFFA2B0D8.toInt()
         }
 
-        uiPaint.textSize = 8.5f * dp
+        uiPaint.textSize = if (subLabel != null) 7.2f * dp else 8.5f * dp
         val maxW = (rect.width() - 8f * dp).coerceAtLeast(12f)
         if (icon != null) {
             val iconScale = (8.5f * dp * 1.1f) / icon.rows
@@ -1879,6 +1891,26 @@ class GameRenderer(
             uiPaint.color = textColor
             val baseline = rect.centerY() - (uiPaint.descent() + uiPaint.ascent()) / 2f
             c.drawText(label, startX + iconW + iconGap, baseline, uiPaint)
+        } else if (subLabel != null) {
+            uiPaint.textAlign = Paint.Align.CENTER
+            val measured = uiPaint.measureText(label)
+            if (measured > maxW && measured > 0f) {
+                uiPaint.textSize *= (maxW / measured)
+            }
+            uiPaint.color = textColor
+            val topCenter = rect.top + rect.height() * 0.35f
+            val topBaseline = topCenter - (uiPaint.descent() + uiPaint.ascent()) / 2f
+            c.drawText(label, rect.centerX(), topBaseline, uiPaint)
+
+            uiPaint.textSize = 6.2f * dp
+            val subMeasured = uiPaint.measureText(subLabel)
+            if (subMeasured > maxW && subMeasured > 0f) {
+                uiPaint.textSize *= (maxW / subMeasured)
+            }
+            uiPaint.color = 0xFFFFE05C.toInt()
+            val botCenter = rect.top + rect.height() * 0.74f
+            val botBaseline = botCenter - (uiPaint.descent() + uiPaint.ascent()) / 2f
+            c.drawText(subLabel, rect.centerX(), botBaseline, uiPaint)
         } else {
             uiPaint.textAlign = Paint.Align.CENTER
             val measured = uiPaint.measureText(label)

@@ -14,6 +14,7 @@ const GAME_MODES: { id: GameMode; label: string; hint: string }[] = [
 
 interface TitleOverlayProps {
   bestScore: number;
+  modeBestScores?: Record<GameMode, number>;
   muted: boolean;
   characterId: CharacterId;
   customCharacter: CustomCharacterConfig;
@@ -41,6 +42,7 @@ interface TitleOverlayProps {
 
 export function TitleOverlay({
   bestScore,
+  modeBestScores,
   muted,
   characterId,
   customCharacter,
@@ -265,6 +267,7 @@ export function TitleOverlay({
           <div className="flex flex-wrap items-center justify-center gap-1">
             {GAME_MODES.map((m) => {
               const active = gameMode === m.id;
+              const modeBest = modeBestScores?.[m.id] ?? 0;
               return (
                 <button
                   key={m.id}
@@ -275,7 +278,7 @@ export function TitleOverlay({
                     e.currentTarget.blur();
                     onSelectGameMode(m.id);
                   }}
-                  className={`px-2 py-1 font-pixel-display text-[8px] sm:text-[9px] border-2 cursor-pointer transition-colors ${
+                  className={`px-2 py-1 font-pixel-display text-[8px] sm:text-[9px] border-2 cursor-pointer transition-colors flex flex-col items-center leading-tight ${
                     active
                       ? m.id === 'hardcore'
                         ? 'bg-[#481626] border-[#FF5874] text-[#FFD0D8]'
@@ -285,7 +288,12 @@ export function TitleOverlay({
                       : 'bg-[#12162D]/85 border-[#3A467A] text-[#B0BEE6] hover:border-[#C8D4F4]'
                   }`}
                 >
-                  {m.label}
+                  <span>{m.label}</span>
+                  {modeBest > 0 && (
+                    <span className="font-pixel-ui text-[7px] text-[#FFE05C] mt-0.5">
+                      ★ {modeBest.toLocaleString()}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -326,7 +334,9 @@ export function TitleOverlay({
 
           {bestScore > 0 && (
             <div className="font-pixel-ui text-xs sm:text-sm text-[#FFF4A8] pixel-text-shadow tracking-wider">
-              HIGH SCORE {bestScore.toString().padStart(6, '0')}
+              {((modeBestScores?.[gameMode] ?? 0) > 0 && gameMode !== 'endless')
+                ? `${activeModeInfo.label} BEST ${(modeBestScores?.[gameMode] ?? 0).toString().padStart(6, '0')} · TOP ${bestScore.toString().padStart(6, '0')}`
+                : `HIGH SCORE ${bestScore.toString().padStart(6, '0')}`}
             </div>
           )}
         </div>

@@ -97,6 +97,7 @@ class GameEngine(private val feedback: EngineFeedback) {
     // Run metrics
     var score: Float = 0f
     var bestScore: Int = 0
+    val modeBestScores: MutableMap<GameMode, Int> = GameMode.entries.associateWith { 0 }.toMutableMap()
     var bestDistance: Int = 0
     var runStartBestDistance: Int = 0
     var bestDistanceFlagPassed: Boolean = false
@@ -105,6 +106,18 @@ class GameEngine(private val feedback: EngineFeedback) {
     var distance: Float = 0f
     var stomps: Int = 0
     var closeCalls: Int = 0
+
+    fun bestScoreForMode(m: GameMode = mode): Int = modeBestScores[m] ?: 0
+
+    fun recordModeBestScore(m: GameMode, value: Int) {
+        val safe = value.coerceAtLeast(0)
+        if (safe > (modeBestScores[m] ?: 0)) {
+            modeBestScores[m] = safe
+        }
+        if (safe > bestScore) {
+            bestScore = safe
+        }
+    }
     var bossesDefeated: Int = 0
     var elapsed: Float = 0f
     var scrollX: Float = 0f
@@ -1340,7 +1353,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         if (hp <= 0) {
             val finalScore = score.toInt()
             val isNewBest = finalScore > previousBestBeforeRun
-            if (finalScore > bestScore) bestScore = finalScore
+            recordModeBestScore(mode, finalScore)
             val snap = RunSnapshot(
                 score = finalScore,
                 bestScore = bestScore,

@@ -297,6 +297,7 @@ export interface GameState {
   score: number;
   bonusScore: number;
   bestScore: number;
+  modeBestScores: Record<GameMode, number>;
   runStartBestScore: number;
   coins: number;
   stomps: number;
