@@ -670,6 +670,7 @@ class MetaProgressionManager(private val prefs: SharedPreferences) {
         val payload = JSONObject().apply {
             put("v", 425)
             put("best", engine.bestScore)
+            put("bestDist", engine.bestDistance)
             put("coins", engine.totalCoins)
             put("hero", engine.hero.name)
             put("pet", engine.pet.name)
@@ -687,6 +688,7 @@ class MetaProgressionManager(private val prefs: SharedPreferences) {
             val bytes = android.util.Base64.decode(trimmed.removePrefix("PS4:"), android.util.Base64.DEFAULT)
             val obj = JSONObject(String(bytes, Charsets.UTF_8))
             val best = obj.optInt("best", engine.bestScore).coerceAtLeast(0)
+            val bestDist = obj.optInt("bestDist", engine.bestDistance).coerceAtLeast(0)
             val coins = obj.optInt("coins", engine.totalCoins).coerceAtLeast(0)
             val metaJson = obj.optString("meta", "")
             if (metaJson.isNotEmpty()) {
@@ -697,6 +699,7 @@ class MetaProgressionManager(private val prefs: SharedPreferences) {
                 ensureDailyState()
             }
             engine.bestScore = best
+            engine.bestDistance = bestDist
             engine.totalCoins = coins
             obj.optString("hero", "").takeIf { it.isNotEmpty() }?.let { h ->
                 runCatching { engine.hero = HeroId.valueOf(h) }

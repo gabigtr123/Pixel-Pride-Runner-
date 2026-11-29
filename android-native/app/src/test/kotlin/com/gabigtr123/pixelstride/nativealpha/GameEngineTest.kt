@@ -807,6 +807,68 @@ class GameEngineTest {
         repeat(20) { speedEngine.update(1f / 60f) }
         assertTrue("Turbo should converge near 1.45x within ~0.35s", speedEngine.currentSpeed > baseSpd * 1.38f)
     }
+
+    @Test
+    fun closeCallNearMissAndBestDistanceFlagWorkCleanly() {
+        // 1. Close Jump Over a spike triggers Close Call ONCE, bumps combo, and awards bonus
+        val fb = RecordingFeedback()
+        val e = GameEngine(fb).apply {
+            bestDistance = 50
+            startNewRun()
+            val spikeTop = groundY - 16f
+            hazards.add(HazardEntity(playerX + 4f, spikeTop, 18f, 16f, HazardType.SPIKE))
+            // Feet 6px above spike top (inside 16px jump margin, no collision)
+            playerY = spikeTop - playerStandHeight - 6f
+            playerVy = 0f
+            onGround = false
+        }
+        val scoreBefore = e.score
+        e.update(0.016f)
+        assertEquals("Close jump over spike should award 1 close call", 1, e.closeCalls)
+        assertTrue("Close call should award bonus score", e.score > scoreBefore + 40f)
+        assertTrue("Close call should bump combo", e.combo >= 2)
+        assertTrue("Hazard should be marked nearMissAwarded", e.hazards.first().nearMissAwarded)
+
+        // Second frame above same spike must NOT double-award
+        e.update(0.016f)
+        assertEquals("Same hazard must never award Close Call twice", 1, e.closeCalls)
+
+        // 2. Close Duck Under a Swooper triggers Close Call
+        val duckE = GameEngine(RecordingFeedback()).apply {
+            startNewRun()
+            ducking = true
+            onGround = true
+            playerY = groundY - playerDuckHeight
+            // Swooper bottom sits 6px above ducking player's head
+            val swoopY = playerY - 14f - 6f
+            hazards.add(HazardEntity(playerX + 2f, swoopY, 20f, 14f, HazardType.SWOOPER, baseY = swoopY, telegraphTimer = 0f))
+        }
+        duckE.update(0.016f)
+        assertEquals("Close duck under swooper should award Close Call", 1, duckE.closeCalls)
+
+        // 3. Inactive Flame pillar must NOT false-trigger Close Call
+        val flameE = GameEngine(RecordingFeedback()).apply {
+            startNewRun()
+            hazards.add(HazardEntity(playerX + 4f, groundY - 36f, 16f, 36f, HazardType.FLAME, isActive = false, cycleTimer = 0.2f))
+            playerY = groundY - 12f - playerStandHeight - 6f
+            playerVy = 0f
+            onGround = false
+        }
+        flameE.update(0.016f)
+        assertEquals("Inactive flame pillar must not trigger Close Call", 0, flameE.closeCalls)
+
+        // 4. Best Distance Flag celebrates exactly once when passing runStartBestDistance
+        val flagE = GameEngine(RecordingFeedback()).apply {
+            bestDistance = 50
+            startNewRun()
+            distance = 49.9f
+        }
+        assertEquals(50, flagE.runStartBestDistance)
+        assertFalse(flagE.bestDistanceFlagPassed)
+        flagE.update(0.05f)
+        assertTrue("Passing runStartBestDistance must trigger Best Distance Flag celebration", flagE.bestDistanceFlagPassed)
+        assertTrue("bestDistance should update live", flagE.bestDistance >= 50)
+    }
 }
 
 

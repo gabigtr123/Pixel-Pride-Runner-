@@ -28,6 +28,7 @@ import {
   type WeatherSettings,
 } from './game/weather';
 import {
+  BEST_DISTANCE_STORAGE_KEY,
   BEST_SCORE_STORAGE_KEY,
   CHARACTER_STORAGE_KEY,
   MUTED_STORAGE_KEY,
@@ -115,6 +116,24 @@ function loadBestScore(): number {
 function saveBestScore(score: number): void {
   try {
     window.localStorage.setItem(BEST_SCORE_STORAGE_KEY, String(Math.round(score)));
+  } catch {
+    // Ignore storage failures in sandboxed frames
+  }
+}
+
+function loadBestDistance(): number {
+  try {
+    const raw = window.localStorage.getItem(BEST_DISTANCE_STORAGE_KEY);
+    const parsed = raw ? parseInt(raw, 10) : 0;
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveBestDistance(distance: number): void {
+  try {
+    window.localStorage.setItem(BEST_DISTANCE_STORAGE_KEY, String(Math.floor(distance)));
   } catch {
     // Ignore storage failures in sandboxed frames
   }
@@ -759,6 +778,7 @@ export default function App() {
 
     const autoStart = shouldAutostart();
     const initialBest = loadBestScore();
+    const initialBestDist = loadBestDistance();
     const rawCharacter = loadCharacter();
     const initialCharacter: CharacterId =
       rawCharacter === 'knight' && !shopRef.current.unlockedCharacters.includes('knight')
@@ -768,6 +788,8 @@ export default function App() {
       saveCharacter(initialCharacter);
     }
     const baseState = createInitialState(initialBest, 'title', initialCharacter);
+    baseState.bestDistance = initialBestDist;
+    baseState.runStartBestDistance = initialBestDist;
     baseState.customCharacter = creatorRef.current.config;
     baseState.hatId = shopRef.current.activeHat;
     baseState.capeId = shopRef.current.activeCape;
@@ -952,6 +974,7 @@ export default function App() {
     let rafId = 0;
     let lastTime = performance.now();
     let persistedBest = initialBest;
+    let persistedBestDist = initialBestDist;
     let lastRenderedPhase = '';
 
     const frame = (now: number) => {
@@ -990,6 +1013,10 @@ export default function App() {
           if (st.bestScore > persistedBest) {
             persistedBest = st.bestScore;
             saveBestScore(persistedBest);
+          }
+          if (st.bestDistance > persistedBestDist) {
+            persistedBestDist = st.bestDistance;
+            saveBestDistance(persistedBestDist);
           }
 
           const cycleClock = st.phase === 'playing' ? st.runTime : st.elapsed;

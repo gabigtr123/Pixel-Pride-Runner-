@@ -2,7 +2,11 @@ import {
   APEX_GRAVITY,
   APEX_VELOCITY_THRESHOLD,
   BASE_SPEED,
+  BEST_FLAG_MIN_DISTANCE,
   BIOMES,
+  CLOSE_CALL_BONUS_POINTS,
+  CLOSE_CALL_DUCK_MARGIN,
+  CLOSE_CALL_JUMP_MARGIN,
   COMBO_DURATION,
   COYOTE_TIME,
   CYCLES_PER_LEVEL,
@@ -217,6 +221,9 @@ export function createInitialState(
     elapsed: 0,
     runTime: 0,
     distance: 0,
+    bestDistance: 0,
+    runStartBestDistance: 0,
+    bestDistanceFlagPassed: false,
     worldScroll: 0,
     speed: BASE_SPEED,
     score: 0,
@@ -225,6 +232,7 @@ export function createInitialState(
     runStartBestScore: bestScore,
     coins: 0,
     stomps: 0,
+    closeCalls: 0,
     combo: 1,
     comboTimer: 0,
     zoneIndex: 0,
@@ -261,7 +269,10 @@ export function startNewRun(
   modifiers?: Partial<RunModifiers>,
 ): GameState {
   const best = Math.max(state.bestScore, state.score);
+  const bestDist = Math.max(state.bestDistance, Math.floor(state.distance));
   const next = createInitialState(best, 'playing', state.characterId);
+  next.bestDistance = bestDist;
+  next.runStartBestDistance = bestDist;
   next.customCharacter = state.customCharacter;
   next.hatId = state.hatId;
   next.capeId = state.capeId;
@@ -371,7 +382,10 @@ export function startNewRun(
 
 export function returnToTitle(state: GameState): GameState {
   const best = Math.max(state.bestScore, state.score);
+  const bestDist = Math.max(state.bestDistance, Math.floor(state.distance));
   const next = createInitialState(best, 'title', state.characterId);
+  next.bestDistance = bestDist;
+  next.runStartBestDistance = bestDist;
   next.customCharacter = state.customCharacter;
   next.hatId = state.hatId;
   next.capeId = state.capeId;
@@ -878,6 +892,31 @@ export function stepSimulation(
   state.worldScroll += scrollDx;
   const distDelta = scrollDx * 0.085; // ~12-25m per second
   state.distance += distDelta;
+  const distFloor = Math.floor(state.distance);
+  if (distFloor > state.bestDistance) {
+    state.bestDistance = distFloor;
+  }
+  if (
+    state.runStartBestDistance >= BEST_FLAG_MIN_DISTANCE &&
+    !state.bestDistanceFlagPassed &&
+    state.distance >= state.runStartBestDistance
+  ) {
+    state.bestDistanceFlagPassed = true;
+    spawnParticles(
+      state,
+      p.x + p.width * 0.5,
+      GROUND_Y - 26,
+      18,
+      ['#FFE05C', '#78F0A8', '#58F0FF', '#FF78B4'],
+      45,
+      145,
+      190,
+      rng,
+      -85,
+    );
+    spawnFloatingText(state, p.x + 8, p.y - p.height - 14, 'NEW BEST DIST!', '#78F0A8');
+    state.audioQueue.push({ type: 'zoneUp' });
+  }
   if (p.doubleScoreTimer > 0) {
     state.bonusScore += distDelta * 10;
   }
@@ -1550,6 +1589,45 @@ export function stepSimulation(
         if (applyDamageToPlayer(state, rng)) {
           // Second Wind replaces state.hazards and lethal hits set koActive — exit loop safely!
           break;
+        }
+      }
+    } else if (
+      !h.nearMissAwarded &&
+      p.invulnTimer <= 0 &&
+      p.turboDashTimer <= 0 &&
+      (h.kind !== 'flame' || h.isActive)
+    ) {
+      const horizOverlap =
+        playerBox.x + playerBox.width > hazardBox.x &&
+        playerBox.x < hazardBox.x + hazardBox.width;
+      if (horizOverlap) {
+        const playerBottom = playerBox.y + playerBox.height;
+        const jumpGap = hazardBox.y - playerBottom;
+        const duckGap = playerBox.y - (hazardBox.y + hazardBox.height);
+        const closeJump = !p.onGround && jumpGap >= 0 && jumpGap <= CLOSE_CALL_JUMP_MARGIN;
+        const closeDuck = p.isDucking && h.kind === 'swooper' && duckGap >= 0 && duckGap <= CLOSE_CALL_DUCK_MARGIN;
+        if (closeJump || closeDuck) {
+          h.nearMissAwarded = true;
+          state.closeCalls += 1;
+          state.combo = Math.min(5, state.combo + 1);
+          state.comboTimer = COMBO_DURATION;
+          const scoreMult = (p.doubleScoreTimer > 0 ? 2 : 1) * hardcoreScoreMult * owlScoreMult;
+          const pts = Math.round(CLOSE_CALL_BONUS_POINTS * scoreMult);
+          state.bonusScore += pts;
+          spawnParticles(
+            state,
+            p.x + p.width * 0.5,
+            closeDuck ? playerBox.y : playerBottom,
+            8,
+            ['#58F0FF', '#FFE05C', '#FFFFFF'],
+            35,
+            95,
+            110,
+            rng,
+            -25,
+          );
+          spawnFloatingText(state, p.x + 6, p.y - p.height - 8, `CLOSE CALL! +${pts}`, '#58F0FF');
+          state.audioQueue.push({ type: 'coin', combo: state.combo });
         }
       }
     }

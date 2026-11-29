@@ -627,6 +627,63 @@ function drawGround(
   }
 }
 
+function drawBestDistanceFlag(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  view: RenderViewport,
+): void {
+  if (state.phase !== 'playing' || state.runStartBestDistance < 25) return;
+  const flagX = Math.round(
+    state.player.x + state.player.width * 0.5 + (state.runStartBestDistance - state.distance) / 0.085,
+  );
+  if (flagX < view.cameraX - 48 || flagX > view.cameraX + view.width + 48) return;
+
+  const baseY = GROUND_Y;
+  const poleTop = baseY - 34;
+  const passed = state.bestDistanceFlagPassed;
+  const wave = Math.sin(state.elapsed * 8.5) > 0 ? 1 : 0;
+
+  // Stone base + metallic flagpole with crisp 1px dark outline
+  ctx.fillStyle = '#121526';
+  ctx.fillRect(flagX - 4, baseY - 3, 9, 4);
+  ctx.fillRect(flagX - 1, poleTop - 2, 4, 34);
+  ctx.fillStyle = '#7E8BA8';
+  ctx.fillRect(flagX - 3, baseY - 2, 7, 2);
+  ctx.fillStyle = '#D8E4F8';
+  ctx.fillRect(flagX, poleTop, 2, 32);
+  // Gold finial ball at pole top
+  ctx.fillStyle = passed ? '#78F0A8' : '#FFE05C';
+  ctx.fillRect(flagX - 1, poleTop - 2, 4, 3);
+
+  // Waving pixel pennant (gold before passing -> emerald after passing)
+  ctx.fillStyle = '#121526';
+  ctx.fillRect(flagX + 2, poleTop, 16, 11);
+  ctx.fillStyle = passed ? '#38C878' : '#E8A828';
+  ctx.fillRect(flagX + 2, poleTop + 1, 14, 9);
+  ctx.fillStyle = passed ? '#78F0A8' : '#FFE05C';
+  ctx.fillRect(flagX + 2, poleTop + 1, 12, 6);
+  ctx.fillRect(flagX + 14, poleTop + 2 + wave, 3, 5);
+  // Tiny star accent on flag
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(flagX + 6, poleTop + 3, 2, 2);
+
+  // Crisp pill label above flagpole
+  const label = passed ? 'NEW BEST!' : `BEST ${state.runStartBestDistance}m`;
+  ctx.save();
+  ctx.font = '6px "Press Start 2P", monospace';
+  ctx.textAlign = 'center';
+  const tw = ctx.measureText(label).width;
+  const pw = Math.ceil(tw) + 8;
+  ctx.fillStyle = 'rgba(14, 18, 36, 0.85)';
+  ctx.fillRect(Math.round(flagX - pw * 0.5), poleTop - 14, pw, 10);
+  ctx.strokeStyle = passed ? '#78F0A8' : '#FFE05C';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(Math.round(flagX - pw * 0.5) + 0.5, poleTop - 13.5, pw - 1, 9);
+  ctx.fillStyle = passed ? '#78F0A8' : '#FFE05C';
+  ctx.fillText(label, flagX, poleTop - 7);
+  ctx.restore();
+}
+
 function drawPlatforms(
   ctx: CanvasRenderingContext2D,
   state: GameState,
@@ -1206,6 +1263,7 @@ export function renderGameWorld(
   drawSkyAndCelestial(ctx, state, biome, view);
   drawParallaxWorld(ctx, state, biome, view, winterTheme);
   drawGround(ctx, state, biome, view, activeWeather);
+  drawBestDistanceFlag(ctx, state, view);
   drawPlatforms(ctx, state, biome, activeWeather);
   drawPickups(ctx, state);
   drawHazards(ctx, state, view);
