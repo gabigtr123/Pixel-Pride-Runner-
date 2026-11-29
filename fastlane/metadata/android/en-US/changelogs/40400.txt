@@ -1,0 +1,4 @@
+- Stomp High-Bounce (hold Jump) & Air-Stomp Chains with bonus points, velocity-scaled landing impact, and smooth Turbo/Slow-Mo speed easing.
+- Close Call / Near-Miss bonuses (+50 & combo) and an in-world Personal Best Distance Flag with confetti when beaten.
+- New Spring Pads (sky-high bounce + 5-coin bonus arc) and Crumbling Platforms.
+- Separate Best Scores per Game Mode (Endless, Daily, Hardcore, Boss Rush) shown on the Title screen.

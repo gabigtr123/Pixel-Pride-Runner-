@@ -1,0 +1,4 @@
+- Stomp High-Bounce (ține Jump) & Air-Stomp Chains cu bonus progresiv, impact dinamic la aterizare și tranziții fluide pe Turbo Dash / Slow-Mo.
+- Sistem Close Call / Near-Miss (+50 și combo) + Steag de Record Personal de Distanță în lume cu confetti la depășire.
+- Platforme noi: Trambuline (Spring Pads cu arc de 5 monede) și Platforme care se sfărâmă (Crumbling).
+- Best Score separat pentru fiecare mod (Endless, Daily, Hardcore, Boss Rush).

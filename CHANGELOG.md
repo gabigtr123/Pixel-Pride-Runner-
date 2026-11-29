@@ -2,7 +2,13 @@
 
 All notable milestones and updates for **Pixel Stride** are documented here.
 
-## [v4.3.0] — Current Stable Release
+## [v4.4.0] — Current Stable Release
+- **Physics Pt. 2 — Stomp High-Bounce, Air-Stomp Chains, Dynamic Landing & Speed Easing (Android + Web):** Hold Jump while stomping enemies or mini-bosses for a Mario-style high bounce, chain consecutive mid-air stomps for escalating `CHAIN xN!` bonus points, feel velocity-scaled landing squash/dust/slam micro-shake, and enjoy smooth speed easing entering and exiting Turbo Dash and Slow-Mo.
+- **Close Call / Near-Miss System & Best Distance Flag (Android + Web):** Earn **`CLOSE CALL! +50`** + combo boosts when clearing active hazards by a hair or ducking cleanly under Swoopers, and race past an animated pixel-art **`BEST` flagpole** planted at your personal distance record (turns emerald with confetti when beaten!).
+- **Spring Pads & Crumbling Platforms (Android + Web):** Added crimson/gold **Spring Pads** that launch you sky-high into 5-coin bonus arcs and cracked **Crumbling Platforms** that tremble for `0.42s` before breaking apart.
+- **Per-Mode Personal Best Scores (Android + Web):** Track and display separate best scores for **Endless**, **Daily Seed**, **Hardcore**, and **Boss Rush** right on the Title screen (with automatic migration from legacy best score and Save Code support).
+
+## [v4.3.0] — Unified 3-Phase Jump Physics & F-Droid Repo
 - **Unified 3-Phase Jump Physics (Android + Web):** Implemented a Celeste/Mario-inspired 3-phase jump arc (crisp ascent, apex hang-time, faster gravity on descent) with responsive short-hop release damping, jump buffering, and coyote time across both platforms.
 - **F-Droid & IzzyOnDroid Readiness:** Disabled Google's encrypted `DependencyInfoBlock` in release APKs/AABs, added `android-native/gradle/wrapper/gradle-wrapper.properties`, added automated CI verification for clean APK signing blocks, and added bilingual (`en-US` / `ro`) Fastlane store metadata with screenshots and feature graphic.
 - **Release Pipeline Improvements:** Added CI preview APK artifacts, automated version bumping (`npm run bump`), pre-release channel support, and automated release note generation.
