@@ -811,6 +811,52 @@ class GameRenderer(
             tIdx++
         }
 
+        // 7a. Personal Best Distance Flag planted in the world (gold -> emerald when passed!)
+        if (engine.phase == GamePhase.PLAYING && engine.runStartBestDistance >= GameEngine.BEST_FLAG_MIN_DISTANCE) {
+            val flagX = (engine.playerX + engine.playerWidth * 0.5f +
+                (engine.runStartBestDistance - engine.distance) * 14f).roundToInt().toFloat()
+            if (flagX > worldLeft - 48f && flagX < worldRight + 48f) {
+                val poleTop = groundY - 34f
+                val passed = engine.bestDistanceFlagPassed
+                val wave = if (sin(engine.elapsed * 8.5f) > 0f) 1f else 0f
+
+                // Stone base + metallic flagpole with 1px dark outline
+                paint.color = 0xFF121526.toInt()
+                c.drawRect(flagX - 4f, groundY - 3f, flagX + 5f, groundY + 1f, paint)
+                c.drawRect(flagX - 1f, poleTop - 2f, flagX + 3f, groundY, paint)
+                paint.color = 0xFF7E8BA8.toInt()
+                c.drawRect(flagX - 3f, groundY - 2f, flagX + 4f, groundY, paint)
+                paint.color = 0xFFD8E4F8.toInt()
+                c.drawRect(flagX, poleTop, flagX + 2f, groundY, paint)
+                paint.color = if (passed) 0xFF78F0A8.toInt() else 0xFFFFE05C.toInt()
+                c.drawRect(flagX - 1f, poleTop - 2f, flagX + 3f, poleTop + 1f, paint)
+
+                // Waving pixel pennant
+                paint.color = 0xFF121526.toInt()
+                c.drawRect(flagX + 2f, poleTop, flagX + 18f, poleTop + 11f, paint)
+                paint.color = if (passed) 0xFF38C878.toInt() else 0xFFE8A828.toInt()
+                c.drawRect(flagX + 2f, poleTop + 1f, flagX + 16f, poleTop + 10f, paint)
+                paint.color = if (passed) 0xFF78F0A8.toInt() else 0xFFFFE05C.toInt()
+                c.drawRect(flagX + 2f, poleTop + 1f, flagX + 14f, poleTop + 7f, paint)
+                c.drawRect(flagX + 14f, poleTop + 2f + wave, flagX + 17f, poleTop + 7f + wave, paint)
+                paint.color = 0xFFFFFFFF.toInt()
+                c.drawRect(flagX + 6f, poleTop + 3f, flagX + 8f, poleTop + 5f, paint)
+
+                // Crisp pill badge above flagpole
+                val label = if (passed) "NEW BEST!" else "BEST ${engine.runStartBestDistance}m"
+                displayPaint.textAlign = Paint.Align.CENTER
+                displayPaint.textSize = 5.5f
+                val pillHalfW = (displayPaint.measureText(label) * 0.5f + 4f).coerceAtLeast(20f)
+                paint.color = 0xD80E1224.toInt()
+                c.drawRect(flagX - pillHalfW, poleTop - 14f, flagX + pillHalfW, poleTop - 4f, paint)
+                paint.color = if (passed) 0xFF78F0A8.toInt() else 0xFFFFE05C.toInt()
+                c.drawRect(flagX - pillHalfW, poleTop - 14f, flagX + pillHalfW, poleTop - 13f, paint)
+                c.drawRect(flagX - pillHalfW, poleTop - 5f, flagX + pillHalfW, poleTop - 4f, paint)
+                displayPaint.color = if (passed) 0xFF78F0A8.toInt() else 0xFFFFE05C.toInt()
+                c.drawText(label, flagX, poleTop - 7f, displayPaint)
+            }
+        }
+
         // 7b. Exact v3.0.3 Floating Platforms (16px masonry + wet drips / snow icicles)
         for (i in 0 until engine.platforms.size) {
             val plat = engine.platforms[i]

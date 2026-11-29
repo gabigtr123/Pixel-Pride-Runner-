@@ -302,6 +302,7 @@ data class HazardEntity(
     var isActive: Boolean = true,
     var stomped: Boolean = false,
     var cycleTimer: Float = 0f,
+    var nearMissAwarded: Boolean = false,
 )
 
 data class CollectibleEntity(

@@ -1149,3 +1149,104 @@ test('Physics Pt.2: Stomp High-Bounce, Air-Stomp Chain, Dynamic Landing Impact, 
   assert.ok(turboSt.speed > baseSpd * 1.38, 'Turbo Dash should converge smoothly near 1.45x');
 });
 
+test('Close Call / Near-Miss awards bonus once per hazard and Best Distance Flag celebrates record pass', () => {
+  const makeHazard = (overrides: Partial<import('./types').HazardEntity>) => ({
+    id: 950,
+    kind: 'spike' as const,
+    x: PLAYER_X + 4,
+    y: GROUND_Y - 18,
+    width: 14,
+    height: 18,
+    baseY: GROUND_Y - 18,
+    vx: 0,
+    vy: 0,
+    phaseTimer: 1,
+    telegraphTimer: 0,
+    telegraphSounded: true,
+    isActive: true,
+    stomped: false,
+    koTimer: 0,
+    koVx: 0,
+    koVy: 0,
+    hitFlash: 0,
+    ...overrides,
+  });
+
+  // 1. Close Jump Over a spike triggers Close Call once
+  const base = createInitialState(0, 'title');
+  base.bestDistance = 50;
+  const st = startNewRun(base);
+  const spikeTop = GROUND_Y - 18;
+  st.hazards.push(makeHazard({ id: 951, kind: 'spike', y: spikeTop, baseY: spikeTop }));
+  // Feet 6px above spike top (inside 16px margin, no collision)
+  st.player.y = spikeTop - 4;
+  st.player.vy = 0;
+  st.player.onGround = false;
+  const bonusBefore = st.bonusScore;
+  stepSimulation(st, 1 / 60, IDLE_INPUT, makeSeededRng(301));
+  assert.equal(st.closeCalls, 1, 'close jump over spike should trigger Close Call');
+  assert.ok(st.bonusScore >= bonusBefore + 50, 'Close Call should award >= +50 bonus');
+  assert.ok(st.combo >= 2, 'Close Call should bump combo');
+  assert.equal(st.hazards[0].nearMissAwarded, true);
+
+  // Next frame over same spike must NOT double-trigger
+  stepSimulation(st, 1 / 60, IDLE_INPUT, makeSeededRng(301));
+  assert.equal(st.closeCalls, 1, 'same hazard must not trigger Close Call twice');
+
+  // 2. Close Duck Under a Swooper triggers Close Call
+  const duckSt = startNewRun(createInitialState(0, 'title'));
+  duckSt.player.onGround = true;
+  duckSt.player.isDucking = true;
+  duckSt.player.height = PLAYER_DUCK_HEIGHT;
+  // Player head (y - duckHeight + 2) is at GROUND_Y - 11; swooper bottom sits 6px above head
+  const swoopY = GROUND_Y - PLAYER_DUCK_HEIGHT - 14 - 4;
+  duckSt.hazards.push(
+    makeHazard({
+      id: 952,
+      kind: 'swooper',
+      x: PLAYER_X + 2,
+      y: swoopY,
+      baseY: swoopY,
+      width: 20,
+      height: 14,
+      vx: 0,
+      phaseTimer: 0,
+      telegraphTimer: 0,
+    }),
+  );
+  stepSimulation(duckSt, 1 / 60, { ...IDLE_INPUT, duckHeld: true }, makeSeededRng(302));
+  assert.equal(duckSt.closeCalls, 1, 'close duck under swooper should trigger Close Call');
+
+  // 3. Inactive flame must NOT trigger Close Call
+  const flameSt = startNewRun(createInitialState(0, 'title'));
+  flameSt.hazards.push(
+    makeHazard({
+      id: 953,
+      kind: 'flame',
+      y: GROUND_Y - 14,
+      baseY: GROUND_Y - 14,
+      width: 16,
+      height: 14,
+      isActive: false,
+      phaseTimer: 0.5,
+    }),
+  );
+  flameSt.player.y = GROUND_Y - 20;
+  flameSt.player.vy = 0;
+  flameSt.player.onGround = false;
+  stepSimulation(flameSt, 1 / 60, IDLE_INPUT, makeSeededRng(303));
+  assert.equal(flameSt.closeCalls, 0, 'inactive flame must not trigger Close Call');
+
+  // 4. Best Distance Flag celebrates passing runStartBestDistance
+  const flagBase = createInitialState(0, 'title');
+  flagBase.bestDistance = 50;
+  const flagSt = startNewRun(flagBase);
+  assert.equal(flagSt.runStartBestDistance, 50);
+  assert.equal(flagSt.bestDistanceFlagPassed, false);
+  flagSt.distance = 49.9;
+  stepSimulation(flagSt, 0.05, IDLE_INPUT, makeSeededRng(304));
+  assert.equal(flagSt.bestDistanceFlagPassed, true, 'passing runStartBestDistance must celebrate once');
+  assert.ok(flagSt.bestDistance >= 50, 'bestDistance must update live');
+});
+
+

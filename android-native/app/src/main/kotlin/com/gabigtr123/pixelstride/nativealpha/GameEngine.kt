@@ -97,10 +97,14 @@ class GameEngine(private val feedback: EngineFeedback) {
     // Run metrics
     var score: Float = 0f
     var bestScore: Int = 0
+    var bestDistance: Int = 0
+    var runStartBestDistance: Int = 0
+    var bestDistanceFlagPassed: Boolean = false
     var totalCoins: Int = 0
     var runCoins: Int = 0
     var distance: Float = 0f
     var stomps: Int = 0
+    var closeCalls: Int = 0
     var bossesDefeated: Int = 0
     var elapsed: Float = 0f
     var scrollX: Float = 0f
@@ -265,12 +269,15 @@ class GameEngine(private val feedback: EngineFeedback) {
         runCoins = 0
         distance = 0f
         stomps = 0
+        closeCalls = 0
         bossesDefeated = 0
         elapsed = 0f
         level = 1
         zoneIndex = if (winterTheme) 4 else 0
         currentSpeed = if (isHardcore) 205f else 165f
         previousBestBeforeRun = bestScore
+        runStartBestDistance = bestDistance
+        bestDistanceFlagPassed = false
         runRng = if (mode == GameMode.DAILY) {
             val dateStr = LocalDate.now().toString()
             var hash = 2166136261L
@@ -552,6 +559,22 @@ class GameEngine(private val feedback: EngineFeedback) {
 
         scrollX += currentSpeed * dt
         distance += (currentSpeed * dt) / 14f
+        val distInt = distance.toInt()
+        if (distInt > bestDistance) {
+            bestDistance = distInt
+        }
+        if (runStartBestDistance >= BEST_FLAG_MIN_DISTANCE && !bestDistanceFlagPassed && distance >= runStartBestDistance) {
+            bestDistanceFlagPassed = true
+            spawnDust(playerX + playerWidth * 0.5f, groundY - 28f, 10, 0xFFFFE05C.toInt())
+            spawnDust(playerX + playerWidth * 0.5f, groundY - 24f, 8, 0xFF78F0A8.toInt())
+            floatingTexts.add(FloatingText(playerX + 6f, playerY - 16f, "NEW BEST DIST!", 0xFF78F0A8.toInt(), 1.3f))
+            if (bannerTimer <= 0f) {
+                bannerText = "NEW RECORD · ${runStartBestDistance}m+"
+                bannerTimer = 2.2f
+                bannerColor = 0xFF78F0A8.toInt()
+            }
+            feedback.onPowerUp()
+        }
 
         val owlMult = if (pet == PetId.OWL) 1.10f else 1f
         val gadgetScoreMult = if (gadgetScoreBoostActive) 1.15f else 1f
@@ -989,6 +1012,30 @@ class GameEngine(private val feedback: EngineFeedback) {
                     damagePlayer()
                     if (phase != GamePhase.PLAYING) return
                 }
+            } else if (
+                !h.nearMissAwarded &&
+                invulnTimer <= 0f &&
+                turboTimer <= 0f &&
+                (h.type != HazardType.FLAME || h.isActive)
+            ) {
+                val horizOverlap = pRight > h.x + 2f && pLeft < h.x + h.width - 2f
+                if (horizOverlap) {
+                    val hzBottom = h.y + h.height - 2f
+                    val jumpGap = hzTop - pBottom
+                    val duckGap = pTop - hzBottom
+                    val closeJump = !onGround && jumpGap in 0f..CLOSE_CALL_JUMP_MARGIN
+                    val closeDuck = ducking && h.type == HazardType.SWOOPER && duckGap in 0f..CLOSE_CALL_DUCK_MARGIN
+                    if (closeJump || closeDuck) {
+                        h.nearMissAwarded = true
+                        closeCalls++
+                        bumpCombo()
+                        val pts = (CLOSE_CALL_BONUS_POINTS * scoreMult).toInt()
+                        score += pts
+                        spawnDust(playerX + playerWidth * 0.5f, if (closeDuck) pTop else pBottom, 8, 0xFF58F0FF.toInt())
+                        floatingTexts.add(FloatingText(playerX + 4f, playerY - 12f, "CLOSE CALL! +$pts", 0xFF58F0FF.toInt()))
+                        feedback.onCoin(combo)
+                    }
+                }
             }
         }
     }
@@ -1309,6 +1356,10 @@ class GameEngine(private val feedback: EngineFeedback) {
         const val SPEED_EASING_RATE = 12f
         const val ASTRO_GLIDE_GRAVITY = 340f
         const val ASTRO_GLIDE_MAX_FALL = 72f
+        const val CLOSE_CALL_JUMP_MARGIN = 16f
+        const val CLOSE_CALL_DUCK_MARGIN = 14f
+        const val CLOSE_CALL_BONUS_POINTS = 50f
+        const val BEST_FLAG_MIN_DISTANCE = 25
 
         const val MAX_PARTICLES = 96
         const val MAX_FLOATING_TEXTS = 24

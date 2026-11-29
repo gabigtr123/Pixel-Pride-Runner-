@@ -90,6 +90,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
 
     private fun loadSave() {
         engine.bestScore = prefs.getInt("best_score", 0)
+        engine.bestDistance = prefs.getInt("best_distance", 0)
         engine.totalCoins = prefs.getInt("total_coins", 0)
         engine.hero = HeroId.entries.getOrElse(prefs.getInt("hero_ordinal", 0)) { HeroId.STRIDE }
         engine.pet = PetId.entries.getOrElse(prefs.getInt("pet_ordinal", 0)) { PetId.NONE }
@@ -127,6 +128,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     private fun persistSave() {
         val editor = prefs.edit()
             .putInt("best_score", engine.bestScore)
+            .putInt("best_distance", engine.bestDistance)
             .putInt("total_coins", engine.totalCoins)
             .putInt("hero_ordinal", engine.hero.ordinal)
             .putInt("pet_ordinal", engine.pet.ordinal)

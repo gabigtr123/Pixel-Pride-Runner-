@@ -158,6 +158,7 @@ export interface HazardEntity {
   koVx: number;
   koVy: number;
   hitFlash: number;
+  nearMissAwarded?: boolean;
 }
 
 export interface PickupEntity {
@@ -280,6 +281,9 @@ export interface GameState {
   elapsed: number;
   runTime: number;
   distance: number; // meters-like unit
+  bestDistance: number;
+  runStartBestDistance: number;
+  bestDistanceFlagPassed: boolean;
   worldScroll: number; // pixels traveled
   speed: number; // pixels/sec
   score: number;
@@ -288,6 +292,7 @@ export interface GameState {
   runStartBestScore: number;
   coins: number;
   stomps: number;
+  closeCalls: number;
   combo: number;
   comboTimer: number;
   zoneIndex: number;
