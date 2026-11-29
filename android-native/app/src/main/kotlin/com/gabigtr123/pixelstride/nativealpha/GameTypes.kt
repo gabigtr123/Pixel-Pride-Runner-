@@ -273,12 +273,24 @@ val BIOMES: List<BiomePalette> = listOf(
 
 val LEVEL_NAMES = listOf("HIGHLAND MEADOWS", "PYRAMID CANYON", "STARLIGHT CITY", "CRYSTAL PEAKS", "CYBER SKYWAY")
 
+enum class PlatformKind {
+    SOLID,
+    SPRING,
+    CRUMBLING,
+}
+
 data class PlatformEntity(
     val id: Int,
     var x: Float,
     var y: Float,
     val width: Float,
     val height: Float = 10f,
+    val kind: PlatformKind = PlatformKind.SOLID,
+    var crumbling: Boolean = false,
+    var crumbleTimer: Float = 0f,
+    var collapsed: Boolean = false,
+    var fallVy: Float = 0f,
+    var springAnimTimer: Float = 0f,
 )
 
 data class BossProjectile(

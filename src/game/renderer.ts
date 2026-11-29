@@ -695,9 +695,72 @@ function drawPlatforms(
 
   for (let i = 0; i < state.platforms.length; i++) {
     const plat = state.platforms[i];
-    const x = Math.round(plat.x);
+    const kind = plat.kind ?? 'solid';
+    const shakeX =
+      plat.crumbling && !plat.collapsed
+        ? Math.round(Math.sin(state.elapsed * 58 + plat.id) * 1.6)
+        : 0;
+    const x = Math.round(plat.x) + shakeX;
     const y = Math.round(plat.y);
 
+    if (kind === 'spring') {
+      // Animated Spring Pad: metallic coil + crimson/gold chevron bumper
+      const bounceLift = plat.springAnimTimer && plat.springAnimTimer > 0
+        ? Math.round(Math.sin((plat.springAnimTimer / 0.35) * Math.PI) * 5)
+        : 0;
+      const padY = y - bounceLift;
+
+      // Base deck
+      ctx.fillStyle = '#121526';
+      ctx.fillRect(x - 1, y + 3, plat.width + 2, plat.height - 2);
+      ctx.fillStyle = '#4A5674';
+      ctx.fillRect(x, y + 4, plat.width, plat.height - 4);
+      ctx.fillStyle = '#7E8EB0';
+      ctx.fillRect(x + 2, y + 5, plat.width - 4, 2);
+
+      // Coiled spring struts underneath bumper
+      ctx.fillStyle = '#D8E4F8';
+      ctx.fillRect(x + 10, padY + 4, 3, y + 4 - (padY + 4) + 1);
+      ctx.fillRect(x + plat.width - 13, padY + 4, 3, y + 4 - (padY + 4) + 1);
+
+      // Top crimson + gold striped bounce bumper
+      ctx.fillStyle = '#121526';
+      ctx.fillRect(x + 1, padY - 1, plat.width - 2, 6);
+      ctx.fillStyle = '#FF4868';
+      ctx.fillRect(x + 2, padY, plat.width - 4, 4);
+      ctx.fillStyle = '#FFE05C';
+      for (let sx = x + 6; sx < x + plat.width - 8; sx += 10) {
+        ctx.fillRect(sx, padY, 4, 4);
+      }
+      // Bright highlight edge
+      ctx.fillStyle = '#FFF6C8';
+      ctx.fillRect(x + 4, padY, plat.width - 8, 1);
+      continue;
+    }
+
+    if (kind === 'crumbling') {
+      // Cracked ancient sandstone platform (trembles when stepped on before breaking apart)
+      ctx.fillStyle = '#121526';
+      ctx.fillRect(x - 1, y - 1, plat.width + 2, plat.height + 2);
+      ctx.fillStyle = plat.crumbling ? '#F0B870' : '#D8B078';
+      ctx.fillRect(x, y, plat.width, 3);
+      ctx.fillStyle = '#9E7246';
+      ctx.fillRect(x, y + 3, plat.width, plat.height - 3);
+      // Distinct jagged crack fissures so players immediately recognize it
+      ctx.fillStyle = '#3E2818';
+      for (let cx = x + 10; cx < x + plat.width - 8; cx += 18) {
+        ctx.fillRect(cx, y + 1, 2, 4);
+        ctx.fillRect(cx + 2, y + 4, 2, 4);
+        ctx.fillRect(cx - 1, y + 7, 2, 3);
+      }
+      ctx.fillStyle = '#E8C890';
+      for (let bx = x + 4; bx < x + plat.width - 6; bx += 18) {
+        ctx.fillRect(bx, y + 4, 3, 2);
+      }
+      continue;
+    }
+
+    // Solid platform (original masonry + weather details)
     // Outline
     ctx.fillStyle = '#121526';
     ctx.fillRect(x - 1, y - 1, plat.width + 2, plat.height + 2);

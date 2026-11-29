@@ -857,11 +857,79 @@ class GameRenderer(
             }
         }
 
-        // 7b. Exact v3.0.3 Floating Platforms (16px masonry + wet drips / snow icicles)
+        // 7b. Exact v3.0.3 Floating Platforms + v4.4 Spring Pads & Crumbling Platforms
         for (i in 0 until engine.platforms.size) {
             val plat = engine.platforms[i]
-            val px = plat.x.roundToInt().toFloat()
+            val shakeX = if (plat.crumbling && !plat.collapsed) {
+                (sin(engine.elapsed * 58f + plat.id) * 1.6f).roundToInt().toFloat()
+            } else {
+                0f
+            }
+            val px = plat.x.roundToInt().toFloat() + shakeX
             val py = plat.y.roundToInt().toFloat()
+
+            if (plat.kind == PlatformKind.SPRING) {
+                val bounceLift = if (plat.springAnimTimer > 0f) {
+                    (sin((plat.springAnimTimer / 0.35f) * Math.PI.toFloat()) * 5f).roundToInt().toFloat()
+                } else {
+                    0f
+                }
+                val padY = py - bounceLift
+
+                // Base metal deck
+                paint.color = 0xFF121526.toInt()
+                c.drawRect(px - 1f, py + 3f, px + plat.width + 1f, py + plat.height + 1f, paint)
+                paint.color = 0xFF4A5674.toInt()
+                c.drawRect(px, py + 4f, px + plat.width, py + plat.height, paint)
+                paint.color = 0xFF7E8EB0.toInt()
+                c.drawRect(px + 2f, py + 5f, px + plat.width - 2f, py + 7f, paint)
+
+                // Metallic spring coils
+                paint.color = 0xFFD8E4F8.toInt()
+                c.drawRect(px + 10f, padY + 4f, px + 13f, py + 5f, paint)
+                c.drawRect(px + plat.width - 13f, padY + 4f, px + plat.width - 10f, py + 5f, paint)
+
+                // Crimson + gold chevron bounce bumper
+                paint.color = 0xFF121526.toInt()
+                c.drawRect(px + 1f, padY - 1f, px + plat.width - 1f, padY + 5f, paint)
+                paint.color = 0xFFFF4868.toInt()
+                c.drawRect(px + 2f, padY, px + plat.width - 2f, padY + 4f, paint)
+                paint.color = 0xFFFFE05C.toInt()
+                var sx = px + 6f
+                while (sx < px + plat.width - 8f) {
+                    c.drawRect(sx, padY, sx + 4f, padY + 4f, paint)
+                    sx += 10f
+                }
+                paint.color = 0xFFFFF6C8.toInt()
+                c.drawRect(px + 4f, padY, px + plat.width - 4f, padY + 1f, paint)
+                continue
+            }
+
+            if (plat.kind == PlatformKind.CRUMBLING) {
+                paint.color = 0xFF121526.toInt()
+                c.drawRect(px - 1f, py - 1f, px + plat.width + 1f, py + plat.height + 1f, paint)
+                paint.color = if (plat.crumbling) 0xFFF0B870.toInt() else 0xFFD8B078.toInt()
+                c.drawRect(px, py, px + plat.width, py + 3f, paint)
+                paint.color = 0xFF9E7246.toInt()
+                c.drawRect(px, py + 3f, px + plat.width, py + plat.height, paint)
+                // Jagged dark fissure cracks
+                paint.color = 0xFF3E2818.toInt()
+                var cx = px + 10f
+                while (cx < px + plat.width - 8f) {
+                    c.drawRect(cx, py + 1f, cx + 2f, py + 5f, paint)
+                    c.drawRect(cx + 2f, py + 4f, cx + 4f, py + 8f, paint)
+                    c.drawRect(cx - 1f, py + 7f, cx + 1f, py + 10f, paint)
+                    cx += 18f
+                }
+                paint.color = 0xFFE8C890.toInt()
+                var bx = px + 4f
+                while (bx < px + plat.width - 6f) {
+                    c.drawRect(bx, py + 4f, bx + 3f, py + 6f, paint)
+                    bx += 18f
+                }
+                continue
+            }
+
             paint.color = 0xFF121526.toInt()
             c.drawRect(px - 1f, py - 1f, px + plat.width + 1f, py + plat.height + 1f, paint)
             paint.color = if (isSnow) 0xFFF4FAFF.toInt() else biome.grassTop

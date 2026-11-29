@@ -131,12 +131,20 @@ export interface PlayerState {
   koRot: number;
 }
 
+export type PlatformKind = 'solid' | 'spring' | 'crumbling';
+
 export interface PlatformEntity {
   id: number;
   x: number;
   y: number; // top surface Y
   width: number;
   height: number;
+  kind?: PlatformKind;
+  crumbling?: boolean;
+  crumbleTimer?: number;
+  collapsed?: boolean;
+  fallVy?: number;
+  springAnimTimer?: number;
 }
 
 export interface HazardEntity {

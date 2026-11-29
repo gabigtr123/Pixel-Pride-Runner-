@@ -1249,4 +1249,57 @@ test('Close Call / Near-Miss awards bonus once per hazard and Best Distance Flag
   assert.ok(flagSt.bestDistance >= 50, 'bestDistance must update live');
 });
 
+test('Spring Pads launch player sky-high and Crumbling Platforms collapse after countdown', () => {
+  // 1. Spring Pad launches player strongly upward with animation and restored mid-air jumps
+  const spSt = startNewRun(createInitialState(0, 'title'));
+  const platY = GROUND_Y - 44;
+  spSt.platforms.push({
+    id: 960,
+    x: PLAYER_X - 10,
+    y: platY,
+    width: 56,
+    height: 10,
+    kind: 'spring',
+  });
+  spSt.player.y = platY - 2;
+  spSt.player.vy = 160;
+  spSt.player.onGround = false;
+  spSt.player.jumpsRemaining = 0;
+
+  stepSimulation(spSt, 1 / 60, IDLE_INPUT, makeSeededRng(401));
+  assert.equal(spSt.player.onGround, false, 'Spring Pad should launch player into air');
+  assert.ok(spSt.player.vy < -400, `Spring Pad should launch strongly upward, got ${spSt.player.vy}`);
+  assert.equal(spSt.player.jumpsRemaining, spSt.player.maxJumps - 1, 'Spring Pad restores air jump');
+  assert.ok((spSt.platforms[0].springAnimTimer ?? 0) > 0, 'Spring Pad activates bounce animation');
+
+  // 2. Crumbling Platform supports landing, starts countdown, then collapses and falls away
+  const crSt = startNewRun(createInitialState(0, 'title'));
+  const crumbleY = GROUND_Y - 52;
+  crSt.platforms.push({
+    id: 961,
+    x: PLAYER_X - 10,
+    y: crumbleY,
+    width: 240, // wide enough to stay under player across countdown
+    height: 10,
+    kind: 'crumbling',
+  });
+  crSt.player.y = crumbleY - 2;
+  crSt.player.vy = 140;
+  crSt.player.onGround = false;
+
+  stepSimulation(crSt, 1 / 60, IDLE_INPUT, makeSeededRng(402));
+  assert.equal(crSt.player.onPlatform, true, 'player initially lands on crumbling platform');
+  assert.equal(crSt.platforms[0].crumbling, true, 'landing starts crumble countdown');
+  assert.ok(!crSt.platforms[0].collapsed, 'platform does not collapse immediately');
+
+  // Step past CRUMBLE_DELAY (0.42s) -> platform collapses and falls downward
+  for (let i = 0; i < 30; i++) {
+    stepSimulation(crSt, 1 / 60, IDLE_INPUT, makeSeededRng(402));
+  }
+  assert.equal(crSt.platforms[0].collapsed, true, 'crumbling platform collapses after delay');
+  assert.ok(crSt.platforms[0].y > crumbleY, 'collapsed platform drops downward');
+  assert.equal(crSt.player.onPlatform, false, 'collapsed platform no longer supports player');
+});
+
+
 
