@@ -797,3 +797,176 @@ export const BOSS_WYRM_SPRITE: PixelGrid = [
   '.KCCK..KKKK..KCCK.',
   '..KK..........KK..',
 ];
+
+// --- Christmas Seasonal Sprites (Gift Box, Rudolph Pet, Frost Krampus Boss, Festive Hazards) ---
+
+export const GIFT_PALETTE: Record<string, string> = {
+  K: '#141224',
+  R: '#E83044',
+  r: '#A4182C',
+  G: '#FFE05C',
+  g: '#D09418',
+  W: '#FFFDF5',
+};
+
+export const GIFT_SPRITE: PixelGrid = [
+  '..KKK..KKK..',
+  '.KGGKKKKGGK.',
+  '..KGWGGWGK..',
+  '.KKKKKKKKKK.',
+  'KRRRRGGRRRRK',
+  'KRWWRGGRRRRK',
+  'KGGGGGGGGGGK',
+  'KggggGGggggK',
+  'KRRRRGGRRRRK',
+  'KrrrrGGRrrrK',
+  'KrrrrggrrrrK',
+  '.KKKKKKKKKK.',
+];
+
+export const PET_REINDEER_PALETTE: Record<string, string> = {
+  K: '#121324',
+  A: '#F4DCA8',
+  B: '#9E5830',
+  b: '#6A3618',
+  W: '#FFFDF5',
+  R: '#FF2838',
+  G: '#48C868',
+};
+
+export const PET_REINDEER_SPRITE: PixelGrid = [
+  '.K.K....K.K.',
+  '.KAK....KAK.',
+  '..KAKKKKAK..',
+  '..KBBBBBBK..',
+  '.KBBWBBWBBK.',
+  '.KBBKBBKBBKR',
+  '.KBBBBBBBBRR',
+  '..KGGGGGGK..',
+  '.KBBBBBBBBK.',
+  '.KbbBBBBbbK.',
+  '..KK....KK..',
+  '............',
+];
+
+export const BOSS_KRAMPUS_PALETTE: Record<string, string> = {
+  K: '#101224',
+  I: '#4898E8',
+  i: '#245898',
+  C: '#A8F0FF',
+  R: '#E83044',
+  W: '#FFFDF5',
+  G: '#FFE05C',
+};
+
+export const BOSS_KRAMPUS_SPRITE: PixelGrid = [
+  '.KK............KK.',
+  'KGGK..KKKKKK..KGGK',
+  '.KGGKKRRRRRRKKGGK.',
+  '..KWWWRRRRRRWWWK..',
+  '..KCCIIIIIIIIICK..',
+  '.KCIIKKIIIKKIICK..',
+  '.KCIIGGIIIGGIICK..',
+  '.KCCIIIIIIIIICCK..',
+  'KRRWWIIIIIIIIWWRRK',
+  'KRIIWWRRRRRRWWIIKK',
+  'KIIiiRRRRRRRRiiIIK',
+  '.KIIiWWGGGGWWiIIK.',
+  '..KiiiiRRRRiiiiK..',
+  '..KKKiiKKKKiiKKK..',
+];
+
+export const XMAS_SPIKE_PALETTE: Record<string, string> = {
+  K: '#121324',
+  R: '#E83044',
+  W: '#FFFDF5',
+  C: '#88E0FF',
+  c: '#48A8E0',
+};
+
+export const XMAS_SPIKE_SPRITE: PixelGrid = [
+  '..KKK....KKK..',
+  '.KWRWK..KCCCK.',
+  '.KRWKK..KCcCK.',
+  '..KRK....KCK..',
+  '..KWK...KCCCK.',
+  '..KRK..KCWWcK.',
+  '..KWK..KCRRCK.',
+  '.KRRRK.KCWWcK.',
+  '.KWWWK.KCRRCK.',
+  'KRRRRRKKWWWWKK',
+  'KWWWWWWWWWWWWK',
+  'KKKKKKKKKKKKKK',
+];
+
+export const XMAS_HOPPER_PALETTE: Record<string, string> = {
+  K: '#121324',
+  R: '#E83044',
+  W: '#FFFDF5',
+  B: '#C87838',
+  b: '#8C4C1C',
+  G: '#48D870',
+};
+
+export const XMAS_HOPPER_IDLE: PixelGrid = [
+  '.....KKKK.....',
+  '....KRRRRK....',
+  '...KWWWWWWK...',
+  '..KBBBBBBBBK..',
+  '.KBBWBBBBWBBK.',
+  '.KBBKBBBBKBBK.',
+  '.KBBWWWWWWBBK.',
+  '..KBBBGGGBBK..',
+  '..KBBBRRRBBK..',
+  '..KbbBBBBbbK..',
+  '...KK....KK...',
+  '..............',
+];
+
+export const XMAS_HOPPER_CROUCH: PixelGrid = [
+  '..............',
+  '....KKKKKK....',
+  '...KRRRRRRK...',
+  '..KWWWWWWWWK..',
+  '.KBBBBBBBBBBK.',
+  'KBBWBBBBBBWBBK',
+  'KBBKBBBBBBKBBK',
+  'KBBBWWWWWWBBBK',
+  '.KBBBGGGGBBBK.',
+  '.KbbBRRRRbbBK.',
+  '..KKK....KKK..',
+  '..............',
+];
+
+export const XMAS_SWOOPER_PALETTE: Record<string, string> = {
+  K: '#121324',
+  G: '#FFE05C',
+  R: '#E83044',
+  r: '#A4182C',
+  W: '#FFFDF5',
+  C: '#78E8FF',
+};
+
+export const XMAS_SWOOPER_UP: PixelGrid = [
+  'KKK....KKKK....KKK',
+  'KCCKK..KGGK..KKCCK',
+  '.KCCCKKRRRRKKCCCK.',
+  '..KCKKRWWWRRKCKK..',
+  '....KRRGGGGRRK....',
+  '....KRRRRRRRRK....',
+  '....KrrRRRRrrK....',
+  '.....KKrrrrKK.....',
+  '.......KKKK.......',
+];
+
+export const XMAS_SWOOPER_DOWN: PixelGrid = [
+  '.......KKKK.......',
+  '......KKGGKK......',
+  '....KKRRRRRRKK....',
+  '..KKKRRWWWRRRKKK..',
+  '.KCCKRRGGGGRRKCCK.',
+  'KCCCKRRRRRRRRKCCCK',
+  'KKK.KrrRRRRrrK.KKK',
+  '.....KKrrrrKK.....',
+  '.......KKKK.......',
+];

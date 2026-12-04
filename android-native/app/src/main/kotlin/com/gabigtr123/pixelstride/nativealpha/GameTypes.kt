@@ -26,7 +26,14 @@ enum class PetId(val displayName: String, val perk: String, val accentColor: Int
     NONE("NO PET", "NONE", 0xFF98ACDC.toInt()),
     FOX("FOX", "95PX COIN FETCH", 0xFFFFB858.toInt()),
     OWL("OWL", "+10% ALL SCORE", 0xFFA8DCFF.toInt()),
+    REINDEER("RUDOLPH", "GIFT DROP 15S", 0xFFE83848.toInt()),
     DRAGON("DRAGON", "ZAPS HAZARD 20S", 0xFFFF6878.toInt()),
+}
+
+enum class ThemeMode(val label: String) {
+    CLASSIC("CLASSIC"),
+    WINTER("WINTER"),
+    CHRISTMAS("XMAS"),
 }
 
 enum class WeatherCondition(val label: String, val badge: String) {
@@ -65,6 +72,7 @@ enum class HazardType {
 
 enum class CollectibleType {
     COIN,
+    GIFT,
     SHIELD,
     HEART,
     MAGNET,
@@ -78,6 +86,7 @@ enum class BossKind(val displayName: String, val maxHp: Int, val bodyColor: Int,
     SAND_GOLEM("SAND GOLEM", 4, 0xFFD89848.toInt(), 0xFFFFE05C.toInt()),
     NEON_DRONE("NEON DRONE", 4, 0xFF7848E8.toInt(), 0xFF58F0FF.toInt()),
     CRYSTAL_WYRM("CRYSTAL WYRM", 5, 0xFF48C8E8.toInt(), 0xFFFF78D8.toInt()),
+    FROST_KRAMPUS("FROST KRAMPUS", 5, 0xFF3A78B8.toInt(), 0xFFE83848.toInt()),
 }
 
 enum class CelestialType { SUN, SUNSET, MOON, DAWN }
@@ -123,6 +132,28 @@ val WINTER_BIOME_PALETTE = BiomePalette(
     dirtMain = 0xFF4A6888.toInt(),
     dirtDark = 0xFF263B56.toInt(),
     dirtAccent = 0xFF84AED4.toInt(),
+    weather = "snow",
+)
+
+val CHRISTMAS_BIOME_PALETTE = BiomePalette(
+    name = "SANTA'S VILLAGE",
+    skyTop = 0xFF0B1A3C.toInt(),
+    skyMid = 0xFF183566.toInt(),
+    skyHorizon = 0xFF3A649E.toInt(),
+    celestialType = CelestialType.MOON,
+    celestialColor = 0xFFFFF4C8.toInt(),
+    starAlpha = 0.8f,
+    cloudMain = 0xFFE8F4FF.toInt(),
+    cloudShadow = 0xFF88AED8.toInt(),
+    farMountain = 0xFF24406E.toInt(),
+    nearHill = 0xFF2C547C.toInt(),
+    ruinColor = 0xFF8A2834.toInt(),
+    ruinHighlight = 0xFFFFE084.toInt(),
+    grassTop = 0xFFF4FAFF.toInt(),
+    grassTrim = 0xFF98D4F8.toInt(),
+    dirtMain = 0xFF5C3840.toInt(),
+    dirtDark = 0xFF2E1A22.toInt(),
+    dirtAccent = 0xFFA44852.toInt(),
     weather = "snow",
 )
 
@@ -379,6 +410,8 @@ data class RunSnapshot(
     val mode: GameMode,
     val isNewBest: Boolean,
     val winterTheme: Boolean = false,
+    val themeMode: ThemeMode = ThemeMode.CLASSIC,
+    val krampusDefeated: Boolean = false,
 )
 
 data class SaveData(

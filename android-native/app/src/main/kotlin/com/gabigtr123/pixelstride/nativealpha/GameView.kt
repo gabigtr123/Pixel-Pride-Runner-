@@ -120,7 +120,14 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         engine.cape = meta.equippedCape
         engine.trailId = meta.equippedTrail
         engine.customHero = meta.customHero
-        engine.winterTheme = prefs.getBoolean("winter_theme", false)
+        engine.themeMode = if (prefs.contains("theme_mode_ordinal")) {
+            ThemeMode.entries.getOrElse(prefs.getInt("theme_mode_ordinal", 0)) { ThemeMode.CLASSIC }
+        } else if (prefs.getBoolean("winter_theme", false)) {
+            ThemeMode.WINTER
+        } else {
+            ThemeMode.CLASSIC
+        }
+        synth.setChristmasMode(engine.christmasTheme)
         val legacyMuted = prefs.getBoolean("muted", false)
         synth.musicMuted = prefs.getBoolean("music_muted", legacyMuted)
         synth.sfxMuted = prefs.getBoolean("sfx_muted", legacyMuted)
@@ -149,6 +156,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             .putInt("tod_ordinal", engine.timeOfDayMode.ordinal)
             .putInt("wx_src_ordinal", engine.weatherSource.ordinal)
             .putInt("wx_man_ordinal", engine.manualWeather.ordinal)
+            .putInt("theme_mode_ordinal", engine.themeMode.ordinal)
             .putBoolean("winter_theme", engine.winterTheme)
             .putBoolean("muted", synth.muted)
             .putBoolean("music_muted", synth.musicMuted)
@@ -417,6 +425,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         renderDirty = true
         persistSave()
         synth.setBiome(engine.zoneIndex)
+        synth.setChristmasMode(engine.christmasTheme)
         synth.setBossMode(engine.activeBoss != null)
         synth.startMusic()
     }
@@ -727,11 +736,11 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             UiAction.SELECT_MODE_HARDCORE -> selectMode(GameMode.HARDCORE)
             UiAction.SELECT_MODE_BOSS_RUSH -> selectMode(GameMode.BOSS_RUSH)
             UiAction.TOGGLE_WINTER_THEME -> {
-                engine.winterTheme = !engine.winterTheme
-                engine.weatherStatusMsg = if (engine.winterTheme) "Winter Wonderland theme enabled!" else "Classic biomes restored."
-                persistSave()
-                vibrate(12, 60)
+                setThemeMode(if (engine.winterTheme) ThemeMode.CLASSIC else ThemeMode.WINTER)
             }
+            UiAction.SET_THEME_CLASSIC -> setThemeMode(ThemeMode.CLASSIC)
+            UiAction.SET_THEME_WINTER -> setThemeMode(ThemeMode.WINTER)
+            UiAction.SET_THEME_CHRISTMAS -> setThemeMode(ThemeMode.CHRISTMAS)
             UiAction.TOGGLE_PAUSE -> {
                 resetTouchPointers()
                 engine.togglePause()
@@ -942,6 +951,14 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         engine.timeOfDayMode = tod
         persistSave()
         vibrate(8, 40)
+    }
+
+    private fun setThemeMode(mode: ThemeMode) {
+        engine.themeMode = mode
+        engine.weatherStatusMsg = Strings.themeStatus(lang, mode)
+        synth.setChristmasMode(engine.christmasTheme)
+        persistSave()
+        vibrate(12, 60)
     }
 
     private fun setManualWeather(cond: WeatherCondition) {

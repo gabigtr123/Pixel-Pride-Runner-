@@ -57,4 +57,9 @@ object Strings {
     } else {
         "$coins COINS  ·  $stomps STOMPS  ·  $bossKo BOSS KO"
     }
+    fun themeStatus(l: AppLang, mode: ThemeMode): String = when (mode) {
+        ThemeMode.CLASSIC -> if (l == AppLang.RO) "Biomuri clasice activate." else "Classic biomes restored."
+        ThemeMode.WINTER -> if (l == AppLang.RO) "Tema Winter Wonderland activata!" else "Winter Wonderland theme enabled!"
+        ThemeMode.CHRISTMAS -> if (l == AppLang.RO) "Tema de Craciun (Satul lui Mos Craciun) activata!" else "Christmas Village theme enabled!"
+    }
 }

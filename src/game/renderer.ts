@@ -15,6 +15,8 @@ import {
   BOSS_DRONE_SPRITE,
   BOSS_GOLEM_PALETTE,
   BOSS_GOLEM_SPRITE,
+  BOSS_KRAMPUS_PALETTE,
+  BOSS_KRAMPUS_SPRITE,
   BOSS_WYRM_PALETTE,
   BOSS_WYRM_SPRITE,
   CHARACTER_SPRITES,
@@ -23,6 +25,8 @@ import {
   DOUBLE_STAR_PALETTE,
   DOUBLE_STAR_SPRITE,
   drawPixelGrid,
+  GIFT_PALETTE,
+  GIFT_SPRITE,
   HEART_PALETTE,
   HEART_SPRITE,
   HOPPER_CROUCH,
@@ -36,6 +40,8 @@ import {
   PET_FOX_SPRITE,
   PET_OWL_PALETTE,
   PET_OWL_SPRITE,
+  PET_REINDEER_PALETTE,
+  PET_REINDEER_SPRITE,
   SHIELD_PALETTE,
   SHIELD_SPRITE,
   SLOWMO_PALETTE,
@@ -47,12 +53,25 @@ import {
   SWOOPER_UP,
   TURBO_DASH_PALETTE,
   TURBO_DASH_SPRITE,
+  XMAS_HOPPER_CROUCH,
+  XMAS_HOPPER_IDLE,
+  XMAS_HOPPER_PALETTE,
+  XMAS_SPIKE_PALETTE,
+  XMAS_SPIKE_SPRITE,
+  XMAS_SWOOPER_DOWN,
+  XMAS_SWOOPER_PALETTE,
+  XMAS_SWOOPER_UP,
 } from './sprites';
 import type { BiomePalette, GameState, OrientationMode, RenderViewport } from './types';
-import { WINTER_BIOME_PALETTE, type WeatherCondition } from './weather';
+import {
+  CHRISTMAS_BIOME_PALETTE,
+  WINTER_BIOME_PALETTE,
+  type WeatherCondition,
+} from './weather';
 
 export interface RenderEnvironment {
   winterTheme?: boolean;
+  christmasTheme?: boolean;
   weatherOverride?: WeatherCondition | null;
   nightFactor?: number;
 }
@@ -205,6 +224,7 @@ function drawSkyAndCelestial(
   state: GameState,
   biome: BiomePalette,
   view: RenderViewport,
+  christmasTheme = false,
 ): void {
   const left = view.cameraX - 8;
   const width = view.width + 16;
@@ -227,6 +247,20 @@ function drawSkyAndCelestial(
   ctx.fillStyle = biome.skyHorizon;
   for (let x = ditherStart + 2; x < left + width; x += 4) {
     ctx.fillRect(x, 148, 2, 2);
+  }
+
+  // Animated 8-bit Aurora Borealis ribbons in Christmas theme
+  if (christmasTheme) {
+    const auroraStart = Math.floor(left / 8) * 8;
+    for (let x = auroraStart, col = 0; x < left + width; x += 8, col++) {
+      const wave = Math.sin(state.elapsed * 1.5 + col * 0.32) * 10;
+      const ay = Math.round(28 + wave);
+      const ah = 18 + Math.round(Math.cos(state.elapsed * 1.1 + col * 0.45) * 6);
+      ctx.fillStyle = col % 3 === 0 ? 'rgba(72, 240, 168, 0.28)' : col % 3 === 1 ? 'rgba(88, 216, 255, 0.22)' : 'rgba(200, 120, 255, 0.18)';
+      ctx.fillRect(x, ay, 8, ah);
+      ctx.fillStyle = 'rgba(180, 255, 224, 0.24)';
+      ctx.fillRect(x, ay + ah - 4, 8, 4);
+    }
   }
 
   // Twinkling stars
@@ -255,6 +289,49 @@ function drawSkyAndCelestial(
     ctx.fillRect(cx - 4, cy - 12, 14, 22);
     ctx.fillRect(cx - 8, cy - 8, 14, 14);
   }
+
+  // Santa's Sleigh & 2 Reindeer silhouette gliding across the Christmas sky
+  if (christmasTheme) {
+    const span = view.width + 160;
+    const sx = Math.round(view.cameraX - 60 + ((state.elapsed * 18) % span));
+    const sy = Math.round(44 + Math.sin(state.elapsed * 2.1) * 4);
+    // Gold stardust trail behind sleigh
+    for (let t = 1; t <= 4; t++) {
+      if ((Math.floor(state.elapsed * 10) + t) % 2 === 0) {
+        ctx.fillStyle = t % 2 === 0 ? '#FFE05C' : '#FFFFFF';
+        ctx.fillRect(sx - t * 7, sy + 4 + (t % 2) * 2, 2, 2);
+      }
+    }
+    // Sleigh runners & body
+    ctx.fillStyle = '#FFE05C';
+    ctx.fillRect(sx, sy + 7, 15, 1);
+    ctx.fillRect(sx + 14, sy + 5, 2, 2);
+    ctx.fillStyle = '#E83044';
+    ctx.fillRect(sx + 1, sy + 3, 12, 4);
+    ctx.fillRect(sx + 1, sy + 1, 5, 3);
+    // Santa silhouette
+    ctx.fillStyle = '#FFFDF5';
+    ctx.fillRect(sx + 6, sy, 3, 3);
+    ctx.fillStyle = '#E83044';
+    ctx.fillRect(sx + 6, sy - 2, 3, 2);
+    // Reins + 2 Reindeer silhouettes
+    ctx.fillStyle = 'rgba(255, 224, 92, 0.75)';
+    ctx.fillRect(sx + 13, sy + 3, 22, 1);
+    for (let r = 0; r < 2; r++) {
+      const rx = sx + 20 + r * 11;
+      const ry = sy + 2 + ((Math.floor(state.elapsed * 8) + r) % 2);
+      ctx.fillStyle = '#181E38';
+      ctx.fillRect(rx, ry, 7, 3);
+      ctx.fillRect(rx + 5, ry - 2, 3, 3);
+      ctx.fillRect(rx + 1, ry + 3, 1, 2);
+      ctx.fillRect(rx + 5, ry + 3, 1, 2);
+      // Lead reindeer Rudolph blinking red nose!
+      if (r === 1) {
+        ctx.fillStyle = Math.floor(state.elapsed * 8) % 2 === 0 ? '#FF2838' : '#FF8890';
+        ctx.fillRect(rx + 8, ry - 1, 2, 2);
+      }
+    }
+  }
 }
 
 function drawParallaxWorld(
@@ -263,6 +340,7 @@ function drawParallaxWorld(
   biome: BiomePalette,
   view: RenderViewport,
   winterTheme = false,
+  christmasTheme = false,
 ): void {
   const scroll = state.worldScroll;
   const viewRight = view.cameraX + view.width;
@@ -289,7 +367,25 @@ function drawParallaxWorld(
   const mtnOffset = -((mtnScroll % mtnTile + mtnTile) % mtnTile);
   for (let base = mtnOffset - mtnTile; base < viewRight + mtnTile; base += mtnTile) {
     const bx = Math.round(base);
-    if (landscapeIdx === 1) {
+    if (christmasTheme) {
+      // North Pole snow-capped alpine peak + candy-striped North Pole beacon tower
+      for (let step = 0; step < 14; step++) {
+        const w = 66 - step * 4;
+        ctx.fillStyle = step >= 9 ? '#F4FAFF' : biome.farMountain;
+        ctx.fillRect(bx + 6 + step * 2, GROUND_Y - 12 - step * 5, w, 6);
+      }
+      // North Pole candy-striped lighthouse beacon
+      for (let y = 0; y < 44; y += 6) {
+        ctx.fillStyle = (y / 6) % 2 === 0 ? '#E83044' : '#FFFDF5';
+        ctx.fillRect(bx + 88, GROUND_Y - 44 + y, 10, 6);
+      }
+      ctx.fillStyle = '#FFE05C';
+      ctx.fillRect(bx + 86, GROUND_Y - 50, 14, 6);
+      if (Math.floor(state.elapsed * 4) % 2 === 0) {
+        ctx.fillStyle = 'rgba(255, 224, 92, 0.35)';
+        ctx.fillRect(bx + 82, GROUND_Y - 54, 22, 12);
+      }
+    } else if (landscapeIdx === 1) {
       // Level 2: Pyramid Canyon — stepped desert mesas & distant twin pyramids
       ctx.fillStyle = biome.farMountain;
       ctx.fillRect(bx + 6, GROUND_Y - 46, 48, 46);
@@ -371,9 +467,99 @@ function drawParallaxWorld(
   const hillScroll = scroll * 0.42;
   const hillTile = 160;
   const hillOffset = -((hillScroll % hillTile + hillTile) % hillTile);
+  const blinkPhase = Math.floor(state.elapsed * 3.5);
+  const lightPalette = ['#FF3848', '#FFE05C', '#58E8FF', '#48F088'];
   for (let base = hillOffset - hillTile; base < viewRight + hillTile; base += hillTile) {
     const bx = Math.round(base);
-    if (landscapeIdx === 1) {
+    if (christmasTheme) {
+      // Snowy rolling hill
+      ctx.fillStyle = biome.nearHill;
+      ctx.fillRect(bx, GROUND_Y - 22, 100, 22);
+      ctx.fillRect(bx + 14, GROUND_Y - 30, 72, 8);
+      ctx.fillStyle = '#F4FAFF';
+      ctx.fillRect(bx + 14, GROUND_Y - 30, 72, 3);
+      ctx.fillRect(bx, GROUND_Y - 22, 14, 2);
+
+      // Decorated 8-bit Christmas Tree with star topper & blinking fairy lights
+      ctx.fillStyle = '#5A3018';
+      ctx.fillRect(bx + 20, GROUND_Y - 10, 6, 10);
+      ctx.fillStyle = '#1C6E42';
+      ctx.fillRect(bx + 10, GROUND_Y - 18, 26, 8);
+      ctx.fillRect(bx + 13, GROUND_Y - 26, 20, 8);
+      ctx.fillRect(bx + 17, GROUND_Y - 33, 12, 7);
+      ctx.fillRect(bx + 20, GROUND_Y - 38, 6, 5);
+      // Snow frosting on tree tips
+      ctx.fillStyle = '#F4FAFF';
+      ctx.fillRect(bx + 13, GROUND_Y - 26, 20, 2);
+      ctx.fillRect(bx + 17, GROUND_Y - 33, 12, 2);
+      // Golden star topper
+      ctx.fillStyle = '#FFE05C';
+      ctx.fillRect(bx + 21, GROUND_Y - 43, 4, 4);
+      ctx.fillRect(bx + 22, GROUND_Y - 45, 2, 7);
+      // Blinking multicolor fairy lights
+      const bulbs: [number, number][] = [
+        [15, 14], [23, 15], [30, 14], [17, 22], [26, 22], [21, 29],
+      ];
+      for (let bi = 0; bi < bulbs.length; bi++) {
+        ctx.fillStyle = lightPalette[(blinkPhase + bi) % lightPalette.length];
+        ctx.fillRect(bx + bulbs[bi][0], GROUND_Y - bulbs[bi][1], 2, 2);
+      }
+
+      // Festive Snowman wearing Santa Hat
+      ctx.fillStyle = '#F4FAFF';
+      ctx.fillRect(bx + 54, GROUND_Y - 8, 8, 8);
+      ctx.fillRect(bx + 55, GROUND_Y - 14, 6, 6);
+      ctx.fillStyle = '#E83044';
+      ctx.fillRect(bx + 54, GROUND_Y - 9, 8, 2); // scarf
+      ctx.fillRect(bx + 55, GROUND_Y - 17, 6, 3); // Santa hat
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(bx + 54, GROUND_Y - 15, 8, 2); // hat brim
+      ctx.fillRect(bx + 60, GROUND_Y - 18, 2, 2); // pom-pom
+      ctx.fillStyle = '#FF8820';
+      ctx.fillRect(bx + 60, GROUND_Y - 12, 3, 1); // carrot nose
+
+      // Santa's Workshop / Gingerbread Cabin with warm glowing windows & rising chimney smoke
+      ctx.fillStyle = '#7C3E24';
+      ctx.fillRect(bx + 94, GROUND_Y - 34, 46, 34);
+      // Candy-cane corner trim
+      for (let cy = 0; cy < 32; cy += 4) {
+        ctx.fillStyle = (cy / 4) % 2 === 0 ? '#E83044' : '#FFFDF5';
+        ctx.fillRect(bx + 94, GROUND_Y - 32 + cy, 3, 4);
+        ctx.fillRect(bx + 137, GROUND_Y - 32 + cy, 3, 4);
+      }
+      // Pitched snow-laden roof
+      ctx.fillStyle = '#A41E34';
+      ctx.fillRect(bx + 90, GROUND_Y - 40, 54, 6);
+      ctx.fillRect(bx + 98, GROUND_Y - 46, 38, 6);
+      ctx.fillRect(bx + 106, GROUND_Y - 50, 22, 4);
+      ctx.fillStyle = '#F4FAFF';
+      ctx.fillRect(bx + 90, GROUND_Y - 41, 54, 3);
+      ctx.fillRect(bx + 98, GROUND_Y - 47, 38, 3);
+      ctx.fillRect(bx + 106, GROUND_Y - 51, 22, 3);
+      // Brick chimney + animated pixel smoke puffs
+      ctx.fillStyle = '#8A2834';
+      ctx.fillRect(bx + 126, GROUND_Y - 56, 7, 12);
+      const smokeLift = Math.floor((state.elapsed * 12) % 14);
+      ctx.fillStyle = 'rgba(232, 244, 255, 0.55)';
+      ctx.fillRect(bx + 128, GROUND_Y - 60 - smokeLift, 4, 4);
+      ctx.fillRect(bx + 131, GROUND_Y - 66 - ((smokeLift + 7) % 14), 5, 4);
+      // Warm glowing golden windows & festive wreath over door
+      ctx.fillStyle = '#FFE068';
+      ctx.fillRect(bx + 102, GROUND_Y - 26, 8, 8);
+      ctx.fillRect(bx + 124, GROUND_Y - 26, 8, 8);
+      ctx.fillStyle = '#7C3E24';
+      ctx.fillRect(bx + 105, GROUND_Y - 26, 2, 8);
+      ctx.fillRect(bx + 102, GROUND_Y - 23, 8, 2);
+      ctx.fillRect(bx + 127, GROUND_Y - 26, 2, 8);
+      ctx.fillRect(bx + 124, GROUND_Y - 23, 8, 2);
+      // Door + green wreath
+      ctx.fillStyle = '#4A2212';
+      ctx.fillRect(bx + 113, GROUND_Y - 18, 8, 18);
+      ctx.fillStyle = '#38C868';
+      ctx.fillRect(bx + 114, GROUND_Y - 26, 6, 5);
+      ctx.fillStyle = '#FF3848';
+      ctx.fillRect(bx + 116, GROUND_Y - 24, 2, 2);
+    } else if (landscapeIdx === 1) {
       // Level 2: Pyramid Canyon — sand dune, pixel cacti & sandstone obelisk
       ctx.fillStyle = biome.nearHill;
       ctx.fillRect(bx, GROUND_Y - 20, 102, 20);
@@ -689,9 +875,12 @@ function drawPlatforms(
   state: GameState,
   biome: BiomePalette,
   activeWeather: WeatherCondition | 'embers' | null = null,
+  christmasTheme = false,
 ): void {
   const isWet = activeWeather === 'rain' || activeWeather === 'storm';
-  const isSnow = activeWeather === 'snow';
+  const isSnow = activeWeather === 'snow' || christmasTheme;
+  const lightPalette = ['#FF3848', '#FFE05C', '#58E8FF', '#48F088'];
+  const blinkPhase = Math.floor(state.elapsed * 4);
 
   for (let i = 0; i < state.platforms.length; i++) {
     const plat = state.platforms[i];
@@ -767,37 +956,49 @@ function drawPlatforms(
     // Grass/snow top
     ctx.fillStyle = isSnow ? '#F4FAFF' : biome.grassTop;
     ctx.fillRect(x, y, plat.width, 3);
-    // Masonry body
-    ctx.fillStyle = biome.dirtMain;
-    ctx.fillRect(x, y + 3, plat.width, plat.height - 3);
-    ctx.fillStyle = biome.dirtDark;
-    for (let bx = x + 8; bx < x + plat.width; bx += 16) {
-      ctx.fillRect(bx, y + 3, 2, plat.height - 3);
-    }
-    ctx.fillStyle = biome.dirtAccent;
-    for (let bx = x + 2; bx < x + plat.width - 4; bx += 16) {
-      ctx.fillRect(bx, y + 4, 4, 2);
-    }
-
-    if (isWet) {
-      // Wet sheen on top + dripping water droplets falling off platform edges
-      ctx.fillStyle = 'rgba(110, 212, 255, 0.72)';
-      ctx.fillRect(x + 2, y, plat.width - 4, 2);
-      for (let dx = x + 8, dIdx = 0; dx < x + plat.width - 6; dx += 18, dIdx++) {
-        const dropY = Math.floor((state.elapsed * 32 + dIdx * 9 + plat.id * 5) % 18);
-        ctx.fillStyle = 'rgba(92, 194, 250, 0.75)';
-        ctx.fillRect(dx, y + plat.height + 1, 1, Math.min(4, dropY));
-        if (dropY > 4) {
-          ctx.fillStyle = '#D8F6FF';
-          ctx.fillRect(dx, y + plat.height + dropY, 1, 2);
-        }
+    // Masonry body (candy-cane stripe accents in Christmas theme)
+    if (christmasTheme) {
+      for (let bx = x, stripe = 0; bx < x + plat.width; bx += 8, stripe++) {
+        ctx.fillStyle = stripe % 2 === 0 ? '#C82838' : '#FFFDF5';
+        ctx.fillRect(bx, y + 3, Math.min(8, x + plat.width - bx), plat.height - 3);
       }
-    } else if (isSnow) {
-      // Crisp 8-bit icicles hanging under snowy platforms
-      ctx.fillStyle = '#D8F4FF';
-      for (let ix = x + 6; ix < x + plat.width - 6; ix += 14) {
-        ctx.fillRect(ix, y + plat.height + 1, 2, 3);
-        ctx.fillRect(ix, y + plat.height + 4, 1, 2);
+      // Twinkling holiday string lights hanging below platform
+      for (let lx = x + 6, li = 0; lx < x + plat.width - 4; lx += 12, li++) {
+        ctx.fillStyle = lightPalette[(blinkPhase + li + plat.id) % lightPalette.length];
+        ctx.fillRect(lx, y + plat.height + 1, 2, 2);
+      }
+    } else {
+      ctx.fillStyle = biome.dirtMain;
+      ctx.fillRect(x, y + 3, plat.width, plat.height - 3);
+      ctx.fillStyle = biome.dirtDark;
+      for (let bx = x + 8; bx < x + plat.width; bx += 16) {
+        ctx.fillRect(bx, y + 3, 2, plat.height - 3);
+      }
+      ctx.fillStyle = biome.dirtAccent;
+      for (let bx = x + 2; bx < x + plat.width - 4; bx += 16) {
+        ctx.fillRect(bx, y + 4, 4, 2);
+      }
+
+      if (isWet) {
+        // Wet sheen on top + dripping water droplets falling off platform edges
+        ctx.fillStyle = 'rgba(110, 212, 255, 0.72)';
+        ctx.fillRect(x + 2, y, plat.width - 4, 2);
+        for (let dx = x + 8, dIdx = 0; dx < x + plat.width - 6; dx += 18, dIdx++) {
+          const dropY = Math.floor((state.elapsed * 32 + dIdx * 9 + plat.id * 5) % 18);
+          ctx.fillStyle = 'rgba(92, 194, 250, 0.75)';
+          ctx.fillRect(dx, y + plat.height + 1, 1, Math.min(4, dropY));
+          if (dropY > 4) {
+            ctx.fillStyle = '#D8F6FF';
+            ctx.fillRect(dx, y + plat.height + dropY, 1, 2);
+          }
+        }
+      } else if (isSnow) {
+        // Crisp 8-bit icicles hanging under snowy platforms
+        ctx.fillStyle = '#D8F4FF';
+        for (let ix = x + 6; ix < x + plat.width - 6; ix += 14) {
+          ctx.fillRect(ix, y + plat.height + 1, 2, 3);
+          ctx.fillRect(ix, y + plat.height + 4, 1, 2);
+        }
       }
     }
   }
@@ -813,6 +1014,12 @@ function drawPickups(ctx: CanvasRenderingContext2D, state: GameState): void {
 
     if (item.kind === 'coin') {
       drawPixelGrid(ctx, COIN_FRAMES[spinFrame], COIN_PALETTE, x, y, 1);
+    } else if (item.kind === 'gift') {
+      if (Math.floor(state.elapsed * 6 + item.id) % 2 === 0) {
+        ctx.fillStyle = 'rgba(255, 224, 92, 0.45)';
+        ctx.fillRect(x - 1, y - 1, 14, 14);
+      }
+      drawPixelGrid(ctx, GIFT_SPRITE, GIFT_PALETTE, x, y, 1);
     } else if (item.kind === 'shield') {
       drawPixelGrid(ctx, SHIELD_SPRITE, SHIELD_PALETTE, x, y, 1);
     } else if (item.kind === 'heart') {
@@ -912,7 +1119,12 @@ function drawBiomeWeather(
   }
 }
 
-function drawHazards(ctx: CanvasRenderingContext2D, state: GameState, view: RenderViewport): void {
+function drawHazards(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  view: RenderViewport,
+  christmasTheme = false,
+): void {
   const wingToggle = Math.floor(state.elapsed * 12) % 2 === 0;
   const warningX = view.cameraX + view.width - 18;
   for (let i = 0; i < state.hazards.length; i++) {
@@ -921,23 +1133,31 @@ function drawHazards(ctx: CanvasRenderingContext2D, state: GameState, view: Rend
 
     if (h.kind === 'spike') {
       const count = h.width > 18 ? 2 : 1;
+      const spGrid = christmasTheme ? XMAS_SPIKE_SPRITE : SPIKE_SPRITE;
+      const spPal = christmasTheme ? XMAS_SPIKE_PALETTE : SPIKE_PALETTE;
       for (let s = 0; s < count; s++) {
-        drawPixelGrid(ctx, SPIKE_SPRITE, SPIKE_PALETTE, h.x + s * 14, h.y + 4, 1, flash);
+        drawPixelGrid(ctx, spGrid, spPal, h.x + s * 14, h.y + 4, 1, flash);
       }
     } else if (h.kind === 'hopper') {
+      const hopIdle = christmasTheme ? XMAS_HOPPER_IDLE : HOPPER_IDLE;
+      const hopCrouch = christmasTheme ? XMAS_HOPPER_CROUCH : HOPPER_CROUCH;
+      const hopPal = christmasTheme ? XMAS_HOPPER_PALETTE : HOPPER_PALETTE;
       ctx.save();
       if (h.stomped) {
         ctx.translate(Math.round(h.x + h.width * 0.5), Math.round(h.y + h.height * 0.5));
         ctx.scale(1, -1); // upside-down KO topple
-        drawPixelGrid(ctx, HOPPER_IDLE, HOPPER_PALETTE, -9, -5, 1, flash);
+        drawPixelGrid(ctx, hopIdle, hopPal, -9, -5, 1, flash);
       } else {
         const isTelegraph = h.telegraphTimer > 0;
-        const grid = isTelegraph ? HOPPER_CROUCH : HOPPER_IDLE;
+        const grid = isTelegraph ? hopCrouch : hopIdle;
         const blinkFlash = isTelegraph && Math.floor(state.elapsed * 22) % 2 === 0;
-        drawPixelGrid(ctx, grid, HOPPER_PALETTE, h.x, h.y + 5, 1, flash || blinkFlash);
+        drawPixelGrid(ctx, grid, hopPal, h.x, h.y + 5, 1, flash || blinkFlash);
       }
       ctx.restore();
     } else if (h.kind === 'swooper') {
+      const swUp = christmasTheme ? XMAS_SWOOPER_UP : SWOOPER_UP;
+      const swDown = christmasTheme ? XMAS_SWOOPER_DOWN : SWOOPER_DOWN;
+      const swPal = christmasTheme ? XMAS_SWOOPER_PALETTE : SWOOPER_PALETTE;
       // Right-edge warning telegraph chevron before swooper enters
       if (h.telegraphTimer > 0 && !h.stomped) {
         const blink = Math.floor(state.elapsed * 20) % 2 === 0;
@@ -952,12 +1172,12 @@ function drawHazards(ctx: CanvasRenderingContext2D, state: GameState, view: Rend
         if (h.stomped) {
           ctx.translate(Math.round(h.x + h.width * 0.5), Math.round(h.y + h.height * 0.5));
           ctx.scale(1, -1);
-          drawPixelGrid(ctx, SWOOPER_UP, SWOOPER_PALETTE, -10, -5, 1, flash);
+          drawPixelGrid(ctx, swUp, swPal, -10, -5, 1, flash);
         } else {
           drawPixelGrid(
             ctx,
-            wingToggle ? SWOOPER_UP : SWOOPER_DOWN,
-            SWOOPER_PALETTE,
+            wingToggle ? swUp : swDown,
+            swPal,
             h.x,
             h.y + 2,
             1,
@@ -968,13 +1188,13 @@ function drawHazards(ctx: CanvasRenderingContext2D, state: GameState, view: Rend
       }
     } else if (h.kind === 'flame') {
       const x = Math.round(h.x);
-      // Stone brazier base
+      // Stone brazier base (festive snowy brick chimney hearth in Christmas theme)
       ctx.fillStyle = '#141628';
       ctx.fillRect(x, GROUND_Y - 12, 16, 12);
-      ctx.fillStyle = '#586484';
+      ctx.fillStyle = christmasTheme ? '#9E2A38' : '#586484';
       ctx.fillRect(x + 2, GROUND_Y - 10, 12, 10);
-      ctx.fillStyle = '#92A2C8';
-      ctx.fillRect(x + 2, GROUND_Y - 10, 4, 8);
+      ctx.fillStyle = christmasTheme ? '#F4FAFF' : '#92A2C8';
+      ctx.fillRect(x + 1, GROUND_Y - 11, christmasTheme ? 14 : 4, christmasTheme ? 3 : 8);
 
       if (h.telegraphTimer > 0) {
         // Rising ember telegraph warning
@@ -1203,6 +1423,16 @@ function drawPet(ctx: CanvasRenderingContext2D, state: GameState): void {
       ctx.fillRect(dx + 8, dy + 2, 4, 4);
     }
     drawPixelGrid(ctx, PET_DRAGON_SPRITE, PET_DRAGON_PALETTE, dx, dy, 1, false);
+  } else if (state.petId === 'reindeer') {
+    const hover = Math.sin(state.elapsed * 6.8) * 3.5;
+    const rx = Math.round(p.x - 17);
+    const ry = Math.round(p.y - p.height - 8 + hover);
+    // Glowing red nose pulse!
+    if (Math.floor(state.elapsed * 8) % 2 === 0) {
+      ctx.fillStyle = 'rgba(255, 48, 64, 0.55)';
+      ctx.fillRect(rx + 10, ry + 4, 4, 4);
+    }
+    drawPixelGrid(ctx, PET_REINDEER_SPRITE, PET_REINDEER_PALETTE, rx, ry, 1, false);
   }
 }
 
@@ -1211,6 +1441,7 @@ const BOSS_SPRITE_MAP = {
   golem: { grid: BOSS_GOLEM_SPRITE, palette: BOSS_GOLEM_PALETTE },
   drone: { grid: BOSS_DRONE_SPRITE, palette: BOSS_DRONE_PALETTE },
   wyrm: { grid: BOSS_WYRM_SPRITE, palette: BOSS_WYRM_PALETTE },
+  krampus: { grid: BOSS_KRAMPUS_SPRITE, palette: BOSS_KRAMPUS_PALETTE },
 } as const;
 
 function drawBoss(ctx: CanvasRenderingContext2D, state: GameState): void {
@@ -1300,10 +1531,15 @@ export function renderGameWorld(
 ): void {
   ctx.imageSmoothingEnabled = false;
   const view = getRenderViewport(mode, screenWidth, screenHeight);
-  const winterTheme = Boolean(env?.winterTheme);
-  const baseBiome = winterTheme ? WINTER_BIOME_PALETTE : getBlendedBiome(state);
+  const christmasTheme = Boolean(env?.christmasTheme ?? state.christmasTheme);
+  const winterTheme = !christmasTheme && Boolean(env?.winterTheme);
+  const baseBiome = christmasTheme
+    ? CHRISTMAS_BIOME_PALETTE
+    : winterTheme
+      ? WINTER_BIOME_PALETTE
+      : getBlendedBiome(state);
   const biome =
-    typeof env?.nightFactor === 'number'
+    typeof env?.nightFactor === 'number' && !christmasTheme
       ? applyDayNightCycle(baseBiome, env.nightFactor)
       : baseBiome;
   const activeWeather: WeatherCondition | 'embers' | null =
@@ -1323,13 +1559,13 @@ export function renderGameWorld(
     ctx.translate(ox, oy);
   }
 
-  drawSkyAndCelestial(ctx, state, biome, view);
-  drawParallaxWorld(ctx, state, biome, view, winterTheme);
+  drawSkyAndCelestial(ctx, state, biome, view, christmasTheme);
+  drawParallaxWorld(ctx, state, biome, view, winterTheme, christmasTheme);
   drawGround(ctx, state, biome, view, activeWeather);
   drawBestDistanceFlag(ctx, state, view);
-  drawPlatforms(ctx, state, biome, activeWeather);
+  drawPlatforms(ctx, state, biome, activeWeather, christmasTheme);
   drawPickups(ctx, state);
-  drawHazards(ctx, state, view);
+  drawHazards(ctx, state, view, christmasTheme);
   drawBoss(ctx, state);
   drawPet(ctx, state);
   drawPlayer(ctx, state);

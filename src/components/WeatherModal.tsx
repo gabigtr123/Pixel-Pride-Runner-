@@ -152,7 +152,7 @@ export function WeatherModal({ open, settings, onChange, onClose }: WeatherModal
               THEME &amp; WEATHER
             </h2>
             <p className="font-pixel-ui text-[10px] text-[#B8C4E4] mt-0.5">
-              WINTER MODE &amp; LIVE OPEN-METEO SYNC
+              WINTER, CHRISTMAS &amp; LIVE OPEN-METEO SYNC
             </p>
           </div>
           <button
@@ -172,12 +172,12 @@ export function WeatherModal({ open, settings, onChange, onClose }: WeatherModal
             <span className="font-pixel-display text-[9px] text-[#FFE05C] tracking-wider">
               SEASONAL THEME
             </span>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-1.5">
               <button
                 type="button"
                 aria-pressed={settings.theme === 'classic'}
                 onClick={() => onChange({ ...settingsRef.current, theme: 'classic' })}
-                className={`py-2 px-2 font-pixel-display text-[10px] border-2 cursor-pointer ${
+                className={`py-2 px-1.5 font-pixel-display text-[9px] border-2 cursor-pointer ${
                   settings.theme === 'classic'
                     ? 'bg-[#293568] border-[#FFE05C] text-[#FFF4A8]'
                     : 'bg-[#12162D] border-[#3A467A] text-[#B4C2E8]'
@@ -190,13 +190,26 @@ export function WeatherModal({ open, settings, onChange, onClose }: WeatherModal
                 aria-pressed={settings.theme === 'winter'}
                 data-testid="toggle-winter-theme"
                 onClick={() => onChange({ ...settingsRef.current, theme: 'winter' })}
-                className={`py-2 px-2 font-pixel-display text-[10px] border-2 cursor-pointer ${
+                className={`py-2 px-1.5 font-pixel-display text-[9px] border-2 cursor-pointer ${
                   settings.theme === 'winter'
                     ? 'bg-[#1B3A66] border-[#78E8FF] text-[#E8FCFF]'
                     : 'bg-[#12162D] border-[#3A467A] text-[#B4C2E8]'
                 }`}
               >
                 ❄️ WINTER
+              </button>
+              <button
+                type="button"
+                aria-pressed={settings.theme === 'christmas'}
+                data-testid="toggle-christmas-theme"
+                onClick={() => onChange({ ...settingsRef.current, theme: 'christmas' })}
+                className={`py-2 px-1.5 font-pixel-display text-[9px] border-2 cursor-pointer ${
+                  settings.theme === 'christmas'
+                    ? 'bg-[#4A1424] border-[#FFE05C] text-[#FFF4A8]'
+                    : 'bg-[#12162D] border-[#3A467A] text-[#B4C2E8]'
+                }`}
+              >
+                🎄 XMAS
               </button>
             </div>
           </div>

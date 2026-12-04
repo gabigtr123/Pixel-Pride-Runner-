@@ -44,6 +44,7 @@ enum class TrailId(val label: String, val price: Int, val colors: IntArray) {
     RAINBOW("RAINBOW", 140, intArrayOf(0xFFFF4868.toInt(), 0xFFFFB838.toInt(), 0xFF78F0A8.toInt(), 0xFF58D8FF.toInt(), 0xFFC878FF.toInt())),
     BLOSSOM("BLOSSOM", 120, intArrayOf(0xFFFFB8D8.toInt(), 0xFFFF78B4.toInt(), 0xFFFFFFFF.toInt())),
     EMBER("EMBER", 160, intArrayOf(0xFFFFE05C.toInt(), 0xFFFF8828.toInt(), 0xFFE83828.toInt())),
+    HOLIDAY("HOLIDAY", 140, intArrayOf(0xFFFF4858.toInt(), 0xFFFFFFFF.toInt(), 0xFF48E088.toInt(), 0xFFFFE05C.toInt())),
 }
 
 enum class UpgradeId(val label: String, val desc: String, val basePrice: Int, val maxLevel: Int = 3) {
@@ -175,6 +176,7 @@ val ALL_ACHIEVEMENTS: List<AchievementDef> = listOf(
     AchievementDef("gadget_fan", "GADGETEER", "Own 2+ Gadgets in Shop", 80),
     AchievementDef("wardrobe_fan", "STYLE ICON", "Own 2+ Wardrobe items", 75),
     AchievementDef("pet_lover", "PET KEEPER", "Adopt any Pet Companion", 100),
+    AchievementDef("holiday_hero", "HOLIDAY HERO", "KO Frost Krampus or 1,500+ in Xmas", 150),
 )
 
 class MetaProgressionManager(private val prefs: SharedPreferences) {
@@ -266,6 +268,7 @@ class MetaProgressionManager(private val prefs: SharedPreferences) {
         PetId.NONE -> 0
         PetId.FOX -> 0
         PetId.OWL -> 380
+        PetId.REINDEER -> 420
         PetId.DRAGON -> 550
     }
 
@@ -373,6 +376,7 @@ class MetaProgressionManager(private val prefs: SharedPreferences) {
             "gadget_fan" to (ownedGadgets.size >= 2),
             "wardrobe_fan" to (wardrobeOwnedCount >= 2),
             "pet_lover" to ownedPets.any { it != PetId.NONE },
+            "holiday_hero" to (snap.krampusDefeated || (snap.themeMode == ThemeMode.CHRISTMAS && snap.score >= 1500)),
         )
         for (def in ALL_ACHIEVEMENTS) {
             if (checks[def.id] == true && !unlockedTrophies.contains(def.id)) {

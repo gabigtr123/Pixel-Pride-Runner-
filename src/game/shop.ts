@@ -55,6 +55,7 @@ export interface RunModifiers {
   petId?: PetId;
   gadgets?: GadgetId[];
   gameMode?: GameMode;
+  christmasTheme?: boolean;
 }
 
 export const SHOP_STORAGE_KEY = 'pixel_stride_shop_v1';
@@ -67,6 +68,7 @@ export const TRAIL_CATALOG: { id: TrailId; name: string; price: number; colors: 
   { id: 'rainbow', name: 'RAINBOW', price: 60, colors: ['#FF5874', '#FFE048', '#48E088', '#58D8FF', '#C478FF'] },
   { id: 'blossom', name: 'BLOSSOM', price: 60, colors: ['#FFFDF5', '#FF98C8', '#78E8A8'] },
   { id: 'ember', name: 'EMBER', price: 80, colors: ['#FFF4A8', '#FF9828', '#E83828'] },
+  { id: 'holiday', name: 'FESTIVE LIGHTS', price: 140, colors: ['#FF4858', '#FFFFFF', '#48E088', '#FFE05C'] },
 ];
 
 export const HAT_CATALOG: { id: HatId; name: string; icon: string; price: number }[] = [
@@ -95,6 +97,7 @@ export const PET_CATALOG: {
   { id: 'none', name: 'NO PET', icon: '✖', desc: 'Run solo', price: 0 },
   { id: 'fox', name: 'PIXEL FOX', icon: '🦊', desc: 'Fetches nearby coins automatically', price: 300 },
   { id: 'owl', name: 'FROST OWL', icon: '🦉', desc: '+10% bonus score on all points', price: 380 },
+  { id: 'reindeer', name: 'RUDOLPH', icon: '🦌', desc: 'Drops a +3 Coin Gift Box every 15s', price: 420 },
   { id: 'dragon', name: 'MINI DRAGON', icon: '🐉', desc: 'Zaps 1 hazard every 20s (+75)', price: 550 },
 ];
 

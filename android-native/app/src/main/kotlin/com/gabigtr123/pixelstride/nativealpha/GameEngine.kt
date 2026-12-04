@@ -130,7 +130,20 @@ class GameEngine(private val feedback: EngineFeedback) {
     var playerScaleX: Float = 1f
     var playerScaleY: Float = 1f
     var holdingJump: Boolean = false
-    var winterTheme: Boolean = false
+    var themeMode: ThemeMode = ThemeMode.CLASSIC
+    var winterTheme: Boolean
+        get() = themeMode == ThemeMode.WINTER
+        set(value) {
+            themeMode = when {
+                value -> ThemeMode.WINTER
+                themeMode == ThemeMode.WINTER -> ThemeMode.CLASSIC
+                else -> themeMode
+            }
+        }
+    val christmasTheme: Boolean
+        get() = themeMode == ThemeMode.CHRISTMAS
+    var krampusDefeatedThisRun: Boolean = false
+    var reindeerGiftTimer: Float = 10f
     var onPlatform: Boolean = false
     var combo: Int = 1
     var comboTimer: Float = 0f
@@ -208,16 +221,17 @@ class GameEngine(private val feedback: EngineFeedback) {
 
     fun currentPlayerHeight(): Float = if (ducking && onGround) playerDuckHeight else playerStandHeight
 
-    fun currentBiome(): BiomePalette {
-        if (winterTheme) return WINTER_BIOME_PALETTE
-        return BIOMES[zoneIndex % BIOMES.size]
+    fun currentBiome(): BiomePalette = when (themeMode) {
+        ThemeMode.CHRISTMAS -> CHRISTMAS_BIOME_PALETTE
+        ThemeMode.WINTER -> WINTER_BIOME_PALETTE
+        ThemeMode.CLASSIC -> BIOMES[zoneIndex % BIOMES.size]
     }
 
     fun effectiveWeather(): WeatherCondition {
         return when (weatherSource) {
             WeatherSource.MANUAL -> manualWeather
             WeatherSource.LIVE -> liveWeather ?: WeatherCondition.CLEAR
-            WeatherSource.AUTO -> if (winterTheme || zoneIndex % BIOMES.size == 4) WeatherCondition.SNOW else WeatherCondition.CLEAR
+            WeatherSource.AUTO -> if (winterTheme || christmasTheme || zoneIndex % BIOMES.size == 4) WeatherCondition.SNOW else WeatherCondition.CLEAR
         }
     }
 
@@ -284,9 +298,11 @@ class GameEngine(private val feedback: EngineFeedback) {
         stomps = 0
         closeCalls = 0
         bossesDefeated = 0
+        krampusDefeatedThisRun = false
+        reindeerGiftTimer = 10f
         elapsed = 0f
         level = 1
-        zoneIndex = if (winterTheme) 4 else 0
+        zoneIndex = if (themeMode != ThemeMode.CLASSIC) 4 else 0
         currentSpeed = if (isHardcore) 205f else 165f
         previousBestBeforeRun = bestScore
         runStartBestDistance = bestDistance
@@ -457,7 +473,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         playerVy = 0f
         level = 1
         distance = 0f
-        zoneIndex = if (winterTheme) 4 else 0
+        zoneIndex = if (themeMode != ThemeMode.CLASSIC) 4 else 0
         playerY = groundY - playerStandHeight
     }
 
@@ -607,7 +623,7 @@ class GameEngine(private val feedback: EngineFeedback) {
             bannerColor = 0xFF78F0A8.toInt()
             floatingTexts.add(FloatingText(playerX + 20f, playerY - 18f, "LEVEL $level! +250", 0xFF78F0A8.toInt()))
         }
-        if (!winterTheme) {
+        if (themeMode == ThemeMode.CLASSIC) {
             val nextZone = (distance / 400f).toInt() % BIOMES.size
             if (nextZone != zoneIndex) {
                 zoneIndex = nextZone
@@ -647,6 +663,26 @@ class GameEngine(private val feedback: EngineFeedback) {
                     floatingTexts.add(FloatingText(dragonBeamTargetX, target.y - 10f, "+$zapPts ZAP!", 0xFFFF9828.toInt()))
                     feedback.onZap()
                 }
+            }
+        }
+
+        // Rudolph (Reindeer) Pet: drops a sparkling Holiday Gift Box (+3 coins) ahead every 15s!
+        if (pet == PetId.REINDEER) {
+            reindeerGiftTimer -= dt
+            if (reindeerGiftTimer <= 0f) {
+                reindeerGiftTimer = 15f
+                val dropX = min(worldWidth - 22f, playerX + 115f)
+                collectibles.add(
+                    CollectibleEntity(
+                        x = dropX,
+                        y = groundY - 26f,
+                        type = CollectibleType.GIFT,
+                        bobPhase = 0f,
+                    ),
+                )
+                spawnDust(playerX - 10f, playerY - 4f, 10, 0xFFFF4858.toInt())
+                floatingTexts.add(FloatingText(playerX + 10f, playerY - 18f, "RUDOLPH GIFT!", 0xFFFFE05C.toInt()))
+                feedback.onCoin(2)
             }
         }
 
@@ -791,7 +827,12 @@ class GameEngine(private val feedback: EngineFeedback) {
 
         // Boss spawning & update
         if (activeBoss == null && elapsed >= nextBossTime) {
-            val kind = BossKind.entries[bossesDefeated % BossKind.entries.size]
+            val classicBosses = listOf(BossKind.IRON_BEETLE, BossKind.SAND_GOLEM, BossKind.NEON_DRONE, BossKind.CRYSTAL_WYRM)
+            val kind = if (christmasTheme && (bossesDefeated == 0 || bossesDefeated % 2 == 0)) {
+                BossKind.FROST_KRAMPUS
+            } else {
+                classicBosses[bossesDefeated % classicBosses.size]
+            }
             val anchor = if (worldWidth < 360f) worldWidth - 78f else worldWidth - 110f
             activeBoss = BossEntity(
                 kind = kind,
@@ -802,8 +843,8 @@ class GameEngine(private val feedback: EngineFeedback) {
             feedback.onBossActiveChanged(true)
             bannerText = "BOSS · ${kind.displayName}"
             bannerTimer = 2.0f
-            bannerColor = 0xFFFF6880.toInt()
-            floatingTexts.add(FloatingText(worldWidth * 0.35f, 110f, "BOSS: ${kind.displayName}!", 0xFFFF6880.toInt(), 1.5f))
+            bannerColor = if (kind == BossKind.FROST_KRAMPUS) 0xFF78E8FF.toInt() else 0xFFFF6880.toInt()
+            floatingTexts.add(FloatingText(worldWidth * 0.35f, 110f, "BOSS: ${kind.displayName}!", bannerColor, 1.5f))
         }
         updateBoss(dt, scoreMult)
         if (phase != GamePhase.PLAYING) return
@@ -879,7 +920,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         platforms.add(PlatformEntity(nextPlatformId++, spawnX, platY, platW, 10f, kind = kind))
 
         if (kind == PlatformKind.SPRING) {
-            // High-altitude bonus coin arc rewarding a Spring Pad launch
+            // High-altitude bonus coin arc rewarding a Spring Pad launch (apex becomes Gift Box in Christmas!)
             val arcCount = 5
             val minCoinY = if (worldHeight > 360f) 56f else 24f
             for (i in 0 until arcCount) {
@@ -890,21 +931,22 @@ class GameEngine(private val feedback: EngineFeedback) {
                     CollectibleEntity(
                         x = cx,
                         y = cy,
-                        type = CollectibleType.COIN,
+                        type = if (christmasTheme && i == 2) CollectibleType.GIFT else CollectibleType.COIN,
                         bobPhase = i * 0.5f,
                     ),
                 )
             }
         } else {
-            // Place a neat row of 3-4 coins atop the platform
+            // Place a neat row of 3-4 coins atop the platform (with a Holiday Gift Box in the center during Christmas!)
             val coinCount = if (platW >= 68f) 4 else 3
             val spacing = (platW - 16f) / (coinCount - 1).coerceAtLeast(1)
+            val giftSlot = if (christmasTheme) coinCount / 2 else -1
             for (i in 0 until coinCount) {
                 collectibles.add(
                     CollectibleEntity(
                         x = spawnX + 8f + i * spacing,
                         y = platY - 12f,
-                        type = CollectibleType.COIN,
+                        type = if (i == giftSlot) CollectibleType.GIFT else CollectibleType.COIN,
                         bobPhase = i * 0.55f,
                     ),
                 )
@@ -955,15 +997,16 @@ class GameEngine(private val feedback: EngineFeedback) {
         val spawnX = worldWidth + 20f
         val roll = runRng.nextFloat()
         if (roll < 0.82f) {
-            // Line or arc of 3 coins
+            // Line or arc of 3 coins (45% chance of a Holiday Gift Box at center in Christmas theme)
             val baseY = groundY - (if (runRng.nextBoolean()) 22f else 54f)
+            val centerGift = christmasTheme && runRng.nextFloat() < 0.45f
             for (i in 0 until 3) {
                 val arc = if (i == 1) -8f else 0f
                 collectibles.add(
                     CollectibleEntity(
                         x = spawnX + i * 18f,
                         y = baseY + arc,
-                        type = CollectibleType.COIN,
+                        type = if (centerGift && i == 1) CollectibleType.GIFT else CollectibleType.COIN,
                         bobPhase = i * 0.7f,
                     ),
                 )
@@ -1216,6 +1259,19 @@ class GameEngine(private val feedback: EngineFeedback) {
                 spawnDust(boss.x + boss.width / 2f, boss.y, 12, 0xFFFFE05C.toInt())
                 if (boss.hp <= 0) {
                     bossesDefeated++
+                    if (boss.kind == BossKind.FROST_KRAMPUS) {
+                        krampusDefeatedThisRun = true
+                        for (g in 0 until 2) {
+                            collectibles.add(
+                                CollectibleEntity(
+                                    x = min(worldWidth - 20f, boss.x + 28f + g * 24f),
+                                    y = groundY - 26f - g * 10f,
+                                    type = CollectibleType.GIFT,
+                                    bobPhase = g * 0.7f,
+                                ),
+                            )
+                        }
+                    }
                     score += 500f * scoreMult
                     runCoins += 25
                     totalCoins += 25
@@ -1246,7 +1302,7 @@ class GameEngine(private val feedback: EngineFeedback) {
             c.bobPhase += dt * 5f
             c.x -= currentSpeed * dt
 
-            if (c.type == CollectibleType.COIN) {
+            if (c.type == CollectibleType.COIN || c.type == CollectibleType.GIFT) {
                 val pullRadius = when {
                     magnetTimer > 0f -> 125f
                     pet == PetId.FOX -> 95f
@@ -1281,6 +1337,18 @@ class GameEngine(private val feedback: EngineFeedback) {
                         score += 15f * scoreMult * coinValueMult
                         spawnDust(c.x, c.y, 5, 0xFFFFD838.toInt())
                         feedback.onCoin(combo)
+                    }
+                    CollectibleType.GIFT -> {
+                        val gain = 3 * (if (mode == GameMode.HARDCORE) 2 else 1) * (if (doubleCoinsRunActive) 2 else 1)
+                        runCoins += gain
+                        totalCoins += gain
+                        bumpCombo()
+                        val pts = (75f * scoreMult * coinValueMult).toInt()
+                        score += pts
+                        spawnDust(c.x, c.y, 10, 0xFFFF4858.toInt())
+                        spawnDust(c.x, c.y, 6, 0xFF48E088.toInt())
+                        floatingTexts.add(FloatingText(c.x, c.y - 10f, "+${gain}C GIFT! +$pts", 0xFFFFE05C.toInt()))
+                        feedback.onPowerUp()
                     }
                     CollectibleType.SHIELD -> {
                         hasShield = true
@@ -1372,6 +1440,8 @@ class GameEngine(private val feedback: EngineFeedback) {
                 mode = mode,
                 isNewBest = isNewBest,
                 winterTheme = winterTheme,
+                themeMode = themeMode,
+                krampusDefeated = krampusDefeatedThisRun,
             )
             lastRun = snap
             phase = GamePhase.GAME_OVER

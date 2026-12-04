@@ -149,13 +149,34 @@ export class ChiptuneAudio {
   }
 
   private bossMode = false;
+  private christmasMode = false;
   private readonly bossTheme = {
     lead: [440, 466.16, 523.25, 0, 587.33, 523.25, 466.16, 440, 659.25, 0, 587.33, 523.25, 466.16, 440, 392, 0],
     bass: [110, 110, 146.83, 110, 130.81, 130.81, 164.81, 130.81, 116.54, 116.54, 146.83, 116.54, 110, 130.81, 146.83, 164.81],
   };
 
+  // 32-step festive C-major Jingle Bells-inspired 8-bit chiptune loop
+  private readonly christmasTheme = {
+    lead: [
+      659.25, 659.25, 659.25, 0, 659.25, 659.25, 659.25, 0,
+      659.25, 783.99, 523.25, 587.33, 659.25, 0, 0, 0,
+      698.46, 698.46, 698.46, 698.46, 698.46, 659.25, 659.25, 659.25,
+      659.25, 587.33, 587.33, 659.25, 587.33, 0, 783.99, 0,
+    ],
+    bass: [
+      130.81, 196.0, 130.81, 196.0, 130.81, 196.0, 130.81, 196.0,
+      130.81, 196.0, 130.81, 196.0, 130.81, 164.81, 196.0, 130.81,
+      174.61, 220.0, 174.61, 220.0, 130.81, 196.0, 130.81, 196.0,
+      146.83, 196.0, 146.83, 196.0, 196.0, 246.94, 196.0, 146.83,
+    ],
+  };
+
   public setBossMode(active: boolean): void {
     this.bossMode = active;
+  }
+
+  public setChristmasMode(active: boolean): void {
+    this.christmasMode = active;
   }
 
   public startMusic(): void {
@@ -165,7 +186,9 @@ export class ChiptuneAudio {
       if (this.muted || !this.musicPlaying) return;
       const theme = this.bossMode
         ? this.bossTheme
-        : (this.biomeThemes[this.biomeIndex] ?? this.biomeThemes[0]);
+        : this.christmasMode
+          ? this.christmasTheme
+          : (this.biomeThemes[this.biomeIndex] ?? this.biomeThemes[0]);
       const lead = theme.lead[this.musicStep % theme.lead.length];
       const bass = theme.bass[this.musicStep % theme.bass.length];
       if (lead > 0) {

@@ -159,10 +159,10 @@ class MetaModalsRenderer(
         c.drawRect(0f, 0f, vw, vh, paint)
         val availW = (vw - leftSafe - rightSafe - 16f).coerceAtLeast(200f)
         val availH = (vh - topSafe - bottomSafe - 12f).coerceAtLeast(180f)
-        val dp = minOf(availW / 344f, availH / 436f)
+        val dp = minOf(availW / 344f, availH / 462f)
         val cx = leftSafe + (vw - leftSafe - rightSafe) / 2f
         val panelW = 344f * dp
-        val panelH = 436f * dp
+        val panelH = 462f * dp
         val topY = topSafe + (vh - topSafe - bottomSafe - panelH) / 2f
         val panelRect = RectF(cx - panelW / 2f, topY, cx + panelW / 2f, topY + panelH)
         onModalPanelRect(panelRect)
@@ -226,15 +226,15 @@ class MetaModalsRenderer(
         meta: MetaProgressionManager,
     ) {
         var y = startY
-        // Hats
+        // Hats (3x2)
         drawFittedLeftDisplay(c, "HATS (TAP TO BUY / EQUIP)", leftX, y, 7.5f * dp, innerW, 0xFF78E8FF.toInt())
-        y += 6f * dp
+        y += 5f * dp
         val colW = (innerW - 10f * dp) / 3f
         for (i in HatId.entries.indices) {
             val hat = HatId.entries[i]
             val col = i % 3
             val row = i / 3
-            val r = RectF(leftX + col * (colW + 5f * dp), y + row * 28f * dp, leftX + col * (colW + 5f * dp) + colW, y + row * 28f * dp + 24f * dp)
+            val r = RectF(leftX + col * (colW + 5f * dp), y + row * 25f * dp, leftX + col * (colW + 5f * dp) + colW, y + row * 25f * dp + 22f * dp)
             val owned = meta.ownedHats.contains(hat)
             val eq = meta.equippedHat == hat
             val label = if (owned) hat.label else "${hat.label} ${hat.price}C"
@@ -251,16 +251,16 @@ class MetaModalsRenderer(
             buttons.add(HitButton(UiAction.SHOP_HAT, r, hat.name))
         }
 
-        // Capes / Back gear
-        y += 64f * dp
+        // Capes / Back gear (2x2)
+        y += 58f * dp
         drawFittedLeftDisplay(c, "CAPES & WINGS", leftX, y, 7.5f * dp, innerW, 0xFF78E8FF.toInt())
-        y += 6f * dp
+        y += 5f * dp
         val capeW = (innerW - 6f * dp) / 2f
         for (i in CapeId.entries.indices) {
             val cape = CapeId.entries[i]
             val col = i % 2
             val row = i / 2
-            val r = RectF(leftX + col * (capeW + 6f * dp), y + row * 28f * dp, leftX + col * (capeW + 6f * dp) + capeW, y + row * 28f * dp + 24f * dp)
+            val r = RectF(leftX + col * (capeW + 6f * dp), y + row * 25f * dp, leftX + col * (capeW + 6f * dp) + capeW, y + row * 25f * dp + 22f * dp)
             val owned = meta.ownedCapes.contains(cape)
             val eq = meta.equippedCape == cape
             val label = if (owned) cape.label else "${cape.label} ${cape.price}C"
@@ -277,15 +277,19 @@ class MetaModalsRenderer(
             buttons.add(HitButton(UiAction.SHOP_CAPE, r, cape.name))
         }
 
-        // Pet Companions (2-line cards showing each pet's gameplay perk right on the card!)
-        y += 64f * dp
+        // Pet Companions (5 cards: 2+2 + 1 centered/full-width festive card, showing perk!)
+        y += 58f * dp
         drawFittedLeftDisplay(c, "PET COMPANIONS", leftX, y, 7.5f * dp, innerW, 0xFF78E8FF.toInt())
-        y += 6f * dp
+        y += 5f * dp
+        val petCount = PetId.entries.size
         for (i in PetId.entries.indices) {
             val pet = PetId.entries[i]
+            val isOddLast = (petCount % 2 == 1) && (i == petCount - 1)
             val col = i % 2
             val row = i / 2
-            val r = RectF(leftX + col * (capeW + 6f * dp), y + row * 36f * dp, leftX + col * (capeW + 6f * dp) + capeW, y + row * 36f * dp + 32f * dp)
+            val rx = if (isOddLast) leftX else leftX + col * (capeW + 6f * dp)
+            val rw = if (isOddLast) innerW else capeW
+            val r = RectF(rx, y + row * 31f * dp, rx + rw, y + row * 31f * dp + 28f * dp)
             val owned = meta.ownedPets.contains(pet)
             val eq = engine.pet == pet
             val price = meta.petPrice(pet)
@@ -309,8 +313,8 @@ class MetaModalsRenderer(
             val priceStr = if (price == 0) "FREE" else "${price}C"
             val titleLabel = if (owned) pet.displayName else "${pet.displayName} · $priceStr"
             val titleX = if (eq) {
-                PixelSprites.drawUiIcon(c, PixelSprites.UiIcon.CHECK, r.left + 6f * dp, r.top + 5f * dp, 0.9f * dp)
-                r.left + 19f * dp
+                PixelSprites.drawUiIcon(c, PixelSprites.UiIcon.CHECK, r.left + 6f * dp, r.top + 4f * dp, 0.85f * dp)
+                r.left + 18f * dp
             } else {
                 r.left + 7f * dp
             }
@@ -318,8 +322,8 @@ class MetaModalsRenderer(
                 c,
                 titleLabel,
                 titleX,
-                r.top + 13.5f * dp,
-                8.5f * dp,
+                r.top + 12f * dp,
+                8.2f * dp,
                 r.right - titleX - 6f * dp,
                 when {
                     eq -> 0xFFFFF4A8.toInt()
@@ -332,23 +336,24 @@ class MetaModalsRenderer(
                 c,
                 perkStr,
                 r.left + 7f * dp,
-                r.bottom - 5.5f * dp,
-                7.2f * dp,
+                r.bottom - 4.5f * dp,
+                7f * dp,
                 r.width() - 14f * dp,
                 if (dimmed) 0xFF546082.toInt() else 0xFF78E8FF.toInt(),
             )
             buttons.add(HitButton(UiAction.SHOP_PET, r, pet.name))
         }
 
-        // Runner Trails (2x2 grid)
-        y += 80f * dp
+        // Runner Trails (3-col 2-row grid fits 5 trails cleanly)
+        val petRows = (petCount + 1) / 2
+        y += petRows * 31f * dp + 10f * dp
         drawFittedLeftDisplay(c, "RUNNER TRAILS", leftX, y, 7.5f * dp, innerW, 0xFFFFE05C.toInt())
-        y += 6f * dp
+        y += 5f * dp
         for (i in TrailId.entries.indices) {
             val trail = TrailId.entries[i]
-            val col = i % 2
-            val row = i / 2
-            val r = RectF(leftX + col * (capeW + 6f * dp), y + row * 28f * dp, leftX + col * (capeW + 6f * dp) + capeW, y + row * 28f * dp + 24f * dp)
+            val col = i % 3
+            val row = i / 3
+            val r = RectF(leftX + col * (colW + 5f * dp), y + row * 25f * dp, leftX + col * (colW + 5f * dp) + colW, y + row * 25f * dp + 22f * dp)
             val owned = meta.ownedTrails.contains(trail)
             val eq = meta.equippedTrail == trail
             val label = if (owned) trail.label else "${trail.label} ${trail.price}C"

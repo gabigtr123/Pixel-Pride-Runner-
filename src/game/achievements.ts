@@ -19,6 +19,8 @@ export interface TrophyCareerStats {
   hardcoreRuns: number;
   stormRuns: number;
   winterRuns: number;
+  christmasRuns: number;
+  krampusDefeated: number;
 }
 
 export interface AchievementsStorageState {
@@ -64,6 +66,13 @@ export const ACHIEVEMENTS_CATALOG: AchievementDef[] = [
     desc: 'Complete a run in Winter Theme',
     icon: '❄️',
     rewardCoins: 50,
+  },
+  {
+    id: 'holiday_hero',
+    title: 'HOLIDAY HERO',
+    desc: 'Defeat Frost Krampus or score 1,500+ in Christmas Theme',
+    icon: '🎄',
+    rewardCoins: 150,
   },
   {
     id: 'fashion_icon',
@@ -128,6 +137,8 @@ export function createDefaultTrophyStats(): TrophyCareerStats {
     hardcoreRuns: 0,
     stormRuns: 0,
     winterRuns: 0,
+    christmasRuns: 0,
+    krampusDefeated: 0,
   };
 }
 
@@ -152,6 +163,8 @@ export function evaluateAchievements(
     isHardcore: boolean;
     isStormOrRain: boolean;
     isWinter: boolean;
+    isChristmas?: boolean;
+    krampusDefeated?: boolean;
   },
 ): { next: AchievementsStorageState; newlyUnlocked: AchievementDef[] } {
   const stats: TrophyCareerStats = lastRun
@@ -167,6 +180,9 @@ export function evaluateAchievements(
           current.stats.hardcoreRuns + (lastRun.isHardcore && lastRun.score >= 1500 ? 1 : 0),
         stormRuns: current.stats.stormRuns + (lastRun.isStormOrRain ? 1 : 0),
         winterRuns: current.stats.winterRuns + (lastRun.isWinter ? 1 : 0),
+        christmasRuns:
+          current.stats.christmasRuns + (lastRun.isChristmas && lastRun.score >= 1500 ? 1 : 0),
+        krampusDefeated: current.stats.krampusDefeated + (lastRun.krampusDefeated ? 1 : 0),
       }
     : current.stats;
 
@@ -186,6 +202,7 @@ export function evaluateAchievements(
   check('level_4', stats.bestLevel >= 4);
   check('storm_chaser', stats.stormRuns >= 1);
   check('winter_runner', stats.winterRuns >= 1);
+  check('holiday_hero', stats.krampusDefeated >= 1 || stats.christmasRuns >= 1);
   check('fashion_icon', shop.activeHat !== 'none' && shop.activeCape !== 'none');
   check('gadget_master', shop.extraGadgetSlot);
   check('pet_lover', shop.unlockedPets.some((p) => p !== 'none'));
@@ -256,6 +273,8 @@ export function loadAchievementsState(): AchievementsStorageState {
         hardcoreRuns: safeTrophyInt(parsed.stats?.hardcoreRuns, 0),
         stormRuns: safeTrophyInt(parsed.stats?.stormRuns, 0),
         winterRuns: safeTrophyInt(parsed.stats?.winterRuns, 0),
+        christmasRuns: safeTrophyInt(parsed.stats?.christmasRuns, 0),
+        krampusDefeated: safeTrophyInt(parsed.stats?.krampusDefeated, 0),
       },
     };
   } catch {

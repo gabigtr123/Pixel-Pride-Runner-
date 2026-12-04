@@ -425,6 +425,8 @@ export default function App() {
           isHardcore: nextState.finalRun.gameMode === 'hardcore',
           isStormOrRain: effWeather === 'rain' || effWeather === 'storm',
           isWinter: weatherRef.current.theme === 'winter',
+          isChristmas: nextState.finalRun.christmasTheme || weatherRef.current.theme === 'christmas',
+          krampusDefeated: nextState.finalRun.krampusDefeated,
         },
       );
       achievementsRef.current = nextAch;
@@ -544,10 +546,12 @@ export default function App() {
       petId: currentShop.activePet,
       gameMode: mode,
       gadgets: currentShop.equippedGadgets,
+      christmasTheme: weatherRef.current.theme === 'christmas',
     });
     stateRef.current = next;
     saveBestScore(next.bestScore);
     audioRef.current?.setBossMode(false);
+    audioRef.current?.setChristmasMode(weatherRef.current.theme === 'christmas');
     audioRef.current?.setBiome(next.zoneIndex);
     audioRef.current?.playEvents(next.audioQueue);
     audioRef.current?.startMusic();
@@ -1044,6 +1048,7 @@ export default function App() {
 
           stepSimulation(st, rawDt, inputFrame, runRngRef.current);
           audio.setBossMode(Boolean(st.boss));
+          audio.setChristmasMode(weatherRef.current.theme === 'christmas');
           for (let i = 0; i < st.audioQueue.length; i++) {
             const ev = st.audioQueue[i];
             if (ev.type === 'stomp') triggerHaptic('stomp');
@@ -1072,6 +1077,7 @@ export default function App() {
           const cycleClock = st.phase === 'playing' ? st.runTime : st.elapsed;
           const env = {
             winterTheme: weatherRef.current.theme === 'winter',
+            christmasTheme: weatherRef.current.theme === 'christmas',
             weatherOverride: getEffectiveWeather(weatherRef.current),
             nightFactor: computeNightFactor(weatherRef.current, cycleClock),
           };
@@ -1088,6 +1094,7 @@ export default function App() {
           const cycleClock = st.phase === 'playing' ? st.runTime : st.elapsed;
           const env = {
             winterTheme: weatherRef.current.theme === 'winter',
+            christmasTheme: weatherRef.current.theme === 'christmas',
             weatherOverride: getEffectiveWeather(weatherRef.current),
             nightFactor: computeNightFactor(weatherRef.current, cycleClock),
           };
@@ -1179,6 +1186,11 @@ export default function App() {
     weatherRef.current = next;
     setWeather(next);
     saveWeatherSettings(next);
+    const isXmas = next.theme === 'christmas';
+    if (stateRef.current) {
+      stateRef.current.christmasTheme = isXmas;
+    }
+    audioRef.current?.setChristmasMode(isXmas);
   }, []);
 
   // Silently refresh live weather on mount if user previously enabled Live Sync and data is >15 min old

@@ -213,6 +213,7 @@ export function createInitialState(
   return {
     phase,
     gameMode: 'endless',
+    christmasTheme: false,
     characterId,
     trailId: 'classic',
     hatId: 'none',
@@ -253,6 +254,7 @@ export function createInitialState(
     levelBannerTimer: 0,
     boss: null,
     bossesDefeated: 0,
+    krampusDefeated: false,
     bossRushCooldown: 4,
     hitstopTimer: 0,
     shakeTrauma: 0,
@@ -293,6 +295,7 @@ export function startNewRun(
   next.capeId = state.capeId;
   next.petId = state.petId;
   next.gameMode = state.gameMode;
+  next.christmasTheme = state.christmasTheme;
   next.gadgets = [...state.gadgets];
   if (modifiers) {
     if (modifiers.trailId) {
@@ -309,6 +312,9 @@ export function startNewRun(
     }
     if (modifiers.gameMode) {
       next.gameMode = modifiers.gameMode;
+    }
+    if (typeof modifiers.christmasTheme === 'boolean') {
+      next.christmasTheme = modifiers.christmasTheme;
     }
     if (modifiers.gadgets) {
       next.gadgets = [...modifiers.gadgets];
@@ -411,6 +417,7 @@ export function returnToTitle(state: GameState): GameState {
   next.petId = state.petId;
   next.trailId = state.trailId;
   next.gameMode = state.gameMode;
+  next.christmasTheme = state.christmasTheme;
   next.gadgets = [...state.gadgets];
   return next;
 }
@@ -422,9 +429,18 @@ const BOSS_ROSTER: { kind: BossKind; name: string; hp: number; baseY: number }[]
   { kind: 'wyrm', name: 'CRYSTAL WYRM', hp: 5, baseY: GROUND_Y - 48 },
 ];
 
+const KRAMPUS_BOSS_DEF: { kind: BossKind; name: string; hp: number; baseY: number } = {
+  kind: 'krampus',
+  name: 'FROST KRAMPUS',
+  hp: 5,
+  baseY: GROUND_Y - 34,
+};
+
 export function spawnBoss(state: GameState, pendingLevel: number): BossEntity {
+  const spawnKrampus =
+    state.christmasTheme && (state.bossesDefeated === 0 || state.bossesDefeated % 2 === 0);
   const idx = (((pendingLevel - 2) % BOSS_ROSTER.length) + BOSS_ROSTER.length) % BOSS_ROSTER.length;
-  const def = BOSS_ROSTER[idx];
+  const def = spawnKrampus ? KRAMPUS_BOSS_DEF : BOSS_ROSTER[idx];
   const boss: BossEntity = {
     id: state.nextEntityId++,
     kind: def.kind,
@@ -445,7 +461,13 @@ export function spawnBoss(state: GameState, pendingLevel: number): BossEntity {
   };
   state.boss = boss;
   state.audioQueue.push({ type: 'telegraph' });
-  spawnFloatingText(state, VIRTUAL_WIDTH * 0.5, 68, `BOSS: ${def.name}!`, '#FF5874');
+  spawnFloatingText(
+    state,
+    VIRTUAL_WIDTH * 0.5,
+    68,
+    `BOSS: ${def.name}!`,
+    def.kind === 'krampus' ? '#78E8FF' : '#FF5874',
+  );
   return boss;
 }
 
@@ -741,29 +763,32 @@ function spawnPlatformAndCoins(state: GameState, rng: () => number): void {
       const t = i / (arcCount - 1);
       const cx = x + width * 0.5 + 18 + i * 18;
       const cy = y - 62 - Math.sin(t * Math.PI) * 34;
+      const isGift = state.christmasTheme && i === 2;
       state.pickups.push({
         id: state.nextEntityId++,
-        kind: 'coin',
+        kind: isGift ? 'gift' : 'coin',
         x: cx,
         y: Math.max(24, cy),
-        width: 10,
-        height: 10,
+        width: isGift ? 12 : 10,
+        height: isGift ? 12 : 10,
         bobOffset: i * 0.5,
         collected: false,
       });
     }
   } else {
-    // Place a neat row of 3-5 coins atop the platform
+    // Place a neat row of 3-5 coins atop the platform (center becomes a Gift Box in Christmas theme)
     const coinCount = Math.min(5, Math.floor((width - 12) / 16));
     const startX = x + (width - coinCount * 16) * 0.5 + 3;
+    const centerIdx = Math.floor(coinCount / 2);
     for (let i = 0; i < coinCount; i++) {
+      const isGift = state.christmasTheme && i === centerIdx;
       state.pickups.push({
         id: state.nextEntityId++,
-        kind: 'coin',
+        kind: isGift ? 'gift' : 'coin',
         x: startX + i * 16,
-        y: y - 16,
-        width: 10,
-        height: 10,
+        y: isGift ? y - 18 : y - 16,
+        width: isGift ? 12 : 10,
+        height: isGift ? 12 : 10,
         bobOffset: i * 0.45,
         collected: false,
       });
@@ -781,13 +806,14 @@ function spawnCoinArc(state: GameState, rng: () => number): void {
   for (let i = 0; i < count; i++) {
     const t = count > 1 ? i / (count - 1) : 0.5;
     const arcLift = isArc ? Math.sin(t * Math.PI) * 34 : 0;
+    const isGift = state.christmasTheme && i === Math.floor(count / 2) && rng() < 0.45;
     state.pickups.push({
       id: state.nextEntityId++,
-      kind: 'coin',
+      kind: isGift ? 'gift' : 'coin',
       x: startX + i * 16,
-      y: baseY - arcLift,
-      width: 10,
-      height: 10,
+      y: baseY - arcLift - (isGift ? 2 : 0),
+      width: isGift ? 12 : 10,
+      height: isGift ? 12 : 10,
       bobOffset: i * 0.5,
       collected: false,
     });
@@ -921,8 +947,10 @@ export function stepSimulation(
         coins: state.coins,
         stomps: state.stomps,
         bossesDefeated: state.bossesDefeated,
+        krampusDefeated: state.krampusDefeated,
+        christmasTheme: state.christmasTheme,
         gameMode: state.gameMode,
-        zoneName: BIOMES[state.zoneIndex].name,
+        zoneName: state.christmasTheme ? "SANTA'S VILLAGE" : BIOMES[state.zoneIndex].name,
         zoneIndex: state.zoneIndex,
         level: state.level,
         isNewBest,
@@ -1308,6 +1336,40 @@ export function stepSimulation(
     }
   }
 
+  // Rudolph (Pixel Reindeer) pet companion: drops a +3 Coin Holiday Gift Box ahead every 15s
+  if (state.petId === 'reindeer') {
+    state.petActionTimer -= dt;
+    if (state.petActionTimer <= 0) {
+      const dropX = Math.min(VIRTUAL_WIDTH - 24, p.x + 120);
+      const dropY = GROUND_Y - 28;
+      state.pickups.push({
+        id: state.nextEntityId++,
+        kind: 'gift',
+        x: dropX,
+        y: dropY,
+        width: 12,
+        height: 12,
+        bobOffset: 0,
+        collected: false,
+      });
+      spawnParticles(
+        state,
+        p.x - 10,
+        p.y - p.height - 6,
+        10,
+        ['#FF3848', '#FFE05C', '#48E088', '#FFFFFF'],
+        28,
+        85,
+        120,
+        rng,
+        -30,
+      );
+      spawnFloatingText(state, p.x + 8, p.y - p.height - 14, 'RUDOLPH GIFT!', '#FFE05C');
+      state.audioQueue.push({ type: 'coin', combo: 2 });
+      state.petActionTimer = 15;
+    }
+  }
+
   // Update platforms (scroll + spring bounce anim + crumbling collapse)
   for (let i = state.platforms.length - 1; i >= 0; i--) {
     const plat = state.platforms[i];
@@ -1365,6 +1427,8 @@ export function stepSimulation(
 
       if (boss.kind === 'drone' || boss.kind === 'wyrm') {
         boss.y = boss.baseY + Math.sin(state.elapsed * 3.1) * 16;
+      } else if (boss.kind === 'krampus') {
+        boss.y = boss.baseY - Math.abs(Math.sin(state.elapsed * 3.8)) * 14;
       }
 
       if (cycle >= 2.2 && cycle < 3.6) {
@@ -1377,8 +1441,12 @@ export function stepSimulation(
 
       boss.attackTimer -= dt;
       if (boss.attackTimer <= 0 && cycle < 2.0) {
-        boss.attackTimer = Math.max(1.6, 2.5 - state.level * 0.1);
-        const isAirBoss = boss.kind === 'drone' || boss.kind === 'wyrm';
+        const enragedKrampus = boss.kind === 'krampus' && boss.hp <= 2;
+        boss.attackTimer = enragedKrampus
+          ? 1.35
+          : Math.max(1.6, 2.5 - state.level * 0.1);
+        const isAirBoss =
+          boss.kind === 'drone' || boss.kind === 'wyrm' || enragedKrampus;
         if (isAirBoss) {
           const laneY = rng() < 0.55 ? GROUND_Y - 31 : GROUND_Y - 54;
           state.hazards.push({
@@ -1467,6 +1535,9 @@ export function stepSimulation(
 
         if (boss.hp <= 0) {
           state.bossesDefeated += 1;
+          if (boss.kind === 'krampus') {
+            state.krampusDefeated = true;
+          }
           const bossScoreMult = (p.doubleScoreTimer > 0 ? 2 : 1) * hardcoreScoreMult * owlScoreMult;
           const bossPts = Math.round(500 * bossScoreMult);
           state.bonusScore += bossPts + LEVEL_BONUS_POINTS;
@@ -1484,12 +1555,28 @@ export function stepSimulation(
             bobOffset: 0,
             collected: false,
           });
+          if (boss.kind === 'krampus') {
+            for (let g = 0; g < 2; g++) {
+              state.pickups.push({
+                id: state.nextEntityId++,
+                kind: 'gift',
+                x: Math.min(VIRTUAL_WIDTH - 24, boss.x + 36 + g * 28),
+                y: GROUND_Y - 26 - g * 10,
+                width: 12,
+                height: 12,
+                bobOffset: g * 0.6,
+                collected: false,
+              });
+            }
+          }
           spawnParticles(
             state,
             boss.x + boss.width * 0.5,
             boss.y + boss.height * 0.5,
             28,
-            ['#FFE05C', '#78F0A8', '#FF5874', '#FFFFFF'],
+            boss.kind === 'krampus'
+              ? ['#FF4858', '#48E088', '#FFE05C', '#78E8FF', '#FFFFFF']
+              : ['#FFE05C', '#78F0A8', '#FF5874', '#FFFFFF'],
             70,
             195,
             240,
@@ -1769,7 +1856,7 @@ export function stepSimulation(
             : state.characterId === 'lily'
               ? 48
               : 0;
-    if (item.kind === 'coin' && pullRadius > 0) {
+    if ((item.kind === 'coin' || item.kind === 'gift') && pullRadius > 0) {
       const cx = p.x + p.width * 0.5;
       const cy = p.y - p.height * 0.5;
       const dx = cx - (item.x + item.width * 0.5);
@@ -1830,6 +1917,27 @@ export function stepSimulation(
           gemBonus > 0 ? '#78F0FF' : '#FFE868',
         );
         state.audioQueue.push({ type: 'coin', combo: state.combo });
+      } else if (item.kind === 'gift') {
+        state.coins += 3;
+        state.combo = Math.min(5, state.comboTimer > 0 ? state.combo + 1 : 1);
+        state.comboTimer = COMBO_DURATION;
+        const customMult = state.characterId === 'custom' ? 1.15 : 1;
+        const pts = Math.round((75 + state.coinBonusPoints) * state.combo * scoreMult * customMult);
+        state.bonusScore += pts;
+        spawnParticles(
+          state,
+          item.x + 6,
+          item.y + 6,
+          14,
+          ['#FF4858', '#48E088', '#FFE05C', '#FFFFFF'],
+          34,
+          105,
+          120,
+          rng,
+          -35,
+        );
+        spawnFloatingText(state, item.x, item.y - 6, `+3 GIFTS! +${pts}`, '#FFE05C');
+        state.audioQueue.push({ type: 'powerup', kind: 'doubleScore' });
       } else if (item.kind === 'shield') {
         p.shieldActive = true;
         state.bonusScore += Math.round(100 * scoreMult);

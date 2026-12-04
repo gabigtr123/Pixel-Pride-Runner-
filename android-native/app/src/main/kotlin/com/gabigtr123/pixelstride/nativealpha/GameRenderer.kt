@@ -67,6 +67,9 @@ enum class UiAction {
     SELECT_MODE_HARDCORE,
     SELECT_MODE_BOSS_RUSH,
     TOGGLE_WINTER_THEME,
+    SET_THEME_CLASSIC,
+    SET_THEME_WINTER,
+    SET_THEME_CHRISTMAS,
     TOGGLE_PAUSE,
     TOGGLE_MUTE,
     TOGGLE_MUSIC,
@@ -324,6 +327,7 @@ class GameRenderer(
     }
 
     private fun getBlendedBiome(engine: GameEngine): BiomePalette {
+        if (engine.christmasTheme) return CHRISTMAS_BIOME_PALETTE
         if (engine.winterTheme) return WINTER_BIOME_PALETTE
         val currIdx = engine.zoneIndex % BIOMES.size
         val nextIdx = (currIdx + 1) % BIOMES.size
@@ -398,11 +402,12 @@ class GameRenderer(
         val groundY = engine.groundY
         val baseBiome = getBlendedBiome(engine)
         val night = engine.nightFactor()
-        val biome = applyDayNightCycle(baseBiome, night)
+        val christmasTheme = engine.christmasTheme
         val winterTheme = engine.winterTheme
+        val biome = if (christmasTheme) baseBiome else applyDayNightCycle(baseBiome, night)
         val wx = engine.effectiveWeather()
         val isWet = wx == WeatherCondition.RAIN || wx == WeatherCondition.STORM
-        val isSnow = winterTheme || wx == WeatherCondition.SNOW
+        val isSnow = winterTheme || christmasTheme || wx == WeatherCondition.SNOW
         val isEmbers = !isWet && !isSnow && wx != WeatherCondition.FOG && baseBiome.weather == "embers"
         val landscapeIdx = (engine.level - 1).coerceAtLeast(0) % 5
 
@@ -438,6 +443,64 @@ class GameRenderer(
                 paint.color = Color.argb((biome.starAlpha * twinkle * 255f).toInt().coerceIn(0, 255), 255, 249, 224)
                 val sz = if (i % 5 == 0) 2f else 1f
                 c.drawRect(sx, sy, sx + sz, sy + sz, paint)
+            }
+        }
+
+        // 2b. Christmas Theme: Animated Aurora Borealis curtains + Santa's Sleigh & 2 Reindeer in the sky!
+        if (christmasTheme) {
+            val auroraBaseY = band1Y - 36f
+            var ax = floor(worldLeft / 12f) * 12f
+            var colIdx = 0
+            while (ax < worldRight + 12f) {
+                val wave = sin(engine.elapsed * 1.5f + ax * 0.035f) * 10f
+                val h1 = 22f + sin(engine.elapsed * 2.1f + ax * 0.05f) * 8f
+                paint.color = if (colIdx % 3 == 0) Color.argb(66, 68, 242, 176) else Color.argb(50, 88, 212, 255)
+                c.drawRect(ax, auroraBaseY + wave, ax + 10f, auroraBaseY + wave + h1, paint)
+                paint.color = Color.argb(38, 178, 108, 255)
+                c.drawRect(ax + 2f, auroraBaseY + wave - 8f, ax + 10f, auroraBaseY + wave + 8f, paint)
+                ax += 12f
+                colIdx++
+            }
+
+            // Santa's Sleigh + 2 Reindeer (lead Rudolph with blinking red nose!) flying left-to-right across upper sky
+            val sleighSpan = (worldRight - worldLeft) + 140f
+            val sleighX = (worldLeft - 70f + ((engine.elapsed * 22f) % sleighSpan)).roundToInt().toFloat()
+            val sleighY = (band1Y - 22f + sin(engine.elapsed * 2.4f) * 5f).roundToInt().toFloat()
+            // Sleigh golden runners & crimson body
+            paint.color = 0xFFFFD848.toInt()
+            c.drawRect(sleighX, sleighY + 8f, sleighX + 18f, sleighY + 10f, paint)
+            c.drawRect(sleighX + 16f, sleighY + 6f, sleighX + 19f, sleighY + 9f, paint)
+            paint.color = 0xFFD82438.toInt()
+            c.drawRect(sleighX + 2f, sleighY + 3f, sleighX + 15f, sleighY + 8f, paint)
+            c.drawRect(sleighX + 1f, sleighY + 1f, sleighX + 5f, sleighY + 5f, paint)
+            // Santa + white hat trim + gift sack
+            paint.color = 0xFF9C5C30.toInt()
+            c.drawRect(sleighX + 3f, sleighY - 1f, sleighX + 8f, sleighY + 3f, paint)
+            paint.color = 0xFFE83040.toInt()
+            c.drawRect(sleighX + 8f, sleighY - 2f, sleighX + 13f, sleighY + 3f, paint)
+            paint.color = 0xFFFFFFFF.toInt()
+            c.drawRect(sleighX + 9f, sleighY - 3f, sleighX + 12f, sleighY - 1f, paint)
+            // Golden reins
+            paint.color = 0xFFFFE078.toInt()
+            c.drawRect(sleighX + 14f, sleighY + 4f, sleighX + 46f, sleighY + 5f, paint)
+            // 2 Reindeer silhouettes
+            val legBob = ((engine.elapsed * 8f).toInt() % 2).toFloat()
+            for (r in 0 until 2) {
+                val rx = sleighX + 24f + r * 16f
+                val ry = sleighY + 2f + (if (r == 1) -1f else 0f)
+                paint.color = 0xFF9C5C30.toInt()
+                c.drawRect(rx, ry + 1f, rx + 8f, ry + 5f, paint)
+                c.drawRect(rx + 6f, ry - 2f, rx + 10f, ry + 2f, paint)
+                paint.color = 0xFFD8A860.toInt()
+                c.drawRect(rx + 7f, ry - 5f, rx + 9f, ry - 2f, paint)
+                paint.color = 0xFF683618.toInt()
+                c.drawRect(rx + 1f, ry + 5f, rx + 3f, ry + 7f + legBob, paint)
+                c.drawRect(rx + 6f, ry + 5f, rx + 8f, ry + 8f - legBob, paint)
+                if (r == 1) {
+                    val blinkNose = ((engine.elapsed * 7f).toInt() % 2) == 0
+                    paint.color = if (blinkNose) 0xFFFF2838.toInt() else 0xFFFF98A0.toInt()
+                    c.drawRect(rx + 10f, ry - 1f, rx + 12f, ry + 1f, paint)
+                }
             }
         }
 
@@ -480,7 +543,33 @@ class GameRenderer(
         var baseFar = mtnOffset - mtnTile
         while (baseFar < worldRight + mtnTile) {
             val bx = baseFar.roundToInt().toFloat()
-            when (landscapeIdx) {
+            if (christmasTheme) {
+                // North Pole Alpine Peaks + Candy-Striped North Pole Beacon Tower
+                for (step in 0 until 15) {
+                    val mw = (68 - step * 4).toFloat()
+                    paint.color = if (step >= 9) 0xFFF4FAFF.toInt() else biome.farMountain
+                    val sx = bx + 4f + step * 2f
+                    val sy = groundY - 12f - step * 5f
+                    c.drawRect(sx, sy, sx + mw, sy + 6f, paint)
+                }
+                for (step in 0 until 10) {
+                    val mw = (48 - step * 4).toFloat()
+                    paint.color = if (step >= 6) 0xFFF4FAFF.toInt() else biome.farMountain
+                    val sx = bx + 64f + step * 2f
+                    val sy = groundY - 12f - step * 5f
+                    c.drawRect(sx, sy, sx + mw, sy + 6f, paint)
+                }
+                // Candy-striped North Pole beacon pole
+                for (seg in 0 until 9) {
+                    paint.color = if (seg % 2 == 0) 0xFFE82838.toInt() else 0xFFFFFFFF.toInt()
+                    c.drawRect(bx + 104f, groundY - 6f - seg * 5f, bx + 110f, groundY - 1f - seg * 5f, paint)
+                }
+                val beaconPulse = ((engine.elapsed * 4f).toInt() % 2) == 0
+                paint.color = if (beaconPulse) 0xFFFFE858.toInt() else 0xFFFF9838.toInt()
+                c.drawRect(bx + 102f, groundY - 56f, bx + 112f, groundY - 48f, paint)
+                paint.color = 0xFFFFFFFF.toInt()
+                c.drawRect(bx + 105f, groundY - 54f, bx + 109f, groundY - 50f, paint)
+            } else when (landscapeIdx) {
                 1 -> {
                     // Level 2: Pyramid Canyon — stepped desert mesas & shaded twin pyramids
                     paint.color = biome.farMountain
@@ -595,7 +684,108 @@ class GameRenderer(
         var baseMid = hillOffset - hillTile
         while (baseMid < worldRight + hillTile) {
             val bx = baseMid.roundToInt().toFloat()
-            when (landscapeIdx) {
+            if (christmasTheme) {
+                // Santa's Village: snowy rolling hill, twinkling Christmas tree with star topper, Santa-hat snowman, and Santa's Workshop cabin!
+                paint.color = biome.nearHill
+                c.drawRect(bx, groundY - 22f, bx + 98f, groundY, paint)
+                c.drawRect(bx + 14f, groundY - 30f, bx + 84f, groundY - 22f, paint)
+                paint.color = 0xFFF4FAFF.toInt()
+                c.drawRect(bx + 14f, groundY - 30f, bx + 84f, groundY - 27f, paint)
+                c.drawRect(bx, groundY - 22f, bx + 16f, groundY - 20f, paint)
+
+                // Decorated Christmas Tree (golden star topper + blinking multicolor fairy lights)
+                paint.color = 0xFF5C3218.toInt()
+                c.drawRect(bx + 20f, groundY - 8f, bx + 26f, groundY, paint)
+                paint.color = 0xFF1A6E40.toInt()
+                c.drawRect(bx + 11f, groundY - 15f, bx + 35f, groundY - 8f, paint)
+                c.drawRect(bx + 14f, groundY - 23f, bx + 32f, groundY - 15f, paint)
+                c.drawRect(bx + 17f, groundY - 30f, bx + 29f, groundY - 23f, paint)
+                c.drawRect(bx + 20f, groundY - 35f, bx + 26f, groundY - 30f, paint)
+                // Snow dust on branches
+                paint.color = 0xFFF4FAFF.toInt()
+                c.drawRect(bx + 17f, groundY - 30f, bx + 22f, groundY - 28f, paint)
+                c.drawRect(bx + 26f, groundY - 23f, bx + 32f, groundY - 21f, paint)
+                // Golden star topper
+                val starTwinkle = ((engine.elapsed * 5f).toInt() % 2) == 0
+                paint.color = if (starTwinkle) 0xFFFFF488.toInt() else 0xFFFFB830.toInt()
+                c.drawRect(bx + 21f, groundY - 40f, bx + 25f, groundY - 35f, paint)
+                c.drawRect(bx + 20f, groundY - 38f, bx + 26f, groundY - 37f, paint)
+                // Twinkling fairy light bulbs
+                val bulbPhase = (engine.elapsed * 3.5f).toInt()
+                val bulbColors = intArrayOf(0xFFFF3848.toInt(), 0xFFFFE858.toInt(), 0xFF58E8FF.toInt(), 0xFFFF68D8.toInt())
+                paint.color = bulbColors[bulbPhase % 4]
+                c.drawRect(bx + 15f, groundY - 12f, bx + 17f, groundY - 10f, paint)
+                paint.color = bulbColors[(bulbPhase + 1) % 4]
+                c.drawRect(bx + 29f, groundY - 12f, bx + 31f, groundY - 10f, paint)
+                paint.color = bulbColors[(bulbPhase + 2) % 4]
+                c.drawRect(bx + 22f, groundY - 19f, bx + 24f, groundY - 17f, paint)
+                paint.color = bulbColors[(bulbPhase + 3) % 4]
+                c.drawRect(bx + 19f, groundY - 26f, bx + 21f, groundY - 24f, paint)
+                paint.color = bulbColors[(bulbPhase + 1) % 4]
+                c.drawRect(bx + 25f, groundY - 26f, bx + 27f, groundY - 24f, paint)
+
+                // Santa-hat Snowman
+                paint.color = 0xFFF4FAFF.toInt()
+                c.drawRect(bx + 54f, groundY - 8f, bx + 62f, groundY, paint)
+                c.drawRect(bx + 55f, groundY - 14f, bx + 61f, groundY - 8f, paint)
+                paint.color = 0xFFE82838.toInt()
+                c.drawRect(bx + 54f, groundY - 9f, bx + 62f, groundY - 7f, paint)
+                c.drawRect(bx + 55f, groundY - 18f, bx + 61f, groundY - 15f, paint)
+                paint.color = 0xFFFFFFFF.toInt()
+                c.drawRect(bx + 54f, groundY - 15f, bx + 62f, groundY - 14f, paint)
+                c.drawRect(bx + 61f, groundY - 19f, bx + 63f, groundY - 17f, paint)
+                paint.color = 0xFFFF8820.toInt()
+                c.drawRect(bx + 60f, groundY - 12f, bx + 63f, groundY - 11f, paint)
+                paint.color = 0xFF121324.toInt()
+                c.drawRect(bx + 57f, groundY - 13f, bx + 58f, groundY - 12f, paint)
+                c.drawRect(bx + 59f, groundY - 13f, bx + 60f, groundY - 12f, paint)
+
+                // Santa's Workshop / Gingerbread Cabin with warm glowing windows, wreath & animated chimney smoke
+                val cabX = bx + 94f
+                // Chimney + rising smoke puffs
+                paint.color = 0xFF9C2C38.toInt()
+                c.drawRect(cabX + 36f, groundY - 52f, cabX + 44f, groundY - 34f, paint)
+                paint.color = 0xFFF4FAFF.toInt()
+                c.drawRect(cabX + 35f, groundY - 53f, cabX + 45f, groundY - 50f, paint)
+                for (p in 0 until 3) {
+                    val puffLife = (engine.elapsed * 0.9f + p * 0.33f) % 1f
+                    val puffX = cabX + 38f + sin(engine.elapsed * 2f + p * 2f) * 3f + puffLife * 6f
+                    val puffY = groundY - 56f - puffLife * 18f
+                    paint.color = Color.argb(((1f - puffLife) * 165f).toInt().coerceIn(0, 255), 232, 244, 255)
+                    c.drawRect(puffX, puffY, puffX + 5f, puffY + 4f, paint)
+                }
+                // Warm timber walls
+                paint.color = 0xFF8C462C.toInt()
+                c.drawRect(cabX, groundY - 32f, cabX + 52f, groundY, paint)
+                paint.color = 0xFF5A2A1A.toInt()
+                c.drawRect(cabX, groundY - 32f, cabX + 4f, groundY, paint)
+                c.drawRect(cabX + 48f, groundY - 32f, cabX + 52f, groundY, paint)
+                // Stepped snowy pitched roof with red/white candy trim
+                paint.color = 0xFF9E2232.toInt()
+                c.drawRect(cabX - 4f, groundY - 38f, cabX + 56f, groundY - 32f, paint)
+                c.drawRect(cabX + 2f, groundY - 44f, cabX + 50f, groundY - 38f, paint)
+                c.drawRect(cabX + 10f, groundY - 49f, cabX + 42f, groundY - 44f, paint)
+                paint.color = 0xFFF4FAFF.toInt()
+                c.drawRect(cabX - 4f, groundY - 39f, cabX + 56f, groundY - 36f, paint)
+                c.drawRect(cabX + 2f, groundY - 45f, cabX + 50f, groundY - 42f, paint)
+                c.drawRect(cabX + 10f, groundY - 50f, cabX + 42f, groundY - 47f, paint)
+                // Warm glowing golden windows & festive door with holly wreath
+                paint.color = 0xFFFFE878.toInt()
+                c.drawRect(cabX + 7f, groundY - 24f, cabX + 17f, groundY - 14f, paint)
+                c.drawRect(cabX + 35f, groundY - 24f, cabX + 45f, groundY - 14f, paint)
+                paint.color = 0xFF5A2A1A.toInt()
+                c.drawRect(cabX + 11f, groundY - 24f, cabX + 13f, groundY - 14f, paint)
+                c.drawRect(cabX + 7f, groundY - 20f, cabX + 17f, groundY - 18f, paint)
+                c.drawRect(cabX + 39f, groundY - 24f, cabX + 41f, groundY - 14f, paint)
+                c.drawRect(cabX + 35f, groundY - 20f, cabX + 45f, groundY - 18f, paint)
+                // Door + green wreath
+                paint.color = 0xFFB82434.toInt()
+                c.drawRect(cabX + 21f, groundY - 20f, cabX + 31f, groundY, paint)
+                paint.color = 0xFF34B868.toInt()
+                c.drawRect(cabX + 24f, groundY - 16f, cabX + 28f, groundY - 12f, paint)
+                paint.color = 0xFFFFE058.toInt()
+                c.drawRect(cabX + 25f, groundY - 15f, cabX + 27f, groundY - 13f, paint)
+            } else when (landscapeIdx) {
                 1 -> {
                     // Level 2: Pyramid Canyon — sand dune, pixel cacti & sandstone obelisk
                     paint.color = biome.nearHill
@@ -857,7 +1047,7 @@ class GameRenderer(
             }
         }
 
-        // 7b. Exact v3.0.3 Floating Platforms + v4.4 Spring Pads & Crumbling Platforms
+        // 7b. Exact v3.0.3 Floating Platforms + v4.4 Spring Pads & Crumbling Platforms + Christmas Candy-Cane Platforms
         for (i in 0 until engine.platforms.size) {
             val plat = engine.platforms[i]
             val shakeX = if (plat.crumbling && !plat.collapsed) {
@@ -932,73 +1122,107 @@ class GameRenderer(
 
             paint.color = 0xFF121526.toInt()
             c.drawRect(px - 1f, py - 1f, px + plat.width + 1f, py + plat.height + 1f, paint)
-            paint.color = if (isSnow) 0xFFF4FAFF.toInt() else biome.grassTop
-            c.drawRect(px, py, px + plat.width, py + 3f, paint)
-            paint.color = biome.dirtMain
-            c.drawRect(px, py + 3f, px + plat.width, py + plat.height, paint)
-            paint.color = biome.dirtDark
-            var bx = px + 8f
-            while (bx < px + plat.width) {
-                c.drawRect(bx, py + 3f, bx + 2f, py + plat.height, paint)
-                bx += 16f
-            }
-            paint.color = biome.dirtAccent
-            bx = px + 2f
-            while (bx < px + plat.width - 4f) {
-                c.drawRect(bx, py + 4f, bx + 4f, py + 6f, paint)
-                bx += 16f
-            }
-            if (isWet) {
-                paint.color = Color.argb(184, 110, 212, 255)
-                c.drawRect(px + 2f, py, px + plat.width - 2f, py + 2f, paint)
-                var dx = px + 8f
-                var dIdx = 0
-                while (dx < px + plat.width - 6f) {
-                    val dropY = ((engine.elapsed * 32f + dIdx * 9f + plat.id * 5f).toInt() % 18).toFloat()
-                    paint.color = Color.argb(190, 92, 194, 250)
-                    c.drawRect(dx, py + plat.height + 1f, dx + 1f, py + plat.height + 1f + minOf(4f, dropY), paint)
-                    if (dropY > 4f) {
-                        paint.color = 0xFFD8F6FF.toInt()
-                        c.drawRect(dx, py + plat.height + dropY, dx + 1f, py + plat.height + dropY + 2f, paint)
-                    }
-                    dx += 18f
-                    dIdx++
+            if (christmasTheme) {
+                // Snowy top cap + red/white candy-cane striped deck + twinkling holiday bulbs underneath
+                paint.color = 0xFFF4FAFF.toInt()
+                c.drawRect(px, py, px + plat.width, py + 3f, paint)
+                var sx = px
+                var stripeIdx = 0
+                while (sx < px + plat.width) {
+                    val segW = minOf(6f, px + plat.width - sx)
+                    paint.color = if (stripeIdx % 2 == 0) 0xFFE82838.toInt() else 0xFFFFFDF8.toInt()
+                    c.drawRect(sx, py + 3f, sx + segW, py + plat.height, paint)
+                    sx += 6f
+                    stripeIdx++
                 }
-            } else if (isSnow) {
-                paint.color = 0xFFD8F4FF.toInt()
-                var ix = px + 6f
-                while (ix < px + plat.width - 6f) {
-                    c.drawRect(ix, py + plat.height + 1f, ix + 2f, py + plat.height + 4f, paint)
-                    c.drawRect(ix, py + plat.height + 4f, ix + 1f, py + plat.height + 6f, paint)
-                    ix += 14f
+                val bulbColors = intArrayOf(0xFFFF3848.toInt(), 0xFFFFE858.toInt(), 0xFF48E888.toInt(), 0xFF58E8FF.toInt())
+                val phaseShift = (engine.elapsed * 4f).toInt()
+                var lx = px + 6f
+                var lIdx = 0
+                while (lx < px + plat.width - 4f) {
+                    paint.color = 0xFF143C28.toInt()
+                    c.drawRect(lx, py + plat.height, lx + 2f, py + plat.height + 1f, paint)
+                    paint.color = bulbColors[(lIdx + phaseShift) % bulbColors.size]
+                    c.drawRect(lx, py + plat.height + 1f, lx + 2f, py + plat.height + 3f, paint)
+                    lx += 10f
+                    lIdx++
+                }
+            } else {
+                paint.color = if (isSnow) 0xFFF4FAFF.toInt() else biome.grassTop
+                c.drawRect(px, py, px + plat.width, py + 3f, paint)
+                paint.color = biome.dirtMain
+                c.drawRect(px, py + 3f, px + plat.width, py + plat.height, paint)
+                paint.color = biome.dirtDark
+                var bx = px + 8f
+                while (bx < px + plat.width) {
+                    c.drawRect(bx, py + 3f, bx + 2f, py + plat.height, paint)
+                    bx += 16f
+                }
+                paint.color = biome.dirtAccent
+                bx = px + 2f
+                while (bx < px + plat.width - 4f) {
+                    c.drawRect(bx, py + 4f, bx + 4f, py + 6f, paint)
+                    bx += 16f
+                }
+                if (isWet) {
+                    paint.color = Color.argb(184, 110, 212, 255)
+                    c.drawRect(px + 2f, py, px + plat.width - 2f, py + 2f, paint)
+                    var dx = px + 8f
+                    var dIdx = 0
+                    while (dx < px + plat.width - 6f) {
+                        val dropY = ((engine.elapsed * 32f + dIdx * 9f + plat.id * 5f).toInt() % 18).toFloat()
+                        paint.color = Color.argb(190, 92, 194, 250)
+                        c.drawRect(dx, py + plat.height + 1f, dx + 1f, py + plat.height + 1f + minOf(4f, dropY), paint)
+                        if (dropY > 4f) {
+                            paint.color = 0xFFD8F6FF.toInt()
+                            c.drawRect(dx, py + plat.height + dropY, dx + 1f, py + plat.height + dropY + 2f, paint)
+                        }
+                        dx += 18f
+                        dIdx++
+                    }
+                } else if (isSnow) {
+                    paint.color = 0xFFD8F4FF.toInt()
+                    var ix = px + 6f
+                    while (ix < px + plat.width - 6f) {
+                        c.drawRect(ix, py + plat.height + 1f, ix + 2f, py + plat.height + 4f, paint)
+                        c.drawRect(ix, py + plat.height + 4f, ix + 1f, py + plat.height + 6f, paint)
+                        ix += 14f
+                    }
                 }
             }
         }
 
-        // 8. Collectibles (exact v3.0.3 pixel sprites)
+        // 8. Collectibles (exact v3.0.3 pixel sprites + golden shimmer on Holiday Gift Boxes)
         for (i in 0 until engine.collectibles.size) {
             val col = engine.collectibles[i]
             val cy = col.y + sin(col.bobPhase) * 2.5f
-            PixelSprites.drawCollectible(c, col.type, (col.x - 6f).roundToInt().toFloat(), (cy - 6f).roundToInt().toFloat(), 1.25f, col.bobPhase)
+            val cx = (col.x - 6f).roundToInt().toFloat()
+            val drawY = (cy - 6f).roundToInt().toFloat()
+            if (col.type == CollectibleType.GIFT) {
+                val glowA = (44f + 30f * sin(engine.elapsed * 6f + col.bobPhase)).toInt().coerceIn(20, 90)
+                paint.color = Color.argb(glowA, 255, 224, 92)
+                c.drawRect(cx - 2f, drawY - 2f, cx + 17f, drawY + 17f, paint)
+            }
+            PixelSprites.drawCollectible(c, col.type, cx, drawY, 1.25f, col.bobPhase)
         }
 
-        // 9. Hazards (exact v3.0.3 telegraphs, upside-down KO topple & cycling stone brazier flame jet)
+        // 9. Hazards (exact v3.0.3 telegraphs, upside-down KO topple & cycling stone brazier / festive chimney hearth)
         val warningX = w - 18f
         for (i in 0 until engine.hazards.size) {
             val hz = engine.hazards[i]
             val hx = hz.x.roundToInt().toFloat()
             val hy = hz.y.roundToInt().toFloat()
             when (hz.type) {
-                HazardType.SPIKE -> PixelSprites.drawSpike(c, hx - 1f, hy - 1f, 1.25f)
+                HazardType.SPIKE -> PixelSprites.drawSpike(c, hx - 1f, hy - 1f, 1.25f, christmasTheme)
                 HazardType.HOPPER -> {
                     c.save()
                     if (hz.stomped) {
                         c.translate(hx + hz.width * 0.5f, hy + hz.height * 0.5f)
                         c.scale(1f, -1f)
-                        PixelSprites.drawHopper(c, -hz.width * 0.5f, -hz.height * 0.5f, 1.3f, 0f)
+                        PixelSprites.drawHopper(c, -hz.width * 0.5f, -hz.height * 0.5f, 1.3f, 0f, christmasTheme)
                     } else {
                         val crouchY = if (hz.telegraphTimer > 0f) hy + 3f else hy + 1f
-                        PixelSprites.drawHopper(c, hx - 2f, crouchY, 1.3f, hz.animPhase)
+                        PixelSprites.drawHopper(c, hx - 2f, crouchY, 1.3f, hz.animPhase, christmasTheme)
                     }
                     c.restore()
                 }
@@ -1016,22 +1240,35 @@ class GameRenderer(
                         if (hz.stomped) {
                             c.translate(hx + hz.width * 0.5f, hy + hz.height * 0.5f)
                             c.scale(1f, -1f)
-                            PixelSprites.drawSwooper(c, -hz.width * 0.5f, -hz.height * 0.5f, 1.25f, 0f)
+                            PixelSprites.drawSwooper(c, -hz.width * 0.5f, -hz.height * 0.5f, 1.25f, 0f, christmasTheme)
                         } else {
-                            PixelSprites.drawSwooper(c, hx - 3f, hy, 1.25f, hz.animPhase)
+                            PixelSprites.drawSwooper(c, hx - 3f, hy, 1.25f, hz.animPhase, christmasTheme)
                         }
                         c.restore()
                     }
                 }
                 HazardType.FLAME -> {
-                    // Anchor stone brazier to (hy + hz.height) so defeated braziers tumble off-screen cleanly!
+                    // Anchor brazier / chimney hearth to (hy + hz.height) so defeated hazards tumble cleanly!
                     val baseY = hy + hz.height
                     paint.color = 0xFF141628.toInt()
                     c.drawRect(hx, baseY - 12f, hx + 16f, baseY, paint)
-                    paint.color = 0xFF586484.toInt()
-                    c.drawRect(hx + 2f, baseY - 10f, hx + 14f, baseY, paint)
-                    paint.color = 0xFF92A2C8.toInt()
-                    c.drawRect(hx + 2f, baseY - 10f, hx + 6f, baseY - 2f, paint)
+                    if (christmasTheme) {
+                        // Snowy red-brick holiday chimney hearth
+                        paint.color = 0xFFB82C38.toInt()
+                        c.drawRect(hx + 2f, baseY - 10f, hx + 14f, baseY, paint)
+                        paint.color = 0xFF781C26.toInt()
+                        c.drawRect(hx + 2f, baseY - 6f, hx + 14f, baseY - 5f, paint)
+                        c.drawRect(hx + 7f, baseY - 10f, hx + 8f, baseY - 6f, paint)
+                        c.drawRect(hx + 4f, baseY - 5f, hx + 5f, baseY, paint)
+                        c.drawRect(hx + 11f, baseY - 5f, hx + 12f, baseY, paint)
+                        paint.color = 0xFFF4FAFF.toInt()
+                        c.drawRect(hx + 1f, baseY - 12f, hx + 15f, baseY - 10f, paint)
+                    } else {
+                        paint.color = 0xFF586484.toInt()
+                        c.drawRect(hx + 2f, baseY - 10f, hx + 14f, baseY, paint)
+                        paint.color = 0xFF92A2C8.toInt()
+                        c.drawRect(hx + 2f, baseY - 10f, hx + 6f, baseY - 2f, paint)
+                    }
                     if (!hz.defeated) {
                         if (hz.telegraphTimer > 0f) {
                             val pulse = ((engine.elapsed * 24f).toInt() % 2) == 0
@@ -1063,7 +1300,7 @@ class GameRenderer(
 
             if (boss.enraged) {
                 val pulse = if (((engine.elapsed * 14f).toInt() % 2) == 0) 115 else 72
-                paint.color = Color.argb(pulse, 255, 48, 168)
+                paint.color = if (boss.kind == BossKind.FROST_KRAMPUS) Color.argb(pulse, 120, 232, 255) else Color.argb(pulse, 255, 48, 168)
                 c.drawRect(bx - 5f, by - 5f, bx + boss.width + 5f, by + boss.height + 5f, paint)
             }
 
@@ -1092,12 +1329,17 @@ class GameRenderer(
             val barY = by - 10f
             paint.color = 0xFF121324.toInt()
             c.drawRect(barX, barY, barX + barW, barY + 5f, paint)
-            paint.color = if (boss.enraged) 0xFFFF38C8.toInt() else 0xFFFF4868.toInt()
+            paint.color = when {
+                boss.kind == BossKind.FROST_KRAMPUS -> 0xFF78E8FF.toInt()
+                boss.enraged -> 0xFFFF38C8.toInt()
+                else -> 0xFFFF4868.toInt()
+            }
             val fill = (boss.hp.toFloat() / boss.maxHp.toFloat()).coerceIn(0f, 1f)
             c.drawRect(barX + 1f, barY + 1f, barX + 1f + (barW - 2f) * fill, barY + 4f, paint)
         }
 
-        // 10b. Enraged Boss Energy Orb Projectiles
+        // 10b. Enraged Boss Energy Orb Projectiles (icy frost ornaments for Frost Krampus!)
+        val krampusActive = engine.activeBoss?.kind == BossKind.FROST_KRAMPUS
         for (i in 0 until engine.bossProjectiles.size) {
             val proj = engine.bossProjectiles[i]
             val px = proj.x.roundToInt().toFloat()
@@ -1106,13 +1348,17 @@ class GameRenderer(
             val blinkOrb = ((engine.elapsed * 20f).toInt() % 2) == 0
             paint.color = 0xFF121324.toInt()
             c.drawRect(px - half - 1f, py - half - 1f, px + half + 1f, py + half + 1f, paint)
-            paint.color = if (blinkOrb) 0xFFFF38A8.toInt() else 0xFFFF5838.toInt()
+            paint.color = if (krampusActive) {
+                if (blinkOrb) 0xFF78E8FF.toInt() else 0xFFE82838.toInt()
+            } else {
+                if (blinkOrb) 0xFFFF38A8.toInt() else 0xFFFF5838.toInt()
+            }
             c.drawRect(px - half, py - half, px + half, py + half, paint)
-            paint.color = 0xFFFFF4A8.toInt()
+            paint.color = if (krampusActive) 0xFFFFFFFF.toInt() else 0xFFFFF4A8.toInt()
             c.drawRect(px - half + 2f, py - half + 2f, px + half - 2f, py + half - 2f, paint)
         }
 
-        // 11. Equipped Pet Companion (Fox hops on ground with shadow, Owl/Dragon hover overhead + Dragon Zap beam)
+        // 11. Equipped Pet Companion (Fox hops on ground with shadow, Owl/Dragon/Rudolph hover overhead + Dragon Zap beam)
         if (engine.pet != PetId.NONE) {
             val petScale = 1.25f
             val petX = (engine.playerX - 18f).roundToInt().toFloat()
@@ -1124,9 +1370,15 @@ class GameRenderer(
                 }
                 PetId.OWL -> (engine.playerY - 13f + sin(engine.elapsed * 6.5f) * 3.5f).roundToInt().toFloat()
                 PetId.DRAGON -> (engine.playerY - 11f + sin(engine.elapsed * 7.5f) * 4f).roundToInt().toFloat()
+                PetId.REINDEER -> (engine.playerY - 12f + sin(engine.elapsed * 7.2f) * 3.5f).roundToInt().toFloat()
                 PetId.NONE -> groundY
             }
             PixelSprites.drawPet(c, engine.pet, petX, petY, petScale)
+            if (engine.pet == PetId.REINDEER) {
+                val glowA = (130f + 95f * sin(engine.elapsed * 9f)).toInt().coerceIn(60, 235)
+                paint.color = Color.argb(glowA, 255, 48, 64)
+                c.drawRect(petX + 13.5f, petY + 6.5f, petX + 17.5f, petY + 10.5f, paint)
+            }
             if (engine.pet == PetId.DRAGON && engine.dragonBeamTimer > 0f) {
                 strokePaint.color = 0xFFFFE858.toInt()
                 strokePaint.strokeWidth = 3f
@@ -1396,14 +1648,18 @@ class GameRenderer(
 
         bx += trophyW + gap
         val wxRect = RectF(bx, topSafe, bx + wxW, topSafe + h)
-        val wxIcon = PixelSprites.weatherUiIcon(engine.effectiveWeather(), engine.nightFactor() >= 0.62f)
+        val wxIcon = if (engine.christmasTheme) {
+            PixelSprites.UiIcon.TREE
+        } else {
+            PixelSprites.weatherUiIcon(engine.effectiveWeather(), engine.nightFactor() >= 0.62f)
+        }
         drawPixelButtonSecondary(
             c,
             wxRect,
-            engine.weatherBadgeLabel(),
+            if (engine.christmasTheme) "XMAS" else engine.weatherBadgeLabel(),
             6.8f * barDp,
             barDp,
-            textColor = 0xFF78E8FF.toInt(),
+            textColor = if (engine.christmasTheme) 0xFF78F0A8.toInt() else 0xFF78E8FF.toInt(),
             icon = wxIcon,
         )
         buttons.add(HitButton(UiAction.OPEN_WEATHER, wxRect))
@@ -1586,37 +1842,27 @@ class GameRenderer(
         c.drawRect(0f, 0f, vw, vh, paint)
         val availW = (vw - leftSafe - rightSafe - 16f).coerceAtLeast(200f)
         val availH = (vh - topSafe - bottomSafe - 12f).coerceAtLeast(180f)
-        val dp = minOf(availW / 336f, availH / 382f)
+        val dp = minOf(availW / 336f, availH / 396f)
         val cx = leftSafe + (vw - leftSafe - rightSafe) / 2f
         val panelW = 336f * dp
-        val panelH = 382f * dp
+        val panelH = 396f * dp
         val topY = topSafe + (vh - topSafe - bottomSafe - panelH) / 2f
         val panelRect = RectF(cx - panelW / 2f, topY, cx + panelW / 2f, topY + panelH)
         activeModalPanelRect = panelRect
         drawPixelPanel(c, panelRect, dp)
 
-        // Header + Winter Theme toggle (crisp centered 8-bit Snowflake icon!) + X close (40dp hit target)
+        // Header + X close (40dp hit target)
         drawShadowDisplayText(
             c,
             Strings.weatherTitle(lang),
             panelRect.left + 16f * dp,
-            topY + 33f * dp,
+            topY + 32f * dp,
             11f * dp,
             0xFF78E8FF.toInt(),
             dp,
             Paint.Align.LEFT,
-            maxW = panelW - 156f * dp,
+            maxW = panelW - 72f * dp,
         )
-        val winterRect = RectF(panelRect.right - 134f * dp, topY + 12f * dp, panelRect.right - 52f * dp, topY + 40f * dp)
-        drawModePill(
-            c = c,
-            rect = winterRect,
-            label = if (engine.winterTheme) "WINTER" else "CLASSIC",
-            selected = engine.winterTheme,
-            dp = dp,
-            icon = if (engine.winterTheme) PixelSprites.UiIcon.SNOW else null,
-        )
-        buttons.add(HitButton(UiAction.TOGGLE_WINTER_THEME, winterRect))
         val closeRect = RectF(panelRect.right - 46f * dp, topY + 12f * dp, panelRect.right - 14f * dp, topY + 40f * dp)
         drawPixelButtonSecondary(c, closeRect, "X", 10f * dp, dp)
         buttons.add(HitButton(UiAction.CLOSE_WEATHER, expandHitRect(closeRect, 40f * dp)))
@@ -1624,13 +1870,39 @@ class GameRenderer(
         val innerW = panelW - 32f * dp
         val leftX = cx - innerW / 2f
 
-        // Section 1: Day / Night Cycle
-        var curY = topY + 58f * dp
+        // Section 0: Seasonal Theme (CLASSIC / WINTER / XMAS)
+        var curY = topY + 56f * dp
         displayPaint.textAlign = Paint.Align.LEFT
-        displayPaint.textSize = 8.5f * dp
+        displayPaint.textSize = 8.2f * dp
+        displayPaint.color = 0xFFFFE05C.toInt()
+        c.drawText(if (lang == AppLang.RO) "TEMA SEZONIERA" else "SEASONAL THEME", leftX, curY, displayPaint)
+        curY += 7f * dp
+        val themeW = (innerW - 12f * dp) / 3f
+        val themeOptions = arrayOf(
+            Triple(ThemeMode.CLASSIC, "CLASSIC", UiAction.SET_THEME_CLASSIC),
+            Triple(ThemeMode.WINTER, "WINTER", UiAction.SET_THEME_WINTER),
+            Triple(ThemeMode.CHRISTMAS, "XMAS", UiAction.SET_THEME_CHRISTMAS),
+        )
+        for (i in themeOptions.indices) {
+            val (mode, label, act) = themeOptions[i]
+            val r = RectF(leftX + i * (themeW + 6f * dp), curY, leftX + i * (themeW + 6f * dp) + themeW, curY + 30f * dp)
+            val icon = when (mode) {
+                ThemeMode.CLASSIC -> PixelSprites.UiIcon.SUN
+                ThemeMode.WINTER -> PixelSprites.UiIcon.SNOW
+                ThemeMode.CHRISTMAS -> PixelSprites.UiIcon.TREE
+            }
+            val accent = if (mode == ThemeMode.CHRISTMAS) 0xFF78F0A8.toInt() else 0xFFFFE05C.toInt()
+            drawModePill(c, r, label, engine.themeMode == mode, dp, icon = icon, accent = accent)
+            buttons.add(HitButton(act, r))
+        }
+
+        // Section 1: Day / Night Cycle
+        curY += 44f * dp
+        displayPaint.textAlign = Paint.Align.LEFT
+        displayPaint.textSize = 8.2f * dp
         displayPaint.color = 0xFFFFE05C.toInt()
         c.drawText("DAY / NIGHT CYCLE", leftX, curY, displayPaint)
-        curY += 8f * dp
+        curY += 7f * dp
         val todW = (innerW - 12f * dp) / 3f
         for (i in TOD_OPTIONS.indices) {
             val (tod, act) = TOD_OPTIONS[i]
@@ -1640,19 +1912,19 @@ class GameRenderer(
         }
 
         // Section 2: Weather Condition (AUTO + 5 Manual presets)
-        curY += 46f * dp
+        curY += 44f * dp
         displayPaint.textAlign = Paint.Align.LEFT
-        displayPaint.textSize = 8.5f * dp
+        displayPaint.textSize = 8.2f * dp
         displayPaint.color = 0xFFFFE05C.toInt()
         c.drawText("WEATHER ENGINE", leftX, curY, displayPaint)
-        curY += 8f * dp
+        curY += 7f * dp
         val wxColW = (innerW - 10f * dp) / 3f
         for (i in 0 until 6) {
             val col = i % 3
             val row = i / 3
             val rx = leftX + col * (wxColW + 5f * dp)
-            val ry = curY + row * 34f * dp
-            val r = RectF(rx, ry, rx + wxColW, ry + 29f * dp)
+            val ry = curY + row * 33f * dp
+            val r = RectF(rx, ry, rx + wxColW, ry + 28f * dp)
             val label: String
             val active: Boolean
             val act: UiAction
@@ -1693,19 +1965,19 @@ class GameRenderer(
         }
 
         // Section 3: Live Open-Meteo GPS Sync + 6 Preset Cities (clean 3x2 grid!)
-        curY += 80f * dp
+        curY += 76f * dp
         displayPaint.textAlign = Paint.Align.LEFT
-        displayPaint.textSize = 8.5f * dp
+        displayPaint.textSize = 8.2f * dp
         displayPaint.color = 0xFFFFE05C.toInt()
         c.drawText("LIVE SYNC (OPEN-METEO)", leftX, curY, displayPaint)
-        curY += 8f * dp
+        curY += 7f * dp
 
-        val gpsRect = RectF(leftX, curY, leftX + innerW, curY + 38f * dp)
+        val gpsRect = RectF(leftX, curY, leftX + innerW, curY + 36f * dp)
         drawPixelButtonPrimary(c, gpsRect, "DETECT DEVICE GPS", 9.5f * dp, dp)
         buttons.add(HitButton(UiAction.DETECT_GPS_WEATHER, gpsRect))
 
         // Preset Cities (3x2 full grid)
-        curY += 46f * dp
+        curY += 43f * dp
         val cityW = (innerW - 8f * dp) / 3f
         for (i in WeatherService.PRESET_CITIES.indices) {
             if (i >= CITY_ACTIONS.size) break
@@ -1726,7 +1998,7 @@ class GameRenderer(
         } else {
             "Tap GPS or pick a city for real-time weather!"
         }
-        drawFittedUiText(c, status, cx, panelRect.bottom - 14f * dp, 9.2f * dp, innerW, 0xFF78F0A8.toInt())
+        drawFittedUiText(c, status, cx, panelRect.bottom - 14f * dp, 9.0f * dp, innerW, 0xFF78F0A8.toInt())
     }
 
     /**

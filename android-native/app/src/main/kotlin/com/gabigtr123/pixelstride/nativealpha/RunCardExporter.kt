@@ -51,7 +51,11 @@ object RunCardExporter {
                 Quad("COMMON", 0xFF98A8D8.toInt(), 0xFF485888.toInt(), 0xFFD8E2FF.toInt())
         }
 
-        val biome = if (snapshot.winterTheme) WINTER_BIOME_PALETTE else BIOMES[kotlin.math.abs(snapshot.zoneIndex) % BIOMES.size]
+        val biome = when {
+            snapshot.themeMode == ThemeMode.CHRISTMAS -> CHRISTMAS_BIOME_PALETTE
+            snapshot.winterTheme || snapshot.themeMode == ThemeMode.WINTER -> WINTER_BIOME_PALETTE
+            else -> BIOMES[kotlin.math.abs(snapshot.zoneIndex) % BIOMES.size]
+        }
         val nf = NumberFormat.getIntegerInstance(Locale.US)
 
         // 1. Trading card outer frame & corner rivets
@@ -176,6 +180,7 @@ object RunCardExporter {
                 PetId.FOX -> groundTop - 54f
                 PetId.OWL -> groundTop - 132f
                 PetId.DRAGON -> groundTop - 122f
+                PetId.REINDEER -> groundTop - 126f
                 PetId.NONE -> groundTop - 54f
             }
             if (snapshot.pet == PetId.FOX) {

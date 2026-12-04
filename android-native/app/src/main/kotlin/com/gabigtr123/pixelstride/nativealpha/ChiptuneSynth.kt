@@ -53,6 +53,9 @@ class ChiptuneSynth {
     private var bossMode: Boolean = false
 
     @Volatile
+    private var christmasMode: Boolean = false
+
+    @Volatile
     private var musicRunning: Boolean = false
     @Volatile
     private var musicGen: Int = 0
@@ -104,6 +107,22 @@ class ChiptuneSynth {
     private val bossTheme = Theme(
         floatArrayOf(440f, 466.16f, 523.25f, 0f, 587.33f, 523.25f, 466.16f, 440f, 659.25f, 0f, 587.33f, 523.25f, 466.16f, 440f, 392f, 0f),
         floatArrayOf(110f, 110f, 146.83f, 110f, 130.81f, 130.81f, 164.81f, 130.81f, 116.54f, 116.54f, 146.83f, 116.54f, 110f, 130.81f, 146.83f, 164.81f),
+    )
+
+    // 32-step Festive Christmas Theme (C-major Jingle Bells-inspired chiptune loop)
+    private val christmasTheme = Theme(
+        floatArrayOf(
+            659.25f, 659.25f, 659.25f, 0f, 659.25f, 659.25f, 659.25f, 0f,
+            659.25f, 783.99f, 523.25f, 587.33f, 659.25f, 0f, 0f, 0f,
+            698.46f, 698.46f, 698.46f, 698.46f, 698.46f, 659.25f, 659.25f, 659.25f,
+            659.25f, 587.33f, 587.33f, 659.25f, 587.33f, 0f, 783.99f, 0f,
+        ),
+        floatArrayOf(
+            130.81f, 196f, 130.81f, 196f, 130.81f, 196f, 130.81f, 196f,
+            130.81f, 196f, 130.81f, 196f, 130.81f, 164.81f, 196f, 130.81f,
+            174.61f, 220f, 174.61f, 220f, 130.81f, 196f, 130.81f, 196f,
+            146.83f, 196f, 146.83f, 196f, 196f, 246.94f, 196f, 146.83f,
+        ),
     )
 
     // Pre-baked static SFX PCM buffers (lazy-built once, ~110 KB total -> O(1) zero-alloc playback on UI thread!)
@@ -163,6 +182,10 @@ class ChiptuneSynth {
         bossMode = active
     }
 
+    fun setChristmasMode(active: Boolean) {
+        christmasMode = active
+    }
+
     fun startMusic() {
         synchronized(musicLock) {
             if (musicMuted || musicRunning) return
@@ -210,12 +233,17 @@ class ChiptuneSynth {
                     var bassPhase = 0f
 
                     while (musicRunning && musicGen == myGen && !musicMuted) {
-                        val theme = if (bossMode) bossTheme else biomeThemes[biomeIndex]
-                        val leadFreq = theme.lead[step]
-                        val bassFreq = theme.bass[step]
+                        val theme = when {
+                            bossMode -> bossTheme
+                            christmasMode -> christmasTheme
+                            else -> biomeThemes[biomeIndex]
+                        }
+                        val idx = step % theme.lead.size
+                        val leadFreq = theme.lead[idx]
+                        val bassFreq = theme.bass[idx]
                         val leadInc = leadFreq * invSampleRate
                         val bassInc = bassFreq * invSampleRate
-                        step = (step + 1) and 15
+                        step = (step + 1) and 31
 
                         for (i in 0 until stepSamples) {
                             val t = i * invStepSamples

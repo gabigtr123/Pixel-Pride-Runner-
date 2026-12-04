@@ -13,7 +13,7 @@ export interface CustomCharacterConfig {
   outfitId: string;
 }
 
-export type TrailId = 'classic' | 'rainbow' | 'blossom' | 'ember';
+export type TrailId = 'classic' | 'rainbow' | 'blossom' | 'ember' | 'holiday';
 
 export type HatId = 'none' | 'crown' | 'wizard' | 'santa' | 'visor' | 'halo';
 
@@ -23,11 +23,11 @@ export type GadgetId = 'springBoots' | 'megaMagnet' | 'autoShield' | 'secondWind
 
 export type BoosterId = 'headStart' | 'shieldPack' | 'doublePotion';
 
-export type PetId = 'none' | 'fox' | 'owl' | 'dragon';
+export type PetId = 'none' | 'fox' | 'owl' | 'dragon' | 'reindeer';
 
 export type GameMode = 'endless' | 'daily' | 'hardcore' | 'bossRush';
 
-export type BossKind = 'beetle' | 'golem' | 'drone' | 'wyrm';
+export type BossKind = 'beetle' | 'golem' | 'drone' | 'wyrm' | 'krampus';
 
 export interface BossEntity {
   id: number;
@@ -62,6 +62,7 @@ export type HazardKind = 'spike' | 'hopper' | 'swooper' | 'flame';
 
 export type PickupKind =
   | 'coin'
+  | 'gift'
   | 'shield'
   | 'heart'
   | 'magnet'
@@ -236,6 +237,8 @@ export interface RunSnapshot {
   zoneIndex: number;
   level: number;
   bossesDefeated: number;
+  krampusDefeated?: boolean;
+  christmasTheme?: boolean;
   gameMode: GameMode;
   isNewBest: boolean;
 }
@@ -273,6 +276,7 @@ export interface GameState {
   phase: GamePhase;
   characterId: CharacterId;
   gameMode: GameMode;
+  christmasTheme: boolean;
   customCharacter?: CustomCharacterConfig;
   trailId: TrailId;
   hatId: HatId;
@@ -282,6 +286,7 @@ export interface GameState {
   petActionTimer: number;
   boss: BossEntity | null;
   bossesDefeated: number;
+  krampusDefeated: boolean;
   bossRushCooldown: number;
   magnetDurationBonus: number;
   coinBonusPoints: number;

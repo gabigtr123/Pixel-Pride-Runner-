@@ -830,18 +830,169 @@ object PixelSprites {
         }
     }
 
-    fun drawHopper(canvas: Canvas, x: Float, y: Float, scale: Float, animPhase: Float) {
-        val grid = if (((animPhase * 1.4f).toInt() % 2) == 0) HOPPER_IDLE else HOPPER_CROUCH
-        drawPixelGrid(canvas, grid, HOPPER_PALETTE, x, y, scale)
+    private val GIFT_PALETTE = mapOf(
+        'K' to 0xFF141224.toInt(),
+        'R' to 0xFFE83044.toInt(),
+        'r' to 0xFFA4182C.toInt(),
+        'G' to 0xFFFFE05C.toInt(),
+        'g' to 0xFFD09418.toInt(),
+        'W' to 0xFFFFFDF5.toInt(),
+    )
+    private val GIFT_SPRITE = listOf(
+        "..KKK..KKK..",
+        ".KGGKKKKGGK.",
+        "..KGWGGWGK..",
+        ".KKKKKKKKKK.",
+        "KRRRRGGRRRRK",
+        "KRWWRGGRRRRK",
+        "KGGGGGGGGGGK",
+        "KggggGGggggK",
+        "KRRRRGGRRRRK",
+        "KrrrrGGRrrrK",
+        "KrrrrggrrrrK",
+        ".KKKKKKKKKK.",
+    )
+
+    private val XMAS_SPIKE_PALETTE = mapOf(
+        'K' to 0xFF121324.toInt(),
+        'R' to 0xFFE83044.toInt(),
+        'W' to 0xFFFFFDF5.toInt(),
+        'C' to 0xFF88E0FF.toInt(),
+        'c' to 0xFF48A8E0.toInt(),
+    )
+    private val XMAS_SPIKE_SPRITE = listOf(
+        "..KKK....KKK..",
+        ".KWRWK..KCCCK.",
+        ".KRWKK..KCcCK.",
+        "..KRK....KCK..",
+        "..KWK...KCCCK.",
+        "..KRK..KCWWcK.",
+        "..KWK..KCRRCK.",
+        ".KRRRK.KCWWcK.",
+        ".KWWWK.KCRRCK.",
+        "KRRRRRKKWWWWKK",
+        "KWWWWWWWWWWWWK",
+        "KKKKKKKKKKKKKK",
+    )
+
+    private val XMAS_HOPPER_PALETTE = mapOf(
+        'K' to 0xFF121324.toInt(),
+        'R' to 0xFFE83044.toInt(),
+        'W' to 0xFFFFFDF5.toInt(),
+        'B' to 0xFFC87838.toInt(),
+        'b' to 0xFF8C4C1C.toInt(),
+        'G' to 0xFF48D870.toInt(),
+    )
+    private val XMAS_HOPPER_IDLE = listOf(
+        ".....KKKK.....",
+        "....KRRRRK....",
+        "...KWWWWWWK...",
+        "..KBBBBBBBBK..",
+        ".KBBWBBBBWBBK.",
+        ".KBBKBBBBKBBK.",
+        ".KBBWWWWWWBBK.",
+        "..KBBBGGGBBK..",
+        "..KBBBRRRBBK..",
+        "..KbbBBBBbbK..",
+        "...KK....KK...",
+        "..............",
+    )
+    private val XMAS_HOPPER_CROUCH = listOf(
+        "..............",
+        "....KKKKKK....",
+        "...KRRRRRRK...",
+        "..KWWWWWWWWK..",
+        ".KBBBBBBBBBBK.",
+        "KBBWBBBBBBWBBK",
+        "KBBKBBBBBBKBBK",
+        "KBBBWWWWWWBBBK",
+        ".KBBBGGGGBBBK.",
+        ".KbbBRRRRbbBK.",
+        "..KKK....KKK..",
+        "..............",
+    )
+
+    private val XMAS_SWOOPER_PALETTE = mapOf(
+        'K' to 0xFF121324.toInt(),
+        'G' to 0xFFFFE05C.toInt(),
+        'R' to 0xFFE83044.toInt(),
+        'r' to 0xFFA4182C.toInt(),
+        'W' to 0xFFFFFDF5.toInt(),
+        'C' to 0xFF78E8FF.toInt(),
+    )
+    private val XMAS_SWOOPER_UP = listOf(
+        "KKK....KKKK....KKK",
+        "KCCKK..KGGK..KKCCK",
+        ".KCCCKKRRRRKKCCCK.",
+        "..KCKKRWWWRRKCKK..",
+        "....KRRGGGGRRK....",
+        "....KRRRRRRRRK....",
+        "....KrrRRRRrrK....",
+        ".....KKrrrrKK.....",
+        ".......KKKK.......",
+    )
+    private val XMAS_SWOOPER_DOWN = listOf(
+        ".......KKKK.......",
+        "......KKGGKK......",
+        "....KKRRRRRRKK....",
+        "..KKKRRWWWRRRKKK..",
+        ".KCCKRRGGGGRRKCCK.",
+        "KCCCKRRRRRRRRKCCCK",
+        "KKK.KrrRRRRrrK.KKK",
+        ".....KKrrrrKK.....",
+        ".......KKKK.......",
+    )
+
+    private val BOSS_KRAMPUS_PALETTE = mapOf(
+        'K' to 0xFF101224.toInt(),
+        'I' to 0xFF4898E8.toInt(),
+        'i' to 0xFF245898.toInt(),
+        'C' to 0xFFA8F0FF.toInt(),
+        'R' to 0xFFE83044.toInt(),
+        'W' to 0xFFFFFDF5.toInt(),
+        'G' to 0xFFFFE05C.toInt(),
+    )
+    private val BOSS_KRAMPUS_SPRITE = listOf(
+        ".KK............KK.",
+        "KGGK..KKKKKK..KGGK",
+        ".KGGKKRRRRRRKKGGK.",
+        "..KWWWRRRRRRWWWK..",
+        "..KCCIIIIIIIIICK..",
+        ".KCIIKKIIIKKIICK..",
+        ".KCIIGGIIIGGIICK..",
+        ".KCCIIIIIIIIICCK..",
+        "KRRWWIIIIIIIIWWRRK",
+        "KRIIWWRRRRRRWWIIKK",
+        "KIIiiRRRRRRRRiiIIK",
+        ".KIIiWWGGGGWWiIIK.",
+        "..KiiiiRRRRiiiiK..",
+        "..KKKiiKKKKiiKKK..",
+    )
+
+    fun drawHopper(canvas: Canvas, x: Float, y: Float, scale: Float, animPhase: Float, xmas: Boolean = false) {
+        val grid = if (((animPhase * 1.4f).toInt() % 2) == 0) {
+            if (xmas) XMAS_HOPPER_IDLE else HOPPER_IDLE
+        } else {
+            if (xmas) XMAS_HOPPER_CROUCH else HOPPER_CROUCH
+        }
+        drawPixelGrid(canvas, grid, if (xmas) XMAS_HOPPER_PALETTE else HOPPER_PALETTE, x, y, scale)
     }
 
-    fun drawSwooper(canvas: Canvas, x: Float, y: Float, scale: Float, animPhase: Float) {
-        val grid = if (((animPhase * 2f).toInt() % 2) == 0) SWOOPER_UP else SWOOPER_DOWN
-        drawPixelGrid(canvas, grid, SWOOPER_PALETTE, x, y, scale)
+    fun drawSwooper(canvas: Canvas, x: Float, y: Float, scale: Float, animPhase: Float, xmas: Boolean = false) {
+        val grid = if (((animPhase * 2f).toInt() % 2) == 0) {
+            if (xmas) XMAS_SWOOPER_UP else SWOOPER_UP
+        } else {
+            if (xmas) XMAS_SWOOPER_DOWN else SWOOPER_DOWN
+        }
+        drawPixelGrid(canvas, grid, if (xmas) XMAS_SWOOPER_PALETTE else SWOOPER_PALETTE, x, y, scale)
     }
 
-    fun drawSpike(canvas: Canvas, x: Float, y: Float, scale: Float) {
-        drawPixelGrid(canvas, SPIKE_SPRITE, SPIKE_PALETTE, x, y, scale)
+    fun drawSpike(canvas: Canvas, x: Float, y: Float, scale: Float, xmas: Boolean = false) {
+        if (xmas) {
+            drawPixelGrid(canvas, XMAS_SPIKE_SPRITE, XMAS_SPIKE_PALETTE, x, y, scale)
+        } else {
+            drawPixelGrid(canvas, SPIKE_SPRITE, SPIKE_PALETTE, x, y, scale)
+        }
     }
 
     fun drawFlame(canvas: Canvas, x: Float, y: Float, scale: Float, animPhase: Float) {
@@ -857,6 +1008,7 @@ object PixelSprites {
     fun drawCollectible(canvas: Canvas, type: CollectibleType, x: Float, y: Float, scale: Float, bobPhase: Float) {
         when (type) {
             CollectibleType.COIN -> drawCoin(canvas, x, y, scale, bobPhase)
+            CollectibleType.GIFT -> drawPixelGrid(canvas, GIFT_SPRITE, GIFT_PALETTE, x, y, scale)
             CollectibleType.SHIELD -> drawPixelGrid(canvas, SHIELD_SPRITE, SHIELD_PALETTE, x, y, scale)
             CollectibleType.HEART -> drawPixelGrid(canvas, HEART_SPRITE, HEART_PALETTE, x, y, scale)
             CollectibleType.MAGNET -> drawPixelGrid(canvas, MAGNET_SPRITE, MAGNET_PALETTE, x, y, scale)
@@ -922,11 +1074,36 @@ object PixelSprites {
         "..........",
     )
 
+    private val PET_REINDEER_PALETTE = mapOf(
+        'K' to 0xFF121324.toInt(),
+        'A' to 0xFFF4DCA8.toInt(),
+        'B' to 0xFF9E5830.toInt(),
+        'b' to 0xFF6A3618.toInt(),
+        'W' to 0xFFFFFDF5.toInt(),
+        'R' to 0xFFFF2838.toInt(),
+        'G' to 0xFF48C868.toInt(),
+    )
+    private val PET_REINDEER_SPRITE = listOf(
+        ".K.K....K.K.",
+        ".KAK....KAK.",
+        "..KAKKKKAK..",
+        "..KBBBBBBK..",
+        ".KBBWBBWBBK.",
+        ".KBBKBBKBBKR",
+        ".KBBBBBBBBRR",
+        "..KGGGGGGK..",
+        ".KBBBBBBBBK.",
+        ".KbbBBBBbbK.",
+        "..KK....KK..",
+        "............",
+    )
+
     fun drawPet(canvas: Canvas, pet: PetId, x: Float, y: Float, scale: Float) {
         when (pet) {
             PetId.FOX -> drawPixelGrid(canvas, PET_FOX_SPRITE, PET_FOX_PALETTE, x, y, scale)
             PetId.OWL -> drawPixelGrid(canvas, PET_OWL_SPRITE, PET_OWL_PALETTE, x, y, scale)
             PetId.DRAGON -> drawPixelGrid(canvas, PET_DRAGON_SPRITE, PET_DRAGON_PALETTE, x, y, scale)
+            PetId.REINDEER -> drawPixelGrid(canvas, PET_REINDEER_SPRITE, PET_REINDEER_PALETTE, x, y, scale)
             PetId.NONE -> Unit
         }
     }
@@ -935,6 +1112,7 @@ object PixelSprites {
         BossKind.IRON_BEETLE -> groundY - BOSS_BEETLE_SPRITE.size * scale
         BossKind.SAND_GOLEM -> groundY - BOSS_GOLEM_SPRITE.size * scale
         BossKind.NEON_DRONE, BossKind.CRYSTAL_WYRM -> bossY + 2f
+        BossKind.FROST_KRAMPUS -> bossY + 2f
     }
 
     enum class UiIcon(val cols: Int, val rows: Int) {
@@ -947,6 +1125,7 @@ object PixelSprites {
         STORM(10, 10),
         SNOW(10, 10),
         FOG(10, 10),
+        TREE(10, 10),
         SOUND_ON(11, 10),
         SOUND_OFF(11, 10),
         PAUSE(10, 10),
@@ -1191,6 +1370,19 @@ object PixelSprites {
         "....KK....",
     )
 
+    private val ICON_TREE = listOf(
+        "....YY....",
+        "...KGGK...",
+        "..KGRgGK..",
+        "..KgggGK..",
+        ".KGGYGGGK.",
+        ".KggRgggK.",
+        "KGGGGGGGGK",
+        "KgRggYggRK",
+        "...KooK...",
+        "...KKKK...",
+    )
+
     fun weatherUiIcon(cond: WeatherCondition, isNight: Boolean): UiIcon = when (cond) {
         WeatherCondition.CLEAR -> if (isNight) UiIcon.MOON else UiIcon.SUN
         WeatherCondition.RAIN -> UiIcon.RAIN
@@ -1210,6 +1402,7 @@ object PixelSprites {
             UiIcon.STORM -> ICON_STORM
             UiIcon.SNOW -> ICON_SNOW
             UiIcon.FOG -> ICON_FOG
+            UiIcon.TREE -> ICON_TREE
             UiIcon.SOUND_ON -> ICON_SOUND_ON
             UiIcon.SOUND_OFF -> ICON_SOUND_OFF
             UiIcon.PAUSE -> ICON_PAUSE
@@ -1229,6 +1422,7 @@ object PixelSprites {
             BossKind.SAND_GOLEM -> BOSS_GOLEM_SPRITE to BOSS_GOLEM_PALETTE
             BossKind.NEON_DRONE -> BOSS_DRONE_SPRITE to BOSS_DRONE_PALETTE
             BossKind.CRYSTAL_WYRM -> BOSS_WYRM_SPRITE to BOSS_WYRM_PALETTE
+            BossKind.FROST_KRAMPUS -> BOSS_KRAMPUS_SPRITE to BOSS_KRAMPUS_PALETTE
         }
         drawPixelGrid(canvas, grid, pal, x, y, scale, whiteFlash)
     }

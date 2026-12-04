@@ -1,7 +1,7 @@
 import { DAY_NIGHT_CYCLE_SECONDS } from './constants';
 import type { BiomePalette } from './types';
 
-export type ThemeMode = 'classic' | 'winter';
+export type ThemeMode = 'classic' | 'winter' | 'christmas';
 export type WeatherCondition = 'clear' | 'rain' | 'storm' | 'snow' | 'fog';
 export type WeatherSource = 'biome' | 'live' | 'manual';
 export type TimeOfDayMode = 'auto' | 'day' | 'night';
@@ -57,6 +57,28 @@ export const WINTER_BIOME_PALETTE: BiomePalette = {
   dirtMain: '#4A6888',
   dirtDark: '#263B56',
   dirtAccent: '#78A0C4',
+};
+
+export const CHRISTMAS_BIOME_PALETTE: BiomePalette = {
+  name: "SANTA'S VILLAGE",
+  skyTop: '#0B1A3C',
+  skyMid: '#183566',
+  skyHorizon: '#3A649E',
+  celestialColor: '#FFF4C8',
+  celestialType: 'moon',
+  starAlpha: 0.8,
+  cloudMain: '#E8F4FF',
+  cloudShadow: '#88AED8',
+  farMountain: '#24406E',
+  nearHill: '#2C547C',
+  ruinColor: '#8A2834',
+  ruinHighlight: '#FFE084',
+  grassTop: '#F4FAFF',
+  grassTrim: '#98D4F8',
+  dirtMain: '#5C3840',
+  dirtDark: '#2E1A22',
+  dirtAccent: '#A44852',
+  weather: 'snow',
 };
 
 export function createDefaultWeatherSettings(): WeatherSettings {
@@ -122,7 +144,7 @@ export function getWeatherEmoji(weather: WeatherCondition): string {
 export function getEffectiveWeather(settings: WeatherSettings): WeatherCondition | null {
   if (settings.source === 'manual') return settings.manualWeather;
   if (settings.source === 'live' && settings.liveWeather) return settings.liveWeather;
-  if (settings.theme === 'winter') return 'snow';
+  if (settings.theme === 'winter' || settings.theme === 'christmas') return 'snow';
   return null;
 }
 
@@ -252,7 +274,12 @@ export function loadWeatherSettings(): WeatherSettings {
     const validWeather = (v: unknown): v is WeatherCondition =>
       v === 'clear' || v === 'rain' || v === 'storm' || v === 'snow' || v === 'fog';
     return {
-      theme: parsed.theme === 'winter' ? 'winter' : 'classic',
+      theme:
+        parsed.theme === 'christmas'
+          ? 'christmas'
+          : parsed.theme === 'winter'
+            ? 'winter'
+            : 'classic',
       timeOfDay:
         parsed.timeOfDay === 'day' || parsed.timeOfDay === 'night' ? parsed.timeOfDay : 'auto',
       source: parsed.source === 'live' || parsed.source === 'manual' ? parsed.source : 'biome',

@@ -933,7 +933,81 @@ class GameEngineTest {
         assertEquals(0, engine.bestScoreForMode(GameMode.BOSS_RUSH))
         assertTrue("Global bestScore should reflect max across modes", engine.bestScore >= 1250)
     }
+
+    @Test
+    fun christmasThemeOverridesBiomeAndWeather() {
+        val engine = GameEngine(RecordingFeedback())
+        engine.themeMode = ThemeMode.CHRISTMAS
+        assertTrue(engine.christmasTheme)
+        assertFalse(engine.winterTheme)
+        assertEquals("SANTA'S VILLAGE", engine.currentBiome().name)
+        assertEquals(WeatherCondition.SNOW, engine.effectiveWeather())
+
+        engine.themeMode = ThemeMode.CLASSIC
+        assertFalse(engine.christmasTheme)
+        assertEquals("SUNLIT HIGHLANDS", engine.currentBiome().name)
+    }
+
+    @Test
+    fun holidayGiftBoxAndRudolphPetDropWork() {
+        val fb = RecordingFeedback()
+        val engine = GameEngine(fb)
+        engine.themeMode = ThemeMode.CHRISTMAS
+        engine.pet = PetId.REINDEER
+        engine.startNewRun()
+
+        // Rudolph drops a Holiday Gift Box ahead when its timer expires
+        engine.reindeerGiftTimer = 0.01f
+        engine.update(0.02f)
+        val spawnedGift = engine.collectibles.firstOrNull { it.type == CollectibleType.GIFT }
+        assertTrue("Rudolph should drop a Holiday Gift Box", spawnedGift != null)
+        assertTrue("Rudolph timer should reset to 15s", engine.reindeerGiftTimer >= 14.5f)
+
+        // Move Gift Box onto player and verify +3 coins & +75 base score
+        val coinsBefore = engine.runCoins
+        val scoreBefore = engine.score
+        spawnedGift!!.x = engine.playerX + 8f
+        spawnedGift.y = engine.playerY + 10f
+        engine.update(0.016f)
+
+        assertTrue("Gift Box should award at least +3 coins", engine.runCoins >= coinsBefore + 3)
+        assertTrue("Gift Box should award +75 base score", engine.score >= scoreBefore + 75f)
+    }
+
+    @Test
+    fun frostKrampusSpawnsFirstInChristmasAndDropsTwoGiftsOnKo() {
+        val fb = RecordingFeedback()
+        val engine = GameEngine(fb)
+        engine.themeMode = ThemeMode.CHRISTMAS
+        engine.mode = GameMode.BOSS_RUSH
+        engine.startNewRun()
+
+        // Advance until first boss spawns in Boss Rush
+        engine.invulnTimer = 10f
+        var steps = 0
+        while (engine.activeBoss == null && steps < 400) {
+            engine.hazards.clear()
+            engine.update(0.02f)
+            steps++
+        }
+        val boss = engine.activeBoss
+        assertTrue("Frost Krampus should spawn first in Christmas Theme", boss?.kind == BossKind.FROST_KRAMPUS)
+        assertEquals(5, boss!!.maxHp)
+
+        // Drop Krampus to 1 HP and stomp to KO -> verify krampusDefeatedThisRun + 2 celebratory Gift Boxes
+        engine.collectibles.clear()
+        boss.hp = 1
+        boss.x = engine.playerX + 4f
+        boss.y = engine.groundY - 32f
+        engine.playerY = boss.y - engine.playerStandHeight + 3f
+        engine.playerVy = 200f
+        engine.onGround = false
+        engine.update(0.016f)
+
+        assertTrue("Boss should be defeated", engine.activeBoss == null)
+        assertTrue("krampusDefeatedThisRun should be marked true", engine.krampusDefeatedThisRun)
+        assertEquals(1, engine.bossesDefeated)
+        val giftDrops = engine.collectibles.count { it.type == CollectibleType.GIFT }
+        assertEquals("Frost Krampus KO should drop 2 celebratory Holiday Gift Boxes", 2, giftDrops)
+    }
 }
-
-
-

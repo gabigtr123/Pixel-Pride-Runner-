@@ -9,7 +9,10 @@ import {
   PET_FOX_SPRITE,
   PET_OWL_PALETTE,
   PET_OWL_SPRITE,
+  PET_REINDEER_PALETTE,
+  PET_REINDEER_SPRITE,
 } from './sprites';
+import { CHRISTMAS_BIOME_PALETTE } from './weather';
 import type {
   CapeId,
   CharacterId,
@@ -178,7 +181,9 @@ export function renderRunCardToCanvas(
   ctx.imageSmoothingEnabled = false;
   const { summary, characterId, customCharacter, hatId, capeId, petId } = data;
   const rarityInfo = getCardRarity(summary);
-  const biome = BIOMES[Math.max(0, summary.zoneIndex) % BIOMES.length] ?? BIOMES[0];
+  const biome = summary.christmasTheme
+    ? CHRISTMAS_BIOME_PALETTE
+    : (BIOMES[Math.max(0, summary.zoneIndex) % BIOMES.length] ?? BIOMES[0]);
   const levelName = LEVEL_NAMES[Math.max(0, summary.level - 1) % LEVEL_NAMES.length];
 
   // 1. Outer trading card base & holographic pixel border
@@ -358,6 +363,8 @@ export function renderRunCardToCanvas(
       drawPixelGrid(ctx, PET_OWL_SPRITE, PET_OWL_PALETTE, petX, groundTop - 132, petScale, false);
     } else if (petId === 'dragon') {
       drawPixelGrid(ctx, PET_DRAGON_SPRITE, PET_DRAGON_PALETTE, petX, groundTop - 122, petScale, false);
+    } else if (petId === 'reindeer') {
+      drawPixelGrid(ctx, PET_REINDEER_SPRITE, PET_REINDEER_PALETTE, petX, groundTop - 124, petScale, false);
     }
   }
 

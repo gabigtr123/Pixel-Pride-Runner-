@@ -8,6 +8,7 @@ import {
   getPlayerHitbox,
   makeDateSeededRng,
   returnToTitle,
+  spawnBoss,
   startNewRun,
   stepSimulation,
 } from './engine';
@@ -53,6 +54,7 @@ import {
 } from './shop';
 import type { InputFrame } from './types';
 import {
+  CHRISTMAS_BIOME_PALETTE,
   computeNightFactor,
   createDefaultWeatherSettings,
   getEffectiveWeather,
@@ -1328,6 +1330,86 @@ test('Per-mode best scores track Endless, Hardcore, Daily, and Boss Rush indepen
   assert.equal(brRun.modeBestScores.endless, 500);
 });
 
+test('Christmas seasonal theme resolves snow weather, Gift Box pickups (+3 coins), Frost Krampus boss, Rudolph pet, and Holiday Hero trophy', () => {
+  // 1. Weather resolution & palette
+  const wx = { ...createDefaultWeatherSettings(), theme: 'christmas' as const };
+  assert.equal(getEffectiveWeather(wx), 'snow');
+  assert.equal(CHRISTMAS_BIOME_PALETTE.weather, 'snow');
 
+  // 2. Shop: buy Rudolph pet (420C) & Festive Lights holiday trail (140C)
+  let shop = addCoinsToBank(createDefaultShopState(), 600);
+  shop = buyOrEquipPet(shop, 'reindeer');
+  assert.equal(shop.activePet, 'reindeer');
+  assert.ok(shop.unlockedPets.includes('reindeer'));
+  shop = buyOrEquipTrail(shop, 'holiday');
+  assert.equal(shop.activeTrail, 'holiday');
+  assert.ok(shop.unlockedTrails.includes('holiday'));
+  assert.equal(shop.coinsBank, 40);
 
+  // 3. Rudolph pet spawns a Holiday Gift Box and collecting it grants +3 coins & bonus score
+  const st = startNewRun(createInitialState(0, 'title'), {
+    christmasTheme: true,
+    petId: 'reindeer',
+    trailId: 'holiday',
+  });
+  st.petActionTimer = 0.01;
+  const rng = makeSeededRng(2026);
+  stepSimulation(st, 1 / 60, IDLE_INPUT, rng);
+  const gift = st.pickups.find((pk) => pk.kind === 'gift');
+  assert.ok(gift, 'Rudolph pet should spawn a Holiday Gift Box pickup');
+  assert.equal(st.petActionTimer, 15, 'Rudolph cooldown should reset to 15s');
 
+  // Move Gift Box directly onto player to verify collection rewards
+  const coinsBefore = st.coins;
+  const bonusBefore = st.bonusScore;
+  gift.x = st.player.x;
+  gift.y = st.player.y - 12;
+  stepSimulation(st, 1 / 60, IDLE_INPUT, rng);
+  assert.equal(st.coins, coinsBefore + 3, 'Holiday Gift Box must grant +3 coins');
+  assert.ok(st.bonusScore >= bonusBefore + 75, 'Holiday Gift Box must grant >= +75 bonus score');
+
+  // 4. Frost Krampus spawns first in Christmas theme with 5 HP and sets krampusDefeated on KO
+  const boss = spawnBoss(st, 2);
+  assert.equal(boss.kind, 'krampus');
+  assert.equal(boss.name, 'FROST KRAMPUS');
+  assert.equal(boss.maxHp, 5);
+  // Stomp final HP of Frost Krampus
+  boss.hp = 1;
+  boss.phaseTimer = 0.1;
+  boss.x = st.player.x;
+  st.player.y = boss.baseY + 4;
+  st.player.vy = 180;
+  st.player.onGround = false;
+  stepSimulation(st, 1 / 60, IDLE_INPUT, rng);
+  assert.equal(st.boss, null, 'Frost Krampus should be defeated at 0 HP');
+  assert.equal(st.krampusDefeated, true, 'krampusDefeated flag must be set');
+  assert.ok(
+    st.pickups.filter((pk) => pk.kind === 'gift').length >= 2,
+    'Defeating Frost Krampus should drop 2 celebratory Holiday Gift Boxes',
+  );
+
+  // 5. Holiday Hero trophy unlocks & pays +150C reward
+  const { next: achAfter, newlyUnlocked } = evaluateAchievements(
+    createDefaultAchievementsState(),
+    shop,
+    {
+      score: 1600,
+      distance: 450,
+      coins: 30,
+      stomps: 4,
+      level: 2,
+      bossesDefeated: 1,
+      isHardcore: false,
+      isStormOrRain: false,
+      isWinter: false,
+      isChristmas: true,
+      krampusDefeated: true,
+    },
+  );
+  assert.ok(
+    newlyUnlocked.some((a) => a.id === 'holiday_hero'),
+    'HOLIDAY HERO achievement must unlock after Christmas run / Krampus KO',
+  );
+  const { rewardCoins } = claimAchievementReward(achAfter, 'holiday_hero');
+  assert.equal(rewardCoins, 150);
+});
