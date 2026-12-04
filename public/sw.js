@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pixel-stride-pwa-v4.4.0';
+const CACHE_NAME = 'pixel-stride-pwa-v4.5.0';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

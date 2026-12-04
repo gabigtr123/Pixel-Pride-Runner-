@@ -2,7 +2,13 @@
 
 All notable milestones and updates for **Pixel Stride** are documented here.
 
-## [v4.4.0] — Current Stable Release
+## [v4.5.0] — Current Stable Release (Christmas Update)
+- **Christmas Seasonal Level — Santa's Village (Android + Web):** Added a new **`XMAS`** theme in the **Weather & Theme** modal featuring animated **Aurora Borealis**, **Santa's Sleigh & 2 Reindeer** (with blinking Rudolph nose) flying across the starry sky, snow-capped North Pole peaks & candy-striped beacon, twinkling decorated Christmas trees, Santa-hat snowmen, **Santa's Workshop** cabins with rising chimney smoke, and candy-cane floating platforms with holiday bulbs.
+- **Holiday Gift Boxes & Festive Hazard Reskins (Android + Web):** Collect **Holiday Gift Boxes** (`+3` coins, `+75` base score, festive confetti, magnet-attracted) across platforms and coin arcs, while facing festive reskins with identical hitboxes (candy-cane spikes, gingerbread/elf hoppers, winged holiday ornaments, snowy red-brick chimney hearths).
+- **New Mini-Boss — Frost Krampus (`5 HP`):** Prioritized in Christmas Theme with icy-crimson sprite, golden horns, candy-cane staff, frost-ornament Enraged projectiles, and **2 celebratory Gift Boxes** dropped on KO.
+- **8-Bit Christmas Chiptune & Holiday Rewards:** Added a procedural 32-step C-major *Jingle Bells*-inspired chiptune loop, new Pet Companion **`RUDOLPH` (`420C`)** (drops a Holiday Gift Box every `15s` in any theme), **`HOLIDAY` (`FESTIVE LIGHTS`, `140C`)** runner trail, and **`HOLIDAY HERO` (`+150C`)** trophy.
+
+## [v4.4.0] — Physics Pt. 2, Close Call, Spring Pads & Per-Mode Best Scores
 - **Physics Pt. 2 — Stomp High-Bounce, Air-Stomp Chains, Dynamic Landing & Speed Easing (Android + Web):** Hold Jump while stomping enemies or mini-bosses for a Mario-style high bounce, chain consecutive mid-air stomps for escalating `CHAIN xN!` bonus points, feel velocity-scaled landing squash/dust/slam micro-shake, and enjoy smooth speed easing entering and exiting Turbo Dash and Slow-Mo.
 - **Close Call / Near-Miss System & Best Distance Flag (Android + Web):** Earn **`CLOSE CALL! +50`** + combo boosts when clearing active hazards by a hair or ducking cleanly under Swoopers, and race past an animated pixel-art **`BEST` flagpole** planted at your personal distance record (turns emerald with confetti when beaten!).
 - **Spring Pads & Crumbling Platforms (Android + Web):** Added crimson/gold **Spring Pads** that launch you sky-high into 5-coin bonus arcs and cracked **Crumbling Platforms** that tremble for `0.42s` before breaking apart.

@@ -1,0 +1,4 @@
+- Temă nouă de Crăciun (XMAS — Satul lui Moș Crăciun): Auroră Boreală, sania lui Moș Crăciun cu reni, brazi împodobiți, Atelierul lui Moș Crăciun și platforme candy-cane.
+- Cutii Cadou (+3 monede și scor bonus) + obstacole festive cu hitbox-uri identice.
+- Mini-Boss nou: Frost Krampus (5 HP), care lasă 2 Cutii Cadou bonus la KO.
+- Muzică chiptune 8-bit de Crăciun, pet-ul Rudolph (cadou la 15s), trail Holiday și trofeul Holiday Hero.

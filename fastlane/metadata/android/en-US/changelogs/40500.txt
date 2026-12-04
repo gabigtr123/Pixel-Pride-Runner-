@@ -1,0 +1,4 @@
+- New Christmas Seasonal Theme (XMAS — Santa's Village): Aurora Borealis, flying Santa's Sleigh & Reindeer, decorated trees, Santa's Workshop cabins, and candy-cane platforms.
+- Holiday Gift Boxes (+3 coins & bonus score) + festive hazard reskins preserving exact hitboxes.
+- New Mini-Boss: Frost Krampus (5 HP) dropping 2 bonus Gift Boxes on KO.
+- 8-bit Christmas chiptune loop, Rudolph pet (drops Gift Box every 15s), Holiday trail, and Holiday Hero trophy.
