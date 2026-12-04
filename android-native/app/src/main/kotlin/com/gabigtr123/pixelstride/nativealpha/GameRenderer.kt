@@ -1892,7 +1892,7 @@ class GameRenderer(
                 ThemeMode.CHRISTMAS -> PixelSprites.UiIcon.TREE
             }
             val accent = if (mode == ThemeMode.CHRISTMAS) 0xFF78F0A8.toInt() else 0xFFFFE05C.toInt()
-            drawModePill(c, r, label, engine.themeMode == mode, dp, icon = icon, accent = accent)
+            drawModePill(c, r, label, engine.themeMode == mode, dp, icon = icon, accentColor = accent)
             buttons.add(HitButton(act, r))
         }
 
