@@ -766,11 +766,14 @@ test('Native Android 17 config verifies FileProvider, permissions, Game Mode, Pr
   assert.ok(manifest.includes('android:usesCleartextTraffic="false"'));
   assert.ok(manifest.includes('androidx.core.content.FileProvider'));
   assert.ok(manifest.includes('android.permission.ACCESS_COARSE_LOCATION'));
-  assert.ok(manifest.includes('android.permission.ACCESS_FINE_LOCATION'));
+  assert.ok(!manifest.includes('android.permission.ACCESS_FINE_LOCATION'));
+  assert.ok(manifest.includes('android.hardware.location" android:required="false"'));
   assert.ok(manifest.includes('android.hardware.location.gps" android:required="false"'));
+  assert.ok(manifest.includes('android:dataExtractionRules="@xml/data_extraction_rules"'));
   assert.ok(filePaths.includes('<cache-path'));
 
   assert.ok(gradle.includes('compileSdk = 37'));
+  assert.ok(gradle.includes('minSdk = 35'));
   assert.ok(gradle.includes('targetSdk = 37'));
   assert.ok(gradle.includes('applicationId = "com.gabigtr123.pixelstride"'));
   assert.ok(gradle.includes(`versionName = "${pkg.version}"`), 'Android versionName must stay in sync with package.json version');
