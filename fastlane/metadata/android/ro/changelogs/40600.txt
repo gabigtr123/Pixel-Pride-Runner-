@@ -1,0 +1,3 @@
+- Optimizare nativă Android 15+ (API 35): eliminat AppCompat în favoarea ComponentActivity pentru un APK mai mic și pornire mai rapidă.
+- Corecții gameplay și trofee: săritură direct din duck la 60/120Hz, detectare stomp, exploit Ninja Smoke Dash, atacuri Enraged, import atomic Save Code și paginare pe 3 pagini pentru trofeul Holiday Hero.
+- GPU, baterie și UX: fără FBO offscreen, 0Hz pe ecrane statice, scalare tabletă/foldable/21:9, Audio Focus, Predictive Back și suport TalkBack.

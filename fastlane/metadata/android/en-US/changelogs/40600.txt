@@ -1,0 +1,3 @@
+- Android 15+ (API 35) native optimization: dropped AppCompat for ComponentActivity for a leaner APK and faster cold start.
+- Gameplay & Trophy fixes: fixed duck-to-jump cancellation at 60/120Hz, stomp detection, Ninja Smoke Dash exploit, enraged boss high shots, atomic Save Code import, and 3-page Trophy Room for Holiday Hero.
+- GPU, battery & UX: zero offscreen FBOs, 0Hz static-screen parking, responsive tablet/foldable/21:9 scaling, Audio Focus, Predictive Back, and TalkBack accessibility.
