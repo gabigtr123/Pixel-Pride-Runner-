@@ -1,13 +1,10 @@
 package com.gabigtr123.pixelstride.nativealpha
 
 import android.content.SharedPreferences
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
-import kotlin.math.abs
+import java.time.LocalDate
 
 enum class HatId(val label: String, val price: Int) {
     NONE("NO HAT", 0),
@@ -179,7 +176,44 @@ val ALL_ACHIEVEMENTS: List<AchievementDef> = listOf(
     AchievementDef("holiday_hero", "HOLIDAY HERO", "KO Frost Krampus or 1,500+ in Xmas", 150),
 )
 
-class MetaProgressionManager(private val prefs: SharedPreferences) {
+interface KeyValueStore {
+    fun getString(key: String, defaultValue: String? = null): String?
+    fun putString(key: String, value: String)
+}
+
+interface Base64Codec {
+    fun encode(bytes: ByteArray): String
+    fun decode(encoded: String): ByteArray
+}
+
+private class SharedPrefsStore(private val prefs: SharedPreferences) : KeyValueStore {
+    override fun getString(key: String, defaultValue: String?): String? =
+        prefs.getString(key, defaultValue)
+
+    override fun putString(key: String, value: String) {
+        prefs.edit().putString(key, value).apply()
+    }
+}
+
+private object AndroidBase64Codec : Base64Codec {
+    override fun encode(bytes: ByteArray): String =
+        android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+
+    override fun decode(encoded: String): ByteArray =
+        android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+}
+
+class MetaProgressionManager(
+    private val store: KeyValueStore,
+    private val base64: Base64Codec = AndroidBase64Codec,
+    private val todayProvider: () -> LocalDate = { LocalDate.now() },
+) {
+    constructor(prefs: SharedPreferences) : this(
+        store = SharedPrefsStore(prefs),
+        base64 = AndroidBase64Codec,
+        todayProvider = { LocalDate.now() },
+    )
+
     // Wardrobe & Shop 2.0
     val ownedHats = mutableSetOf(HatId.NONE)
     val ownedCapes = mutableSetOf(CapeId.NONE)
@@ -278,41 +312,33 @@ class MetaProgressionManager(private val prefs: SharedPreferences) {
 
     fun completedDailyCount(): Int = dailyMissions.count { it.completed }
 
-    fun todayKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    fun todayKey(): String = todayProvider().toString()
 
-    private fun yesterdayKey(): String {
-        val cal = Calendar.getInstance()
-        cal.add(Calendar.DAY_OF_YEAR, -1)
-        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
-    }
+    private fun yesterdayKey(): String = todayProvider().minusDays(1).toString()
 
-    private fun ensureDailyState() {
+    fun ensureDailyState() {
         val today = todayKey()
+        var dirty = false
         if (lastPlayDate != today) {
             streakDays = if (lastPlayDate == yesterdayKey()) {
                 (streakDays + 1).coerceAtMost(7)
-            } else if (lastPlayDate.isEmpty()) {
-                1
             } else {
                 1
             }
             lastPlayDate = today
+            dirty = true
         }
         if (dailyDate != today || dailyMissions.isEmpty()) {
             dailyDate = today
             dailyMissions.clear()
-            val seed = abs(today.hashCode())
-            val pool = listOf(
-                DailyMissionItem("score", "SCORE 1,500+ IN A RUN", 1500, 0, 60),
-                DailyMissionItem("coins", "COLLECT 25 COINS", 25, 0, 50),
-                DailyMissionItem("stomps", "STOMP 4 HOPPERS", 4, 0, 65),
-                DailyMissionItem("dist", "RUN 250M TOTAL", 250, 0, 55),
-                DailyMissionItem("boss", "DEFEAT 1 MINI-BOSS", 1, 0, 100),
-            )
+            val seed = today.hashCode().mod(DAILY_MISSION_POOL.size)
             for (i in 0 until 3) {
-                val item = pool[(seed + i * 2) % pool.size]
+                val item = DAILY_MISSION_POOL[(seed + i * 2).mod(DAILY_MISSION_POOL.size)]
                 dailyMissions.add(item.copy())
             }
+            dirty = true
+        }
+        if (dirty) {
             save()
         }
     }
@@ -328,6 +354,33 @@ class MetaProgressionManager(private val prefs: SharedPreferences) {
         return Triple(headStart, extraHeart, doubleCoins)
     }
 
+    fun buildRunLoadout(mode: GameMode): RunLoadout {
+        ensureDailyState()
+        val isHardcore = mode == GameMode.HARDCORE
+        val (headStart, extraHeart, doubleCoins) = consumeRunBoosters(isHardcore = isHardcore)
+        val streak = streakDays
+        val magnetBonus = upgradeLevel(UpgradeId.MAGNET_DURATION) * MAGNET_UPGRADE_STEP_SEC
+        return RunLoadout(
+            maxJumps = if (hasGadget(GadgetId.TRIPLE_JUMP)) 3 else 2,
+            extraHearts = if (extraHeart && !isHardcore) 1 else 0,
+            startShield = hasGadget(GadgetId.SHIELD_START) || streak >= 3,
+            secondWindReady = hasGadget(GadgetId.SECOND_WIND),
+            gadgetMagnetActive = hasGadget(GadgetId.COIN_MAGNET),
+            gadgetScoreBoostActive = hasGadget(GadgetId.SCORE_BOOST),
+            doubleCoins = doubleCoins,
+            startTurboSec = if (headStart) GameEngine.TURBO_DASH_DURATION else 0f,
+            startMagnetSec = if (streak >= 5) STREAK_MAGNET_BASE_SEC + magnetBonus else 0f,
+            startingScore = if (streak >= 2) STREAK_SCORE_BONUS else 0f,
+            magnetBonusSec = magnetBonus,
+            coinValueMult = 1f + upgradeLevel(UpgradeId.COIN_VALUE) * COIN_UPGRADE_STEP_MULT,
+            invulnBonusSec = upgradeLevel(UpgradeId.SHIELD_INVULN) * INVULN_UPGRADE_STEP_SEC,
+            hat = equippedHat,
+            cape = equippedCape,
+            trailId = equippedTrail,
+            customHero = customHero,
+        )
+    }
+
     fun recordRunCompleted(snap: RunSnapshot) {
         ensureDailyState()
         careerRuns++
@@ -336,17 +389,19 @@ class MetaProgressionManager(private val prefs: SharedPreferences) {
         careerStomps += snap.stomps
         careerBosses += snap.bossesDefeated
 
-        // Top-5 Leaderboard
-        topScores.add(
-            LeaderboardEntry(
-                score = snap.score,
-                hero = snap.hero.displayName,
-                mode = snap.mode.shortLabel,
-                date = todayKey().substring(5),
-            ),
-        )
-        topScores.sortByDescending { it.score }
-        while (topScores.size > 5) topScores.removeAt(topScores.lastIndex)
+        // Top-5 Leaderboard (skip 0-score runs)
+        if (snap.score > 0) {
+            topScores.add(
+                LeaderboardEntry(
+                    score = snap.score,
+                    hero = snap.hero.displayName,
+                    mode = snap.mode.shortLabel,
+                    date = todayKey().substring(5),
+                ),
+            )
+            topScores.sortByDescending { it.score }
+            while (topScores.size > 5) topScores.removeAt(topScores.lastIndex)
+        }
 
         // Daily Mission Progress
         for (m in dailyMissions) {
@@ -360,7 +415,7 @@ class MetaProgressionManager(private val prefs: SharedPreferences) {
             }
         }
 
-        // Evaluate 12 Trophies
+        // Evaluate 13 Trophies
         newlyUnlockedTrophies.clear()
         val wardrobeOwnedCount = (ownedHats.size - 1) + (ownedCapes.size - 1) + (ownedTrails.size - 1)
         val checks = mapOf(
@@ -489,188 +544,340 @@ class MetaProgressionManager(private val prefs: SharedPreferences) {
         if (ownedPets.any { it != PetId.NONE }) unlockedTrophies.add("pet_lover")
     }
 
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("ownedHats", JSONArray().apply { for (h in ownedHats) put(h.name) })
+        put("ownedCapes", JSONArray().apply { for (c in ownedCapes) put(c.name) })
+        put("ownedPets", JSONArray().apply { for (p in ownedPets) put(p.name) })
+        put("ownedTrails", JSONArray().apply { for (t in ownedTrails) put(t.name) })
+        put("ownedGadgets", JSONArray().apply { for (g in ownedGadgets) put(g.name) })
+        put("equippedGadgets", JSONArray().apply { for (g in equippedGadgets) put(g.name) })
+        put("thirdSlotUnlocked", thirdSlotUnlocked)
+        put("equippedHat", equippedHat.name)
+        put("equippedCape", equippedCape.name)
+        put("equippedTrail", equippedTrail.name)
+        put("uMag", upgradeLevel(UpgradeId.MAGNET_DURATION))
+        put("uCoin", upgradeLevel(UpgradeId.COIN_VALUE))
+        put("uInvuln", upgradeLevel(UpgradeId.SHIELD_INVULN))
+        put("bHead", boosters[BoosterId.HEAD_START] ?: 0)
+        put("bHeart", boosters[BoosterId.EXTRA_HEART] ?: 0)
+        put("bCoins", boosters[BoosterId.DOUBLE_COINS] ?: 0)
+        put("cHair", customHero.hairIndex)
+        put("cTunic", customHero.tunicIndex)
+        put("cScarf", customHero.scarfIndex)
+        put("cBoots", customHero.bootsIndex)
+        put("cFemale", customHero.isFemale)
+        put("cSkin", customHero.skinIndex)
+        put("streakDays", streakDays)
+        put("lastPlayDate", lastPlayDate)
+        put("dailyDate", dailyDate)
+        put(
+            "dailyMissions",
+            JSONArray().apply {
+                for (m in dailyMissions) {
+                    put(
+                        JSONObject().apply {
+                            put("id", m.id)
+                            put("title", m.title)
+                            put("target", m.target)
+                            put("progress", m.progress)
+                            put("reward", m.rewardCoins)
+                            put("claimed", m.claimed)
+                        },
+                    )
+                }
+            },
+        )
+        put("unlockedTrophies", JSONArray().apply { for (t in unlockedTrophies) put(t) })
+        put("claimedTrophies", JSONArray().apply { for (t in claimedTrophies) put(t) })
+        put("careerRuns", careerRuns)
+        put("careerDistance", careerDistance)
+        put("careerCoins", careerCoins)
+        put("careerStomps", careerStomps)
+        put("careerBosses", careerBosses)
+        put(
+            "topScores",
+            JSONArray().apply {
+                for (e in topScores) {
+                    put(
+                        JSONObject().apply {
+                            put("score", e.score)
+                            put("hero", e.hero)
+                            put("mode", e.mode)
+                            put("date", e.date)
+                        },
+                    )
+                }
+            },
+        )
+    }
+
     fun save() {
-        val root = JSONObject().apply {
-            put("ownedHats", JSONArray(ownedHats.map { it.name }))
-            put("ownedCapes", JSONArray(ownedCapes.map { it.name }))
-            put("ownedPets", JSONArray(ownedPets.map { it.name }))
-            put("ownedTrails", JSONArray(ownedTrails.map { it.name }))
-            put("ownedGadgets", JSONArray(ownedGadgets.map { it.name }))
-            put("equippedGadgets", JSONArray(equippedGadgets.map { it.name }))
-            put("thirdSlotUnlocked", thirdSlotUnlocked)
-            put("equippedHat", equippedHat.name)
-            put("equippedCape", equippedCape.name)
-            put("equippedTrail", equippedTrail.name)
-            put("uMag", upgradeLevel(UpgradeId.MAGNET_DURATION))
-            put("uCoin", upgradeLevel(UpgradeId.COIN_VALUE))
-            put("uInvuln", upgradeLevel(UpgradeId.SHIELD_INVULN))
-            put("bHead", boosters[BoosterId.HEAD_START] ?: 0)
-            put("bHeart", boosters[BoosterId.EXTRA_HEART] ?: 0)
-            put("bCoins", boosters[BoosterId.DOUBLE_COINS] ?: 0)
-            put("cHair", customHero.hairIndex)
-            put("cTunic", customHero.tunicIndex)
-            put("cScarf", customHero.scarfIndex)
-            put("cBoots", customHero.bootsIndex)
-            put("cFemale", customHero.isFemale)
-            put("cSkin", customHero.skinIndex)
-            put("streakDays", streakDays)
-            put("lastPlayDate", lastPlayDate)
-            put("dailyDate", dailyDate)
-            put(
-                "dailyMissions",
-                JSONArray().apply {
-                    for (m in dailyMissions) {
-                        put(
-                            JSONObject().apply {
-                                put("id", m.id)
-                                put("title", m.title)
-                                put("target", m.target)
-                                put("progress", m.progress)
-                                put("reward", m.rewardCoins)
-                                put("claimed", m.claimed)
-                            },
-                        )
-                    }
-                },
-            )
-            put("unlockedTrophies", JSONArray(unlockedTrophies.toList()))
-            put("claimedTrophies", JSONArray(claimedTrophies.toList()))
-            put("careerRuns", careerRuns)
-            put("careerDistance", careerDistance)
-            put("careerCoins", careerCoins)
-            put("careerStomps", careerStomps)
-            put("careerBosses", careerBosses)
-            put(
-                "topScores",
-                JSONArray().apply {
-                    for (e in topScores) {
-                        put(
-                            JSONObject().apply {
-                                put("score", e.score)
-                                put("hero", e.hero)
-                                put("mode", e.mode)
-                                put("date", e.date)
-                            },
-                        )
-                    }
-                },
-            )
+        store.putString(META_JSON_KEY, toJson().toString())
+    }
+
+    private data class ParsedMetaState(
+        val ownedHats: Set<HatId>,
+        val ownedCapes: Set<CapeId>,
+        val ownedPets: Set<PetId>,
+        val ownedTrails: Set<TrailId>,
+        val ownedGadgets: Set<GadgetId>,
+        val equippedGadgets: List<GadgetId>,
+        val thirdSlotUnlocked: Boolean,
+        val equippedHat: HatId,
+        val equippedCape: CapeId,
+        val equippedTrail: TrailId,
+        val upgradeLevels: Map<UpgradeId, Int>,
+        val boosters: Map<BoosterId, Int>,
+        val customHero: CustomHeroConfig,
+        val streakDays: Int,
+        val lastPlayDate: String,
+        val dailyDate: String,
+        val dailyMissions: List<DailyMissionItem>,
+        val unlockedTrophies: Set<String>,
+        val claimedTrophies: Set<String>,
+        val careerRuns: Int,
+        val careerDistance: Int,
+        val careerCoins: Int,
+        val careerStomps: Int,
+        val careerBosses: Int,
+        val topScores: List<LeaderboardEntry>,
+    )
+
+    private fun parseMetaJson(raw: String): ParsedMetaState {
+        val j = JSONObject(raw)
+
+        val parsedHats = mutableSetOf(HatId.NONE)
+        j.optJSONArray("ownedHats")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val name = arr.opt(i) as? String ?: continue
+                runCatching { parsedHats.add(HatId.valueOf(name)) }
+            }
         }
-        prefs.edit().putString("meta_v4_json", root.toString()).apply()
+
+        val parsedCapes = mutableSetOf(CapeId.NONE)
+        j.optJSONArray("ownedCapes")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val name = arr.opt(i) as? String ?: continue
+                runCatching { parsedCapes.add(CapeId.valueOf(name)) }
+            }
+        }
+
+        val parsedPets = mutableSetOf(PetId.NONE)
+        j.optJSONArray("ownedPets")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val name = arr.opt(i) as? String ?: continue
+                runCatching { parsedPets.add(PetId.valueOf(name)) }
+            }
+        }
+
+        val parsedTrails = mutableSetOf(TrailId.CLASSIC)
+        j.optJSONArray("ownedTrails")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val name = arr.opt(i) as? String ?: continue
+                runCatching { parsedTrails.add(TrailId.valueOf(name)) }
+            }
+        }
+
+        val parsedOwnedGadgets = mutableSetOf<GadgetId>()
+        j.optJSONArray("ownedGadgets")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val name = arr.opt(i) as? String ?: continue
+                runCatching { parsedOwnedGadgets.add(GadgetId.valueOf(name)) }
+            }
+        }
+
+        val parsedThirdSlot = j.optBoolean("thirdSlotUnlocked", false)
+        val maxSlots = if (parsedThirdSlot) 3 else 2
+        val parsedEquippedGadgets = mutableListOf<GadgetId>()
+        j.optJSONArray("equippedGadgets")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val name = arr.opt(i) as? String ?: continue
+                val g = runCatching { GadgetId.valueOf(name) }.getOrNull() ?: continue
+                if (parsedOwnedGadgets.contains(g) && !parsedEquippedGadgets.contains(g) && parsedEquippedGadgets.size < maxSlots) {
+                    parsedEquippedGadgets.add(g)
+                }
+            }
+        }
+
+        val loadedHat = (j.opt("equippedHat") as? String)?.let { runCatching { HatId.valueOf(it) }.getOrNull() } ?: HatId.NONE
+        val parsedEquippedHat = if (parsedHats.contains(loadedHat)) loadedHat else HatId.NONE
+
+        val loadedCape = (j.opt("equippedCape") as? String)?.let { runCatching { CapeId.valueOf(it) }.getOrNull() } ?: CapeId.NONE
+        val parsedEquippedCape = if (parsedCapes.contains(loadedCape)) loadedCape else CapeId.NONE
+
+        val loadedTrail = (j.opt("equippedTrail") as? String)?.let { runCatching { TrailId.valueOf(it) }.getOrNull() } ?: TrailId.CLASSIC
+        val parsedEquippedTrail = if (parsedTrails.contains(loadedTrail)) loadedTrail else TrailId.CLASSIC
+
+        val parsedUpgrades = mapOf(
+            UpgradeId.MAGNET_DURATION to j.optInt("uMag", 0).coerceIn(0, UpgradeId.MAGNET_DURATION.maxLevel),
+            UpgradeId.COIN_VALUE to j.optInt("uCoin", 0).coerceIn(0, UpgradeId.COIN_VALUE.maxLevel),
+            UpgradeId.SHIELD_INVULN to j.optInt("uInvuln", 0).coerceIn(0, UpgradeId.SHIELD_INVULN.maxLevel),
+        )
+        val parsedBoosters = mapOf(
+            BoosterId.HEAD_START to j.optInt("bHead", 0).coerceAtLeast(0),
+            BoosterId.EXTRA_HEART to j.optInt("bHeart", 0).coerceAtLeast(0),
+            BoosterId.DOUBLE_COINS to j.optInt("bCoins", 0).coerceAtLeast(0),
+        )
+        val parsedCustomHero = CustomHeroConfig(
+            hairIndex = j.optInt("cHair", 0).coerceIn(0, CustomHeroConfig.HAIR_COLORS.lastIndex),
+            tunicIndex = j.optInt("cTunic", 0).coerceIn(0, CustomHeroConfig.TUNIC_COLORS.lastIndex),
+            scarfIndex = j.optInt("cScarf", 0).coerceIn(0, CustomHeroConfig.SCARF_COLORS.lastIndex),
+            bootsIndex = j.optInt("cBoots", 0).coerceIn(0, CustomHeroConfig.BOOTS_COLORS.lastIndex),
+            isFemale = j.optBoolean("cFemale", false),
+            skinIndex = j.optInt("cSkin", 0).coerceIn(0, CustomHeroConfig.SKIN_COLORS.lastIndex),
+        )
+        val parsedStreakDays = j.optInt("streakDays", 1).coerceIn(1, 7)
+        val parsedLastPlayDate = (j.opt("lastPlayDate") as? String) ?: ""
+        val parsedDailyDate = (j.opt("dailyDate") as? String) ?: ""
+
+        val parsedMissions = mutableListOf<DailyMissionItem>()
+        j.optJSONArray("dailyMissions")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = (o.opt("id") as? String)?.takeIf { it.isNotEmpty() } ?: continue
+                val title = (o.opt("title") as? String)?.takeIf { it.isNotEmpty() } ?: continue
+                val target = o.optInt("target", -1)
+                val progress = o.optInt("progress", -1)
+                val reward = o.optInt("reward", -1)
+                if (target < 1 || progress < 0 || reward < 0) continue
+                parsedMissions.add(
+                    DailyMissionItem(
+                        id = id,
+                        title = title,
+                        target = target,
+                        progress = progress.coerceAtMost(target),
+                        rewardCoins = reward,
+                        claimed = o.optBoolean("claimed", false),
+                    ),
+                )
+            }
+        }
+
+        val parsedUnlocked = mutableSetOf<String>()
+        j.optJSONArray("unlockedTrophies")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val id = (arr.opt(i) as? String)?.takeIf { it.isNotEmpty() } ?: continue
+                parsedUnlocked.add(id)
+            }
+        }
+        val parsedClaimed = mutableSetOf<String>()
+        j.optJSONArray("claimedTrophies")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val id = (arr.opt(i) as? String)?.takeIf { it.isNotEmpty() } ?: continue
+                if (parsedUnlocked.contains(id)) parsedClaimed.add(id)
+            }
+        }
+
+        val parsedCareerRuns = j.optInt("careerRuns", 0).coerceAtLeast(0)
+        val parsedCareerDistance = j.optInt("careerDistance", 0).coerceAtLeast(0)
+        val parsedCareerCoins = j.optInt("careerCoins", 0).coerceAtLeast(0)
+        val parsedCareerStomps = j.optInt("careerStomps", 0).coerceAtLeast(0)
+        val parsedCareerBosses = j.optInt("careerBosses", 0).coerceAtLeast(0)
+
+        val parsedTopScores = mutableListOf<LeaderboardEntry>()
+        j.optJSONArray("topScores")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val score = o.optInt("score", -1)
+                val hero = (o.opt("hero") as? String)?.takeIf { it.isNotEmpty() } ?: continue
+                val mode = (o.opt("mode") as? String)?.takeIf { it.isNotEmpty() } ?: continue
+                val date = (o.opt("date") as? String) ?: ""
+                if (score <= 0) continue
+                parsedTopScores.add(
+                    LeaderboardEntry(
+                        score = score,
+                        hero = hero,
+                        mode = mode,
+                        date = date,
+                    ),
+                )
+            }
+        }
+        parsedTopScores.sortByDescending { it.score }
+        while (parsedTopScores.size > 5) parsedTopScores.removeAt(parsedTopScores.lastIndex)
+
+        return ParsedMetaState(
+            ownedHats = parsedHats,
+            ownedCapes = parsedCapes,
+            ownedPets = parsedPets,
+            ownedTrails = parsedTrails,
+            ownedGadgets = parsedOwnedGadgets,
+            equippedGadgets = parsedEquippedGadgets,
+            thirdSlotUnlocked = parsedThirdSlot,
+            equippedHat = parsedEquippedHat,
+            equippedCape = parsedEquippedCape,
+            equippedTrail = parsedEquippedTrail,
+            upgradeLevels = parsedUpgrades,
+            boosters = parsedBoosters,
+            customHero = parsedCustomHero,
+            streakDays = parsedStreakDays,
+            lastPlayDate = parsedLastPlayDate,
+            dailyDate = parsedDailyDate,
+            dailyMissions = parsedMissions,
+            unlockedTrophies = parsedUnlocked,
+            claimedTrophies = parsedClaimed,
+            careerRuns = parsedCareerRuns,
+            careerDistance = parsedCareerDistance,
+            careerCoins = parsedCareerCoins,
+            careerStomps = parsedCareerStomps,
+            careerBosses = parsedCareerBosses,
+            topScores = parsedTopScores,
+        )
+    }
+
+    private fun applyParsedState(state: ParsedMetaState) {
+        ownedHats.clear()
+        ownedHats.addAll(state.ownedHats)
+        ownedCapes.clear()
+        ownedCapes.addAll(state.ownedCapes)
+        ownedPets.clear()
+        ownedPets.addAll(state.ownedPets)
+        ownedTrails.clear()
+        ownedTrails.addAll(state.ownedTrails)
+        ownedGadgets.clear()
+        ownedGadgets.addAll(state.ownedGadgets)
+        equippedGadgets.clear()
+        equippedGadgets.addAll(state.equippedGadgets)
+        thirdSlotUnlocked = state.thirdSlotUnlocked
+        equippedHat = state.equippedHat
+        equippedCape = state.equippedCape
+        equippedTrail = state.equippedTrail
+        upgradeLevels.clear()
+        upgradeLevels.putAll(state.upgradeLevels)
+        boosters.clear()
+        boosters.putAll(state.boosters)
+        customHero = state.customHero
+        streakDays = state.streakDays
+        lastPlayDate = state.lastPlayDate
+        dailyDate = state.dailyDate
+        dailyMissions.clear()
+        dailyMissions.addAll(state.dailyMissions)
+        unlockedTrophies.clear()
+        unlockedTrophies.addAll(state.unlockedTrophies)
+        claimedTrophies.clear()
+        claimedTrophies.addAll(state.claimedTrophies)
+        careerRuns = state.careerRuns
+        careerDistance = state.careerDistance
+        careerCoins = state.careerCoins
+        careerStomps = state.careerStomps
+        careerBosses = state.careerBosses
+        topScores.clear()
+        topScores.addAll(state.topScores)
     }
 
     private fun load() {
-        val raw = prefs.getString("meta_v4_json", null) ?: return
+        val raw = store.getString(META_JSON_KEY, null) ?: return
         try {
-            val j = JSONObject(raw)
-            ownedHats.clear()
-            ownedHats.add(HatId.NONE)
-            ownedCapes.clear()
-            ownedCapes.add(CapeId.NONE)
-            ownedPets.clear()
-            ownedPets.add(PetId.NONE)
-            ownedTrails.clear()
-            ownedTrails.add(TrailId.CLASSIC)
-            ownedGadgets.clear()
-            equippedGadgets.clear()
-            unlockedTrophies.clear()
-            claimedTrophies.clear()
-
-            j.optJSONArray("ownedHats")?.let { arr ->
-                for (i in 0 until arr.length()) runCatching { ownedHats.add(HatId.valueOf(arr.getString(i))) }
-            }
-            j.optJSONArray("ownedCapes")?.let { arr ->
-                for (i in 0 until arr.length()) runCatching { ownedCapes.add(CapeId.valueOf(arr.getString(i))) }
-            }
-            j.optJSONArray("ownedPets")?.let { arr ->
-                for (i in 0 until arr.length()) runCatching { ownedPets.add(PetId.valueOf(arr.getString(i))) }
-            }
-            j.optJSONArray("ownedTrails")?.let { arr ->
-                for (i in 0 until arr.length()) runCatching { ownedTrails.add(TrailId.valueOf(arr.getString(i))) }
-            }
-            j.optJSONArray("ownedGadgets")?.let { arr ->
-                for (i in 0 until arr.length()) runCatching { ownedGadgets.add(GadgetId.valueOf(arr.getString(i))) }
-            }
-            j.optJSONArray("equippedGadgets")?.let { arr ->
-                for (i in 0 until arr.length()) runCatching { equippedGadgets.add(GadgetId.valueOf(arr.getString(i))) }
-            }
-            thirdSlotUnlocked = j.optBoolean("thirdSlotUnlocked", false)
-            equippedGadgets.retainAll(ownedGadgets)
-            while (equippedGadgets.size > maxGadgetSlots()) {
-                equippedGadgets.removeAt(equippedGadgets.lastIndex)
-            }
-            val loadedHat = runCatching { HatId.valueOf(j.optString("equippedHat", "NONE")) }.getOrDefault(HatId.NONE)
-            equippedHat = if (ownedHats.contains(loadedHat)) loadedHat else HatId.NONE
-            val loadedCape = runCatching { CapeId.valueOf(j.optString("equippedCape", "NONE")) }.getOrDefault(CapeId.NONE)
-            equippedCape = if (ownedCapes.contains(loadedCape)) loadedCape else CapeId.NONE
-            val loadedTrail = runCatching { TrailId.valueOf(j.optString("equippedTrail", "CLASSIC")) }.getOrDefault(TrailId.CLASSIC)
-            equippedTrail = if (ownedTrails.contains(loadedTrail)) loadedTrail else TrailId.CLASSIC
-            upgradeLevels[UpgradeId.MAGNET_DURATION] = j.optInt("uMag", 0).coerceIn(0, UpgradeId.MAGNET_DURATION.maxLevel)
-            upgradeLevels[UpgradeId.COIN_VALUE] = j.optInt("uCoin", 0).coerceIn(0, UpgradeId.COIN_VALUE.maxLevel)
-            upgradeLevels[UpgradeId.SHIELD_INVULN] = j.optInt("uInvuln", 0).coerceIn(0, UpgradeId.SHIELD_INVULN.maxLevel)
-            boosters[BoosterId.HEAD_START] = j.optInt("bHead", 0).coerceAtLeast(0)
-            boosters[BoosterId.EXTRA_HEART] = j.optInt("bHeart", 0).coerceAtLeast(0)
-            boosters[BoosterId.DOUBLE_COINS] = j.optInt("bCoins", 0).coerceAtLeast(0)
-            customHero = CustomHeroConfig(
-                hairIndex = j.optInt("cHair", 0).coerceIn(0, CustomHeroConfig.HAIR_COLORS.lastIndex),
-                tunicIndex = j.optInt("cTunic", 0).coerceIn(0, CustomHeroConfig.TUNIC_COLORS.lastIndex),
-                scarfIndex = j.optInt("cScarf", 0).coerceIn(0, CustomHeroConfig.SCARF_COLORS.lastIndex),
-                bootsIndex = j.optInt("cBoots", 0).coerceIn(0, CustomHeroConfig.BOOTS_COLORS.lastIndex),
-                isFemale = j.optBoolean("cFemale", false),
-                skinIndex = j.optInt("cSkin", 0).coerceIn(0, CustomHeroConfig.SKIN_COLORS.lastIndex),
-            )
-            streakDays = j.optInt("streakDays", 1).coerceIn(1, 7)
-            lastPlayDate = j.optString("lastPlayDate", "")
-            dailyDate = j.optString("dailyDate", "")
-            dailyMissions.clear()
-            j.optJSONArray("dailyMissions")?.let { arr ->
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    dailyMissions.add(
-                        DailyMissionItem(
-                            id = o.getString("id"),
-                            title = o.getString("title"),
-                            target = o.getInt("target").coerceAtLeast(1),
-                            progress = o.getInt("progress").coerceAtLeast(0),
-                            rewardCoins = o.getInt("reward").coerceAtLeast(0),
-                            claimed = o.optBoolean("claimed", false),
-                        ),
-                    )
-                }
-            }
-            j.optJSONArray("unlockedTrophies")?.let { arr ->
-                for (i in 0 until arr.length()) unlockedTrophies.add(arr.getString(i))
-            }
-            j.optJSONArray("claimedTrophies")?.let { arr ->
-                for (i in 0 until arr.length()) claimedTrophies.add(arr.getString(i))
-            }
-            claimedTrophies.retainAll(unlockedTrophies)
-            careerRuns = j.optInt("careerRuns", 0).coerceAtLeast(0)
-            careerDistance = j.optInt("careerDistance", 0).coerceAtLeast(0)
-            careerCoins = j.optInt("careerCoins", 0).coerceAtLeast(0)
-            careerStomps = j.optInt("careerStomps", 0).coerceAtLeast(0)
-            careerBosses = j.optInt("careerBosses", 0).coerceAtLeast(0)
-            topScores.clear()
-            j.optJSONArray("topScores")?.let { arr ->
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    topScores.add(
-                        LeaderboardEntry(
-                            score = o.getInt("score").coerceAtLeast(0),
-                            hero = o.getString("hero"),
-                            mode = o.getString("mode"),
-                            date = o.getString("date"),
-                        ),
-                    )
-                }
-            }
-        } catch (_: Throwable) {
-            // Keep clean defaults if corrupt
+            val state = parseMetaJson(raw)
+            applyParsedState(state)
+        } catch (e: Exception) {
+            logWarn("Failed to load meta progression JSON; keeping defaults", e)
         }
     }
 
     fun exportSaveCode(engine: GameEngine): String {
-        save()
+        val metaStr = toJson().toString()
+        store.putString(META_JSON_KEY, metaStr)
         val payload = JSONObject().apply {
             put("v", 425)
             put("best", engine.bestScore)
@@ -684,9 +891,9 @@ class MetaProgressionManager(private val prefs: SharedPreferences) {
             put("hero", engine.hero.name)
             put("pet", engine.pet.name)
             put("mode", engine.mode.name)
-            put("meta", prefs.getString("meta_v4_json", "{}"))
+            put("meta", metaStr)
         }.toString()
-        val b64 = android.util.Base64.encodeToString(payload.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+        val b64 = base64.encode(payload.toByteArray(Charsets.UTF_8))
         return "PS4:$b64"
     }
 
@@ -694,48 +901,108 @@ class MetaProgressionManager(private val prefs: SharedPreferences) {
         val trimmed = raw.trim()
         if (!trimmed.startsWith("PS4:")) return "INVALID SAVE CODE!"
         return try {
-            val bytes = android.util.Base64.decode(trimmed.removePrefix("PS4:"), android.util.Base64.DEFAULT)
+            val bytes = base64.decode(trimmed.removePrefix("PS4:"))
             val obj = JSONObject(String(bytes, Charsets.UTF_8))
+
+            // Validate and parse everything into temporaries BEFORE mutating store, meta, or engine
             val best = obj.optInt("best", engine.bestScore).coerceAtLeast(0)
             val bestDist = obj.optInt("bestDist", engine.bestDistance).coerceAtLeast(0)
             val coins = obj.optInt("coins", engine.totalCoins).coerceAtLeast(0)
-            val metaJson = obj.optString("meta", "")
-            if (metaJson.isNotEmpty()) {
-                // Validate JSON before overwriting
-                JSONObject(metaJson)
-                prefs.edit().putString("meta_v4_json", metaJson).apply()
-                load()
-                ensureDailyState()
+
+            val metaRaw = if (obj.has("meta") && !obj.isNull("meta")) {
+                when (val rawVal = obj.get("meta")) {
+                    is String -> rawVal
+                    is JSONObject -> rawVal.toString()
+                    else -> throw IllegalArgumentException("Invalid meta payload type")
+                }
+            } else {
+                ""
             }
-            engine.bestScore = best
-            engine.bestDistance = bestDist
+            val parsedMeta = if (metaRaw.isNotEmpty()) parseMetaJson(metaRaw) else null
+
+            val parsedModeBests = mutableMapOf<GameMode, Int>()
             val modeBestObj = obj.optJSONObject("modeBest")
             if (modeBestObj != null) {
                 for (m in GameMode.entries) {
-                    engine.modeBestScores[m] = modeBestObj.optInt(m.name, engine.bestScoreForMode(m)).coerceAtLeast(0)
+                    parsedModeBests[m] = modeBestObj.optInt(m.name, 0).coerceAtLeast(0)
                 }
+            } else {
+                for (m in GameMode.entries) {
+                    parsedModeBests[m] = if (m == GameMode.ENDLESS) best else 0
+                }
+            }
+            val reconciledBest = maxOf(best, parsedModeBests.values.maxOrNull() ?: 0)
+
+            val parsedHero = (obj.opt("hero") as? String)?.takeIf { it.isNotEmpty() }?.let { h ->
+                runCatching { HeroId.valueOf(h) }.getOrNull()
+            }
+            val parsedPet = (obj.opt("pet") as? String)?.takeIf { it.isNotEmpty() }?.let { p ->
+                runCatching { PetId.valueOf(p) }.getOrNull()
+            }
+            val parsedMode = (obj.opt("mode") as? String)?.takeIf { it.isNotEmpty() }?.let { m ->
+                runCatching { GameMode.valueOf(m) }.getOrNull()
+            }
+
+            // All parsing succeeded; now commit atomically
+            if (parsedMeta != null) {
+                applyParsedState(parsedMeta)
+                ensureDailyState()
+                save()
+            }
+            engine.bestScore = reconciledBest
+            engine.bestDistance = bestDist
+            for (m in GameMode.entries) {
+                engine.modeBestScores[m] = parsedModeBests[m] ?: 0
             }
             engine.totalCoins = coins
-            obj.optString("hero", "").takeIf { it.isNotEmpty() }?.let { h ->
-                runCatching { engine.hero = HeroId.valueOf(h) }
+            if (parsedHero != null) {
+                engine.hero = parsedHero
             }
-            obj.optString("pet", "").takeIf { it.isNotEmpty() }?.let { p ->
-                runCatching {
-                    val parsedPet = PetId.valueOf(p)
-                    engine.pet = if (ownedPets.contains(parsedPet)) parsedPet else PetId.NONE
-                }
+            if (parsedPet != null) {
+                engine.pet = if (ownedPets.contains(parsedPet)) parsedPet else PetId.NONE
             }
             if (!ownedPets.contains(engine.pet)) engine.pet = PetId.NONE
-            obj.optString("mode", "").takeIf { it.isNotEmpty() }?.let { m ->
-                runCatching { engine.mode = GameMode.valueOf(m) }
+            if (parsedMode != null) {
+                engine.mode = parsedMode
             }
             engine.hat = equippedHat
             engine.cape = equippedCape
             engine.trailId = equippedTrail
             engine.customHero = customHero
             "SAVE RESTORED! (${coins}C)"
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            logWarn("Failed to import save code", e)
             "INVALID SAVE CODE!"
         }
     }
+
+    private fun logWarn(msg: String, e: Exception) {
+        try {
+            Log.w(TAG, msg, e)
+        } catch (_: RuntimeException) {
+            // android.util.Log is stubbed in JVM unit tests
+        }
+    }
+
+    companion object {
+        private const val TAG = "MetaProgression"
+        const val META_JSON_KEY = "meta_v4_json"
+        const val STREAK_SCORE_BONUS = 150f
+        const val STREAK_MAGNET_BASE_SEC = 8f
+        const val MAGNET_UPGRADE_STEP_SEC = 3f
+        const val COIN_UPGRADE_STEP_MULT = 0.20f
+        const val INVULN_UPGRADE_STEP_SEC = 0.4f
+
+        private val DAILY_MISSION_POOL = listOf(
+            DailyMissionItem("score", "SCORE 1,500+ IN A RUN", 1500, 0, 60),
+            DailyMissionItem("coins", "COLLECT 25 COINS", 25, 0, 50),
+            DailyMissionItem("stomps", "STOMP 4 HOPPERS", 4, 0, 65),
+            DailyMissionItem("dist", "RUN 250M TOTAL", 250, 0, 55),
+            DailyMissionItem("boss", "DEFEAT 1 MINI-BOSS", 1, 0, 100),
+        )
+    }
+}
+
+fun GameEngine.startNewRun(meta: MetaProgressionManager?) {
+    startNewRun(meta?.buildRunLoadout(mode) ?: RunLoadout.DEFAULT)
 }

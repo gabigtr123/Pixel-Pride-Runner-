@@ -2,8 +2,8 @@ Pixel Stride este un endless runner 8-bit rapid și ușor, construit nativ în K
 
 Funcționalități:
 - 6 eroi jucabili și Hero Creator: Joacă cu Stride, Lily, Pixel Knight (4 inimi), Shadow Ninja (dublu salt Smoke Dash), Astro Bot (planare în aer) sau creează-ți propriul erou personalizat.
-- Pixel Shop și animăluțe: Deblochează pălării, pelerine, jetpack-uri, aripi, urme de alergare, upgrade-uri permanente, gadgeturi (Triple Jump, Second Wind) și 3 companioni (Pixel Fox, Frost Owl, Mini Dragon).
-- 4 moduri de joc și mini-boși: Joacă Endless, Daily Seed, Hardcore (1 HP, recompense 2x) sau Boss Rush și înfruntă 4 mini-boși retro (Iron Beetle, Sand Golem, Neon Drone, Crystal Wyrm).
-- Lumi dinamice și vreme live: Aleargă prin 5 lumi pixelate și 7 biomuri cu ciclu Zi/Noapte, temă de iarnă și sincronizare opțională cu vremea locală prin Open-Meteo.
-- Trofee și Run Cards: Deblochează 12 realizări, completează misiuni zilnice cu bonusuri de serie pe 7 zile și exportă carduri PNG 640x900 cu rezultatele tale.
+- Pixel Shop și animăluțe: Deblochează pălării, pelerine, jetpack-uri, aripi, urme de alergare (inclusiv Holiday), upgrade-uri permanente, gadgeturi (Triple Jump, Second Wind) și 4 companioni (Pixel Fox, Frost Owl, Rudolph, Mini Dragon).
+- 4 moduri de joc și 5 mini-boși: Joacă Endless, Daily Seed, Hardcore (1 HP, recompense 2x) sau Boss Rush și înfruntă 5 mini-boși retro (Iron Beetle, Sand Golem, Neon Drone, Crystal Wyrm, Frost Krampus).
+- Lumi dinamice, teme sezoniere și vreme live: Aleargă prin 5 lumi pixelate și 7 biomuri cu ciclu Zi/Noapte, temă de iarnă și temă de Crăciun (XMAS — Satul lui Moș Crăciun) cu Cutii Cadou și muzică chiptune festivă, plus sincronizare opțională cu vremea locală prin Open-Meteo.
+- Trofee și Run Cards: Deblochează 13 realizări (inclusiv Holiday Hero), completează misiuni zilnice cu bonusuri de serie pe 7 zile și exportă carduri PNG 640x900 cu rezultatele tale.
 - Control flexibil și localizare: Gesturi touch, butoane opționale pe ecran, mod stângaci, suport gamepad Bluetooth/tastatură, export/import salvare și interfață în engleză / română.

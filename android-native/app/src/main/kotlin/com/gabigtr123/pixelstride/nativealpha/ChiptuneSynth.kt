@@ -1,32 +1,95 @@
 package com.gabigtr123.pixelstride.nativealpha
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Process
+import androidx.core.content.ContextCompat
 import kotlin.math.abs
+import kotlin.math.tanh
 import kotlin.random.Random
 
 /**
  * 100% native procedural 8-bit chiptune SFX & 7-biome + Boss Battle music loop engine
  * using Android AudioTrack (zero audio asset files).
- * Static SFX are pre-baked once into compact PCM buffers for O(1) zero-allocation playback.
+ * Static SFX are pre-baked off the UI thread into compact PCM buffers for O(1) zero-allocation playback.
  */
-class ChiptuneSynth {
-    private val sampleRate = 22050
-    private val sampleRateF = sampleRate.toFloat()
+class ChiptuneSynth(context: Context? = null) {
+    private val appContext: Context? = context?.applicationContext
+    private val audioManager: AudioManager? = appContext?.getSystemService(AudioManager::class.java)
+    private val sampleRate: Int = runCatching {
+        audioManager?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()
+    }.getOrNull()?.takeIf { it in 8000..192000 } ?: 44100
+    private val sampleRateF: Float = sampleRate.toFloat()
+
     private val musicLock = Any()
     private val sfxLock = Any()
+    private val focusLock = Any()
+    private val noisyLock = Any()
+
+    private class ManagedTrack(val track: AudioTrack) {
+        private val lock = Any()
+        private var isReleased = false
+
+        fun stopAndFlush() {
+            synchronized(lock) {
+                if (isReleased) return
+                runCatching {
+                    if (track.state == AudioTrack.STATE_INITIALIZED) {
+                        track.pause()
+                        track.flush()
+                        track.stop()
+                    }
+                }
+            }
+        }
+
+        fun releaseSafely() {
+            synchronized(lock) {
+                if (isReleased) return
+                isReleased = true
+                runCatching {
+                    if (track.state == AudioTrack.STATE_INITIALIZED) {
+                        track.stop()
+                    }
+                }
+                runCatching { track.release() }
+            }
+        }
+    }
+
+    private class SfxBank(
+        val jumpSingle: ShortArray,
+        val jumpDouble: ShortArray,
+        val coins: Array<ShortArray>,
+        val stomp: ShortArray,
+        val powerUp: ShortArray,
+        val zap: ShortArray,
+        val hit: ShortArray,
+        val bossKo: ShortArray,
+        val gameOver: ShortArray,
+    )
 
     private class SfxVoice(val pcm: ShortArray, var pos: Int = 0)
     private val activeVoices = ArrayList<SfxVoice>(8)
+
+    @Volatile
+    private var sfxBank: SfxBank? = null
+    @Volatile
+    private var released: Boolean = false
 
     @Volatile
     private var sfxRunning: Boolean = false
     @Volatile
     private var sfxGen: Int = 0
     @Volatile
-    private var activeSfxTrack: AudioTrack? = null
+    private var activeSfxTrack: ManagedTrack? = null
     private var sfxThread: Thread? = null
 
     @Volatile
@@ -47,6 +110,9 @@ class ChiptuneSynth {
         }
 
     @Volatile
+    var onAudioBecomingNoisy: (() -> Unit)? = null
+
+    @Volatile
     private var biomeIndex: Int = 0
 
     @Volatile
@@ -60,8 +126,80 @@ class ChiptuneSynth {
     @Volatile
     private var musicGen: Int = 0
     @Volatile
-    private var activeMusicTrack: AudioTrack? = null
+    private var activeMusicTrack: ManagedTrack? = null
     private var musicThread: Thread? = null
+
+    @Volatile
+    private var hasAudioFocus: Boolean = false
+    private var focusPausedMusic: Boolean = false
+    @Volatile
+    private var duckGain: Float = 1.0f
+    private var noisyReceiverRegistered: Boolean = false
+
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                synchronized(focusLock) {
+                    hasAudioFocus = false
+                    focusPausedMusic = false
+                    duckGain = 1.0f
+                }
+                stopMusic()
+                stopSfxMixer()
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                val wasPlaying = musicRunning
+                synchronized(focusLock) {
+                    hasAudioFocus = false
+                    if (wasPlaying) focusPausedMusic = true
+                    duckGain = 1.0f
+                }
+                stopMusic()
+                stopSfxMixer()
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                duckGain = 0.25f
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                val shouldResume = synchronized(focusLock) {
+                    hasAudioFocus = true
+                    duckGain = 1.0f
+                    val resume = focusPausedMusic
+                    focusPausedMusic = false
+                    resume
+                }
+                if (shouldResume && !musicMuted && !released) {
+                    startMusic()
+                }
+            }
+        }
+    }
+
+    private val audioFocusRequest: AudioFocusRequest? = audioManager?.let {
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build(),
+            )
+            .setWillPauseWhenDucked(false)
+            .setOnAudioFocusChangeListener(focusChangeListener)
+            .build()
+    }
+
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                synchronized(focusLock) {
+                    focusPausedMusic = false
+                }
+                stopMusic()
+                stopSfxMixer()
+                onAudioBecomingNoisy?.invoke()
+            }
+        }
+    }
 
     private data class Theme(val lead: FloatArray, val bass: FloatArray)
 
@@ -125,53 +263,114 @@ class ChiptuneSynth {
         ),
     )
 
-    // Pre-baked static SFX PCM buffers (lazy-built once, ~110 KB total -> O(1) zero-alloc playback on UI thread!)
-    private val sfxJumpSingle by lazy { bakeTone(300f, 640f, 0.10f, 0.22f) }
-    private val sfxJumpDouble by lazy { bakeTone(420f, 860f, 0.10f, 0.22f) }
-    private val sfxCoins by lazy {
-        Array(8) { idx ->
-            val pitchScale = 1.0f + idx * 0.055f
-            bakeSequence(
-                floatArrayOf(987.77f * pitchScale, 1318.51f * pitchScale),
-                floatArrayOf(987.77f * pitchScale, 1318.51f * pitchScale),
-                floatArrayOf(0.055f, 0.11f),
-                volume = 0.20f,
+    init {
+        // Pre-bake static SFX buffers off the UI thread so first jump/coin never stalls a frame
+        Thread({
+            if (released) return@Thread
+            val bank = SfxBank(
+                jumpSingle = bakeTone(300f, 640f, 0.10f, 0.22f),
+                jumpDouble = bakeTone(420f, 860f, 0.10f, 0.22f),
+                coins = Array(8) { idx ->
+                    val pitchScale = 1.0f + idx * 0.055f
+                    bakeSequence(
+                        floatArrayOf(987.77f * pitchScale, 1318.51f * pitchScale),
+                        floatArrayOf(987.77f * pitchScale, 1318.51f * pitchScale),
+                        floatArrayOf(0.055f, 0.11f),
+                        volume = 0.20f,
+                    )
+                },
+                stomp = bakeSequence(
+                    floatArrayOf(520f, 680f),
+                    floatArrayOf(260f, 920f),
+                    floatArrayOf(0.06f, 0.08f),
+                    volume = 0.24f,
+                ),
+                powerUp = bakeSequence(
+                    floatArrayOf(523.25f, 659.25f, 783.99f, 1046.50f),
+                    floatArrayOf(523.25f, 659.25f, 783.99f, 1046.50f),
+                    floatArrayOf(0.055f, 0.055f, 0.055f, 0.12f),
+                    volume = 0.22f,
+                ),
+                zap = bakeTone(1240f, 280f, 0.13f, 0.22f),
+                hit = bakeNoise(0.16f, 0.25f),
+                bossKo = bakeSequence(
+                    floatArrayOf(523.25f, 659.25f, 783.99f, 1046.50f),
+                    floatArrayOf(523.25f, 659.25f, 783.99f, 1318.51f),
+                    floatArrayOf(0.07f, 0.07f, 0.07f, 0.20f),
+                    volume = 0.26f,
+                ),
+                gameOver = bakeSequence(
+                    floatArrayOf(440f, 392f, 349.23f),
+                    floatArrayOf(415f, 370f, 220f),
+                    floatArrayOf(0.11f, 0.11f, 0.24f),
+                    volume = 0.22f,
+                ),
             )
+            if (!released) {
+                sfxBank = bank
+            }
+        }, "PixelStrideSfxBake").apply {
+            isDaemon = true
+            start()
         }
     }
-    private val sfxStomp by lazy {
-        bakeSequence(
-            floatArrayOf(520f, 680f),
-            floatArrayOf(260f, 920f),
-            floatArrayOf(0.06f, 0.08f),
-            volume = 0.24f,
-        )
+
+    private fun registerNoisyReceiver() {
+        val ctx = appContext ?: return
+        synchronized(noisyLock) {
+            if (noisyReceiverRegistered || released) return
+            runCatching {
+                ContextCompat.registerReceiver(
+                    ctx,
+                    noisyReceiver,
+                    IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+                    ContextCompat.RECEIVER_NOT_EXPORTED,
+                )
+                noisyReceiverRegistered = true
+            }
+        }
     }
-    private val sfxPowerUp by lazy {
-        bakeSequence(
-            floatArrayOf(523.25f, 659.25f, 783.99f, 1046.50f),
-            floatArrayOf(523.25f, 659.25f, 783.99f, 1046.50f),
-            floatArrayOf(0.055f, 0.055f, 0.055f, 0.12f),
-            volume = 0.22f,
-        )
+
+    private fun unregisterNoisyReceiver() {
+        val ctx = appContext ?: return
+        synchronized(noisyLock) {
+            if (!noisyReceiverRegistered) return
+            noisyReceiverRegistered = false
+            runCatching { ctx.unregisterReceiver(noisyReceiver) }
+        }
     }
-    private val sfxZap by lazy { bakeTone(1240f, 280f, 0.13f, 0.22f) }
-    private val sfxHit by lazy { bakeNoise(0.16f, 0.25f) }
-    private val sfxBossKo by lazy {
-        bakeSequence(
-            floatArrayOf(523.25f, 659.25f, 783.99f, 1046.50f),
-            floatArrayOf(523.25f, 659.25f, 783.99f, 1318.51f),
-            floatArrayOf(0.07f, 0.07f, 0.07f, 0.20f),
-            volume = 0.26f,
-        )
+
+    private fun ensureAudioFocus(): Boolean {
+        val am = audioManager ?: return true
+        val req = audioFocusRequest ?: return true
+        synchronized(focusLock) {
+            if (hasAudioFocus) {
+                registerNoisyReceiver()
+                return true
+            }
+            val res = runCatching { am.requestAudioFocus(req) }.getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+            if (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                hasAudioFocus = true
+                focusPausedMusic = false
+                duckGain = 1.0f
+                registerNoisyReceiver()
+                return true
+            }
+            return false
+        }
     }
-    private val sfxGameOver by lazy {
-        bakeSequence(
-            floatArrayOf(440f, 392f, 349.23f),
-            floatArrayOf(415f, 370f, 220f),
-            floatArrayOf(0.11f, 0.11f, 0.24f),
-            volume = 0.22f,
-        )
+
+    private fun abandonAudioFocus() {
+        val am = audioManager ?: return
+        val req = audioFocusRequest ?: return
+        synchronized(focusLock) {
+            focusPausedMusic = false
+            duckGain = 1.0f
+            if (hasAudioFocus) {
+                hasAudioFocus = false
+                runCatching { am.abandonAudioFocusRequest(req) }
+            }
+        }
     }
 
     fun setBiome(zoneIndex: Int) {
@@ -187,24 +386,28 @@ class ChiptuneSynth {
     }
 
     fun startMusic() {
+        if (released || musicMuted) return
+        if (!ensureAudioFocus()) return
         synchronized(musicLock) {
-            if (musicMuted || musicRunning) return
+            if (released || musicMuted || musicRunning) return
             musicRunning = true
             val myGen = ++musicGen
             musicThread = Thread {
                 runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
-                var track: AudioTrack? = null
+                var managed: ManagedTrack? = null
                 try {
                     val minBuf = AudioTrack.getMinBufferSize(
                         sampleRate,
                         AudioFormat.CHANNEL_OUT_MONO,
                         AudioFormat.ENCODING_PCM_16BIT,
                     )
-                    val stepSamples = (sampleRate * 0.145f).toInt()
+                    if (minBuf <= 0) return@Thread
+
+                    val stepSamples = (sampleRate * 0.145f).toInt().coerceAtLeast(256)
                     val invStepSamples = 1f / stepSamples
                     val invSampleRate = 1f / sampleRateF
                     val bufBytes = maxOf(minBuf, stepSamples * 4)
-                    track = AudioTrack.Builder()
+                    val track = AudioTrack.Builder()
                         .setAudioAttributes(
                             AudioAttributes.Builder()
                                 .setUsage(AudioAttributes.USAGE_GAME)
@@ -221,9 +424,12 @@ class ChiptuneSynth {
                         .setBufferSizeInBytes(bufBytes)
                         .setTransferMode(AudioTrack.MODE_STREAM)
                         .build()
+                    managed = ManagedTrack(track)
+                    if (track.state != AudioTrack.STATE_INITIALIZED) return@Thread
+
                     synchronized(musicLock) {
-                        if (musicGen != myGen || !musicRunning || musicMuted) return@Thread
-                        activeMusicTrack = track
+                        if (musicGen != myGen || !musicRunning || musicMuted || released) return@Thread
+                        activeMusicTrack = managed
                     }
                     track.play()
 
@@ -232,7 +438,7 @@ class ChiptuneSynth {
                     var leadPhase = 0f
                     var bassPhase = 0f
 
-                    while (musicRunning && musicGen == myGen && !musicMuted) {
+                    while (musicRunning && musicGen == myGen && !musicMuted && !released) {
                         val theme = when {
                             bossMode -> bossTheme
                             christmasMode -> christmasTheme
@@ -244,6 +450,7 @@ class ChiptuneSynth {
                         val leadInc = leadFreq * invSampleRate
                         val bassInc = bassFreq * invSampleRate
                         step = (step + 1) and 31
+                        val gain = duckGain
 
                         for (i in 0 until stepSamples) {
                             val t = i * invStepSamples
@@ -264,22 +471,23 @@ class ChiptuneSynth {
                                 val env = (if (t < 0.03f) t / 0.03f else (1f - t * 0.65f).coerceAtLeast(0f)) * fadeOut
                                 mix += tri * 0.085f * env
                             }
-                            pcm[i] = (mix.coerceIn(-0.9f, 0.9f) * 32767f).toInt().toShort()
+                            pcm[i] = ((mix * gain).coerceIn(-0.9f, 0.9f) * 32767f).toInt().toShort()
                         }
-                        if (musicGen == myGen && musicRunning && !musicMuted) {
-                            track.write(pcm, 0, pcm.size)
+                        if (musicGen == myGen && musicRunning && !musicMuted && !released) {
+                            val written = track.write(pcm, 0, pcm.size)
+                            if (written < 0) break
                         }
                     }
                 } catch (_: Throwable) {
                 } finally {
                     synchronized(musicLock) {
-                        if (activeMusicTrack === track) activeMusicTrack = null
+                        if (activeMusicTrack === managed) activeMusicTrack = null
+                        if (musicGen == myGen) {
+                            musicRunning = false
+                            musicThread = null
+                        }
                     }
-                    try {
-                        track?.stop()
-                        track?.release()
-                    } catch (_: Throwable) {
-                    }
+                    managed?.releaseSafely()
                 }
             }.apply {
                 name = "PixelStrideMusicThread-$myGen"
@@ -291,64 +499,66 @@ class ChiptuneSynth {
 
     fun stopMusic() {
         val t: Thread?
-        val track: AudioTrack?
+        val managed: ManagedTrack?
         synchronized(musicLock) {
             musicRunning = false
             musicGen++
             t = musicThread
             musicThread = null
-            track = activeMusicTrack
+            managed = activeMusicTrack
             activeMusicTrack = null
         }
-        // Immediately flush & stop active AudioTrack so blocking write() unblocks with 0ms tail
-        if (track != null) {
-            runCatching {
-                track.pause()
-                track.flush()
-                track.stop()
-            }
-        }
+        // Immediately flush & stop active AudioTrack safely against worker release()
+        managed?.stopAndFlush()
         t?.interrupt()
     }
 
     fun playJump(isDouble: Boolean = false) {
-        if (sfxMuted) return
-        enqueueSfxPcm(if (isDouble) sfxJumpDouble else sfxJumpSingle)
+        if (sfxMuted || released) return
+        val bank = sfxBank ?: return
+        enqueueSfxPcm(if (isDouble) bank.jumpDouble else bank.jumpSingle)
     }
 
     fun playCoin(combo: Int = 1) {
-        if (sfxMuted) return
-        enqueueSfxPcm(sfxCoins[(combo - 1).coerceIn(0, sfxCoins.lastIndex)])
+        if (sfxMuted || released) return
+        val bank = sfxBank ?: return
+        enqueueSfxPcm(bank.coins[(combo - 1).coerceIn(0, bank.coins.lastIndex)])
     }
 
     fun playStomp() {
-        if (sfxMuted) return
-        enqueueSfxPcm(sfxStomp)
+        if (sfxMuted || released) return
+        val bank = sfxBank ?: return
+        enqueueSfxPcm(bank.stomp)
     }
 
     fun playPowerUp() {
-        if (sfxMuted) return
-        enqueueSfxPcm(sfxPowerUp)
+        if (sfxMuted || released) return
+        val bank = sfxBank ?: return
+        enqueueSfxPcm(bank.powerUp)
     }
 
     fun playZap() {
-        if (sfxMuted) return
-        enqueueSfxPcm(sfxZap)
+        if (sfxMuted || released) return
+        val bank = sfxBank ?: return
+        enqueueSfxPcm(bank.zap)
     }
 
     fun playHit() {
-        if (sfxMuted) return
-        enqueueSfxPcm(sfxHit)
+        if (sfxMuted || released) return
+        val bank = sfxBank ?: return
+        enqueueSfxPcm(bank.hit)
     }
 
     fun playBossKo() {
-        if (sfxMuted) return
-        enqueueSfxPcm(sfxBossKo)
+        if (sfxMuted || released) return
+        val bank = sfxBank ?: return
+        enqueueSfxPcm(bank.bossKo)
     }
 
     fun playGameOver() {
-        if (sfxMuted) return
-        enqueueSfxPcm(sfxGameOver)
+        if (sfxMuted || released) return
+        val bank = sfxBank ?: return
+        enqueueSfxPcm(bank.gameOver)
     }
 
     private fun bakeTone(startFreq: Float, endFreq: Float, durationSec: Float, volume: Float): ShortArray {
@@ -415,7 +625,10 @@ class ChiptuneSynth {
     }
 
     private fun enqueueSfxPcm(pcm: ShortArray) {
+        if (released) return
+        if (!hasAudioFocus && !ensureAudioFocus()) return
         synchronized(sfxLock) {
+            if (released || sfxMuted) return
             if (activeVoices.size >= 8) {
                 activeVoices.removeAt(0)
             }
@@ -431,16 +644,18 @@ class ChiptuneSynth {
         val myGen = ++sfxGen
         sfxThread = Thread {
             runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
-            var track: AudioTrack? = null
+            var managed: ManagedTrack? = null
             try {
-                val chunkSamples = 441 // ~20ms low-latency mixing slice at 22050Hz
+                val chunkSamples = (sampleRate / 50).coerceAtLeast(256) // ~20ms low-latency mixing slice
                 val minBuf = AudioTrack.getMinBufferSize(
                     sampleRate,
                     AudioFormat.CHANNEL_OUT_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
                 )
+                if (minBuf <= 0) return@Thread
+
                 val bufBytes = maxOf(minBuf, chunkSamples * 4)
-                track = AudioTrack.Builder()
+                val track = AudioTrack.Builder()
                     .setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_GAME)
@@ -456,17 +671,22 @@ class ChiptuneSynth {
                     )
                     .setBufferSizeInBytes(bufBytes)
                     .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                     .build()
+                managed = ManagedTrack(track)
+                if (track.state != AudioTrack.STATE_INITIALIZED) return@Thread
+
                 synchronized(sfxLock) {
-                    if (sfxGen != myGen || !sfxRunning) return@Thread
-                    activeSfxTrack = track
+                    if (sfxGen != myGen || !sfxRunning || released) return@Thread
+                    activeSfxTrack = managed
                 }
                 track.play()
 
                 val mixBuf = ShortArray(chunkSamples)
                 var silentChunks = 0
-                while (sfxRunning && sfxGen == myGen) {
+                while (sfxRunning && sfxGen == myGen && !released) {
                     var hasAudio = false
+                    val gain = duckGain
                     synchronized(sfxLock) {
                         if (activeVoices.isNotEmpty() && !sfxMuted) {
                             hasAudio = true
@@ -480,49 +700,53 @@ class ChiptuneSynth {
                                         activeVoices.removeAt(vIdx)
                                     }
                                 }
-                                mixBuf[i] = sum.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                                // Smooth tanh soft-limiter prevents harsh clipping when multiple SFX overlap
+                                val norm = (sum * (1f / 32768f)) * gain
+                                val limited = tanh(norm)
+                                mixBuf[i] = (limited * 32767f).toInt()
+                                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                                    .toShort()
                             }
                         } else {
                             if (sfxMuted) activeVoices.clear()
                             mixBuf.fill(0)
                         }
                     }
-                    if (sfxGen != myGen || !sfxRunning) break
+                    if (sfxGen != myGen || !sfxRunning || released) break
                     if (hasAudio) {
                         silentChunks = 0
-                        track.write(mixBuf, 0, mixBuf.size)
+                        val written = track.write(mixBuf, 0, mixBuf.size)
+                        if (written < 0) break
                     } else {
                         silentChunks++
                         if (silentChunks > 75) {
                             // Auto-sleep after ~1.5s of silence to save battery
-                            synchronized(sfxLock) {
+                            val shouldExit = synchronized(sfxLock) {
                                 if (activeVoices.isEmpty() && sfxGen == myGen) {
                                     sfxRunning = false
                                     sfxThread = null
-                                    break
+                                    true
+                                } else {
+                                    false
                                 }
                             }
+                            if (shouldExit) break
                         } else {
-                            track.write(mixBuf, 0, mixBuf.size)
+                            val written = track.write(mixBuf, 0, mixBuf.size)
+                            if (written < 0) break
                         }
                     }
                 }
             } catch (_: Throwable) {
+            } finally {
                 synchronized(sfxLock) {
+                    if (activeSfxTrack === managed) activeSfxTrack = null
                     if (sfxGen == myGen) {
                         sfxRunning = false
                         sfxThread = null
                     }
                 }
-            } finally {
-                synchronized(sfxLock) {
-                    if (activeSfxTrack === track) activeSfxTrack = null
-                }
-                try {
-                    track?.stop()
-                    track?.release()
-                } catch (_: Throwable) {
-                }
+                managed?.releaseSafely()
             }
         }.apply {
             name = "PixelStrideSfxMixer-$myGen"
@@ -533,28 +757,33 @@ class ChiptuneSynth {
 
     private fun stopSfxMixer() {
         val t: Thread?
-        val track: AudioTrack?
+        val managed: ManagedTrack?
         synchronized(sfxLock) {
             sfxRunning = false
             sfxGen++
             activeVoices.clear()
             t = sfxThread
             sfxThread = null
-            track = activeSfxTrack
+            managed = activeSfxTrack
             activeSfxTrack = null
         }
-        if (track != null) {
-            runCatching {
-                track.pause()
-                track.flush()
-                track.stop()
-            }
-        }
+        managed?.stopAndFlush()
         t?.interrupt()
     }
 
-    fun release() {
+    /**
+     * Stops both music and SFX mixer, abandons AudioFocus, and unregisters noisy output receiver.
+     */
+    fun pauseAll() {
         stopMusic()
         stopSfxMixer()
+        abandonAudioFocus()
+        unregisterNoisyReceiver()
+    }
+
+    fun release() {
+        released = true
+        onAudioBecomingNoisy = null
+        pauseAll()
     }
 }

@@ -98,10 +98,6 @@ export function bumpRepoVersion(rootDir, target, { dryRun = false } = {}) {
   const gradlePath = path.join(rootDir, 'android-native/app/build.gradle.kts');
   const swPath = path.join(rootDir, 'public/sw.js');
   const runCardTsPath = path.join(rootDir, 'src/game/runCard.ts');
-  const runCardKtPath = path.join(
-    rootDir,
-    'android-native/app/src/main/kotlin/com/gabigtr123/pixelstride/nativealpha/RunCardExporter.kt',
-  );
   const readmePath = path.join(rootDir, 'README.md');
 
   const pkgContent = fs.readFileSync(pkgPath, 'utf8');
@@ -163,16 +159,6 @@ export function bumpRepoVersion(rootDir, target, { dryRun = false } = {}) {
         'src/game/runCard.ts',
       ),
     },
-    {
-      file: runCardKtPath,
-      rel: 'android-native/app/src/main/kotlin/com/gabigtr123/pixelstride/nativealpha/RunCardExporter.kt',
-      next: replaceOrThrow(
-        fs.readFileSync(runCardKtPath, 'utf8'),
-        /(PIXEL STRIDE v)[^·\s]+(\s*·)/,
-        `$1${nextVersion}$2`,
-        'RunCardExporter.kt',
-      ),
-    },
   ];
 
   // Only update README's stable download label for stable releases (keep pre-releases off /releases/latest).
@@ -195,6 +181,13 @@ export function bumpRepoVersion(rootDir, target, { dryRun = false } = {}) {
     }
   }
 
+  const expectedChangelogs = ['en-US', 'ro'].map(
+    (locale) => `fastlane/metadata/android/${locale}/changelogs/${nextVersionCode}.txt`,
+  );
+  const missingChangelogs = isPrerelease(nextVersion)
+    ? []
+    : expectedChangelogs.filter((rel) => !fs.existsSync(path.join(rootDir, rel)));
+
   return {
     currentVersion,
     nextVersion,
@@ -202,6 +195,7 @@ export function bumpRepoVersion(rootDir, target, { dryRun = false } = {}) {
     nextVersionCode,
     prerelease: isPrerelease(nextVersion),
     updatedFiles: edits.map((e) => e.rel),
+    missingChangelogs,
   };
 }
 
@@ -240,11 +234,19 @@ function main() {
     console.log(`  - ${file}`);
   }
 
+  if (result.missingChangelogs.length > 0) {
+    console.warn('');
+    console.warn('Warning: Missing Fastlane/F-Droid changelog file(s) for versionCode ' + result.nextVersionCode + ':');
+    for (const file of result.missingChangelogs) {
+      console.warn(`  - ${file}`);
+    }
+  }
+
   if (!dryRun) {
     console.log('');
     console.log('Next steps:');
     if (!result.prerelease) {
-      console.log('  1. Add release highlights to CHANGELOG.md (optional)');
+      console.log('  1. Add release highlights to CHANGELOG.md and Fastlane changelogs (en-US/ro)');
       console.log('  2. Verify: npm run lint && npm test && npm run build');
       console.log(`  3. Commit & tag:`);
     } else {

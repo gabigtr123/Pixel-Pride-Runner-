@@ -2,8 +2,8 @@ Pixel Stride is a fast-paced, lightweight 8-bit endless runner built in pure Kot
 
 Features:
 - 6 Playable Heroes & Hero Creator: Run as Stride, Lily, Pixel Knight (4 Hearts), Shadow Ninja (Smoke Dash double jump), Astro Bot (mid-air glide), or design your own Custom Hero with customizable style, skin tone, hair, tunic, scarf, and boots.
-- Pixel Shop & Companions: Unlock hats, capes, jetpacks, angel wings, runner trails, permanent upgrades, equippable gadgets (Triple Jump, Second Wind), and 3 loyal pets (Pixel Fox, Frost Owl, Mini Dragon).
-- 4 Game Modes & Mini-Bosses: Play Endless, Daily Seed, Hardcore (1 HP, 2x rewards), or Boss Rush, and battle 4 retro mini-bosses (Iron Beetle, Sand Golem, Neon Drone, Crystal Wyrm).
-- Dynamic Worlds & Live Weather: Dash across 5 handcrafted pixel worlds and 7 biomes with a full Day/Night cycle, Winter Wonderland theme, and optional real-time local weather sync powered by Open-Meteo.
-- Trophies & Run Cards: Unlock 12 achievements, complete Daily Quests for 7-day streak bonuses, and export 640x900 PNG trading-card Run Cards.
+- Pixel Shop & Companions: Unlock hats, capes, jetpacks, angel wings, runner trails (including Holiday), permanent upgrades, equippable gadgets (Triple Jump, Second Wind), and 4 loyal pets (Pixel Fox, Frost Owl, Rudolph, Mini Dragon).
+- 4 Game Modes & 5 Mini-Bosses: Play Endless, Daily Seed, Hardcore (1 HP, 2x rewards), or Boss Rush, and battle 5 retro mini-bosses (Iron Beetle, Sand Golem, Neon Drone, Crystal Wyrm, Frost Krampus).
+- Dynamic Worlds, Seasonal Themes & Live Weather: Dash across 5 handcrafted pixel worlds and 7 biomes with a full Day/Night cycle, Winter Wonderland and Christmas (XMAS — Santa's Village) seasonal themes with Holiday Gift Boxes and festive chiptune music, plus optional real-time local weather sync powered by Open-Meteo.
+- Trophies & Run Cards: Unlock 13 achievements (including Holiday Hero), complete Daily Quests for 7-day streak bonuses, and export 640x900 PNG trading-card Run Cards.
 - Flexible Controls & Localization: Touch gestures, toggleable on-screen pads, Left-Handed mode, Bluetooth gamepad/keyboard support, clipboard Save Code backup, and English / Romanian languages.

@@ -1010,4 +1010,519 @@ class GameEngineTest {
         val giftDrops = engine.collectibles.count { it.type == CollectibleType.GIFT }
         assertTrue("Frost Krampus KO should drop at least 2 celebratory Holiday Gift Boxes, got $giftDrops", giftDrops >= 2)
     }
+
+    @Test
+    fun jumpFromDuckWorksAt60HzAnd120HzAndWithBufferedLanding() {
+        for (hz in listOf(60, 120)) {
+            val dt = 1f / hz
+            val engine = GameEngine(RecordingFeedback())
+            engine.startNewRun()
+            engine.setDuck(true)
+            assertTrue(engine.ducking)
+            assertEquals(engine.groundY - engine.playerDuckHeight, engine.playerY, 0.01f)
+
+            engine.pressJump()
+            assertFalse("Jump from duck must clear ducking", engine.ducking)
+            assertFalse("Jump from duck must become airborne", engine.onGround)
+            assertEquals("Jump from duck must shift playerY to standing height", engine.groundY - engine.playerStandHeight, engine.playerY, 0.01f)
+
+            val groundTop = engine.groundY - engine.playerStandHeight
+            var minTop = groundTop
+            engine.update(dt)
+            assertFalse("Jump must not be eaten on first frame at ${hz}Hz", engine.onGround)
+            assertTrue("Player must rise above groundTop on first frame at ${hz}Hz", engine.playerY < groundTop)
+
+            repeat(hz) {
+                engine.update(dt)
+                if (engine.playerY < minTop) minTop = engine.playerY
+                if (engine.onGround) return@repeat
+            }
+            val peak = groundTop - minTop
+            assertTrue("Jump from duck at ${hz}Hz must reach full peak (~54px), got $peak", peak in 50f..60f)
+        }
+
+        // Buffered jump on landing while ducking
+        val bufEngine = GameEngine(RecordingFeedback())
+        bufEngine.startNewRun()
+        bufEngine.onGround = false
+        bufEngine.ducking = true
+        bufEngine.jumpsRemaining = 0
+        bufEngine.playerY = bufEngine.groundY - bufEngine.playerStandHeight - 1f
+        bufEngine.playerVy = 260f
+        bufEngine.pressJump() // buffers jump (0 air jumps remaining)
+        assertTrue(bufEngine.jumpBufferTimer > 0f)
+
+        bufEngine.update(1f / 60f) // lands and immediately consumes buffered jump
+        assertFalse("Buffered jump on duck landing must launch player airborne", bufEngine.onGround)
+        assertFalse("Buffered jump on duck landing must clear ducking", bufEngine.ducking)
+        assertTrue("Buffered jump must set upward velocity", bufEngine.playerVy < -300f)
+
+        bufEngine.update(1f / 120f) // next frame at 120Hz must NOT snap back to ground
+        assertFalse("Buffered jump from duck must stay airborne at 120Hz", bufEngine.onGround)
+        assertTrue(bufEngine.playerY < bufEngine.groundY - bufEngine.playerStandHeight)
+    }
+
+    @Test
+    fun sameFrameGroundSnapStillRegistersHopperAndBossStomp() {
+        // 1. Hopper stomp on exact frame player velocity would snap to ground
+        val fb = RecordingFeedback()
+        val engine = GameEngine(fb)
+        engine.startNewRun()
+        val hopper = HazardEntity(
+            x = engine.playerX + 4f,
+            y = engine.groundY - 18f,
+            width = 20f,
+            height = 18f,
+            type = HazardType.HOPPER,
+        )
+        engine.hazards.add(hopper)
+        // prevBottom = groundY - 8f (above hopper midpoint groundY - 6.3f), fast fall snaps to ground in 0.03s
+        engine.playerY = engine.groundY - 8f - engine.playerStandHeight
+        engine.playerVy = 480f
+        engine.onGround = false
+        engine.update(0.03f)
+
+        assertTrue("Hopper must be stomped even when ground snap triggers same frame", hopper.stomped)
+        assertTrue(hopper.defeated)
+        assertEquals("Player must not take damage on same-frame ground-snap stomp", 0, fb.hits)
+        assertEquals(1, fb.stomps)
+        assertFalse("Player must bounce airborne off stomped hopper", engine.onGround)
+        assertTrue(engine.playerVy < -200f)
+
+        // 2. Boss stomp on exact frame player velocity snaps to ground
+        val bFb = RecordingFeedback()
+        val bEngine = GameEngine(bFb)
+        bEngine.startNewRun()
+        val boss = BossEntity(
+            kind = BossKind.IRON_BEETLE,
+            x = bEngine.playerX - 4f,
+            y = bEngine.groundY - 32f,
+            anchorX = bEngine.playerX,
+            hp = 3,
+            maxHp = 3,
+        )
+        bEngine.activeBoss = boss
+        // prevBottom = groundY - 16f (above boss.y + 32*0.55 = groundY - 14.4f); fast fall snaps to ground in 0.04s
+        bEngine.playerY = bEngine.groundY - 16f - bEngine.playerStandHeight
+        bEngine.playerVy = 500f
+        bEngine.onGround = false
+        bEngine.update(0.04f)
+
+        assertEquals("Boss must take stomp damage even on ground-snap frame", 2, boss.hp)
+        assertEquals(0, bFb.hits)
+        assertFalse(bEngine.onGround)
+        assertTrue(bEngine.playerVy < -200f)
+
+        // 3. Standing still on a platform while Swooper hits shins must NOT false-stomp
+        val pFb = RecordingFeedback()
+        val pEngine = GameEngine(pFb)
+        pEngine.startNewRun()
+        val platY = pEngine.groundY - 56f
+        pEngine.platforms.add(PlatformEntity(id = 1, x = pEngine.playerX - 10f, y = platY, width = 120f))
+        pEngine.playerY = platY - pEngine.playerStandHeight
+        pEngine.playerVy = 0f
+        pEngine.onGround = true
+        pEngine.onPlatform = true
+        pEngine.hazards.add(
+            HazardEntity(
+                x = pEngine.playerX + 4f,
+                y = platY - 6f,
+                width = 20f,
+                height = 14f,
+                type = HazardType.SWOOPER,
+                baseY = platY - 6f,
+                telegraphTimer = 0f,
+            ),
+        )
+        pEngine.update(0.016f)
+        assertEquals("Grounded player on platform must take damage, not false-stomp", 1, pFb.hits)
+        assertEquals(0, pFb.stomps)
+    }
+
+    @Test
+    fun staleJumpCancelResetAcrossRunsAndNinjaSmokeDashCannotBeFarmed() {
+        val engine = GameEngine(RecordingFeedback())
+        engine.hero = HeroId.NINJA
+        engine.startNewRun()
+
+        // 1. Ninja double jump grants Smoke Dash, but cancelling the jump must revoke the granted invuln/smokeDash
+        engine.pressJump()
+        engine.update(0.05f)
+        assertEquals(0f, engine.invulnTimer, 0.001f)
+        assertEquals(0f, engine.smokeDashTimer, 0.001f)
+
+        engine.pressJump() // double jump -> Smoke Dash
+        assertTrue(engine.invulnTimer >= 0.44f)
+        assertTrue(engine.smokeDashTimer >= 0.44f)
+
+        engine.update(0.016f)
+        engine.cancelRecentJumpAndDuck()
+        assertEquals("Cancelling Ninja double jump must revoke Smoke Dash invuln", 0f, engine.invulnTimer, 0.001f)
+        assertEquals("Cancelling Ninja double jump must revoke smokeDashTimer", 0f, engine.smokeDashTimer, 0.001f)
+
+        // 2. Prior invuln timer cannot be extended/frozen by jump-cancel
+        engine.startNewRun()
+        engine.pressJump()
+        engine.update(0.05f)
+        engine.invulnTimer = 0.20f
+        engine.pressJump()
+        engine.update(0.03f)
+        engine.cancelRecentJumpAndDuck()
+        assertTrue("Restored invuln must account for elapsed time (<= 0.17f)", engine.invulnTimer <= 0.171f)
+
+        // 3. Stale jump timestamp from a prior run must not fire in a new run
+        engine.startNewRun()
+        engine.pressJump()
+        engine.update(0.016f)
+        // Start a brand-new run; elapsed resets to 0 while player is airborne from a manually set state
+        engine.startNewRun()
+        engine.onGround = false
+        engine.playerY = engine.groundY - 90f
+        engine.playerVy = -180f
+        val yBefore = engine.playerY
+        engine.cancelRecentJumpAndDuck()
+        assertEquals("Stale jump-cancel from previous run must not teleport playerY", yBefore, engine.playerY, 0.01f)
+        assertFalse(engine.onGround)
+    }
+
+    @Test
+    fun enragedBossHighShotHitsStandingAndClearsDuckingPlayer() {
+        // Standing player: pTop = groundY - 22f -> orb at groundY - 21f (span [groundY-25.5, groundY-16.5]) hits!
+        val standFb = RecordingFeedback()
+        val standEngine = GameEngine(standFb)
+        standEngine.startNewRun()
+        standEngine.bossProjectiles.add(
+            BossProjectile(x = standEngine.playerX + 10f, y = standEngine.groundY - 21f, vx = 0f, size = 9f),
+        )
+        standEngine.update(0.016f)
+        assertEquals("Enraged high shot at groundY-21f must hit standing player", 1, standFb.hits)
+
+        // Ducking player: pTop = groundY - 13f -> orb at groundY - 21f clears cleanly!
+        val duckFb = RecordingFeedback()
+        val duckEngine = GameEngine(duckFb)
+        duckEngine.startNewRun()
+        duckEngine.setDuck(true)
+        duckEngine.bossProjectiles.add(
+            BossProjectile(x = duckEngine.playerX + 10f, y = duckEngine.groundY - 21f, vx = 0f, size = 9f),
+        )
+        duckEngine.update(0.016f)
+        assertEquals("Enraged high shot at groundY-21f must clear ducking player", 0, duckFb.hits)
+
+        // Verify enraged boss spawns projectiles exclusively at groundY-14f (low) or groundY-21f (high)
+        val spawnEngine = GameEngine(RecordingFeedback())
+        spawnEngine.startNewRun()
+        val bossX = spawnEngine.worldWidth - 78f
+        val boss = BossEntity(
+            kind = BossKind.NEON_DRONE,
+            x = bossX,
+            y = spawnEngine.groundY - 32f,
+            anchorX = bossX,
+            hp = 2,
+            maxHp = 4,
+            stateTimer = 50f,
+            enraged = true,
+            projTimer = 0.01f,
+        )
+        spawnEngine.activeBoss = boss
+        val observedHeights = mutableSetOf<Float>()
+        repeat(30) {
+            boss.projTimer = 0.005f
+            boss.stateTimer = 50f
+            spawnEngine.bossProjectiles.clear()
+            spawnEngine.update(0.016f)
+            spawnEngine.bossProjectiles.forEach { observedHeights.add(spawnEngine.groundY - it.y) }
+        }
+        assertTrue("Observed boss shot heights must include high shot at 21f: $observedHeights", observedHeights.contains(21f))
+        assertTrue("Observed boss shot heights must include low shot at 14f: $observedHeights", observedHeights.contains(14f))
+        assertTrue("All boss shots must be 14f or 21f above ground: $observedHeights", observedHeights.all { it == 14f || it == 21f })
+    }
+
+    @Test
+    fun configureViewportShiftsXClampsCeilingAndUpdatesBeamAndPreJumpY() {
+        val engine = GameEngine(RecordingFeedback())
+        engine.configureViewport(isPortrait = true)
+        engine.startNewRun()
+
+        val oldPlayerX = engine.playerX
+        val oldGround = engine.groundY
+        val hazardOffset = 30f
+        val hz = HazardEntity(x = oldPlayerX + hazardOffset, y = oldGround - 16f, width = 18f, height = 16f, type = HazardType.SPIKE)
+        val col = CollectibleEntity(x = oldPlayerX + 50f, y = oldGround - 24f, type = CollectibleType.COIN)
+        val plat = PlatformEntity(id = 1, x = oldPlayerX + 60f, y = oldGround - 50f, width = 60f)
+        engine.hazards.add(hz)
+        engine.collectibles.add(col)
+        engine.platforms.add(plat)
+        engine.dragonBeamTargetX = oldPlayerX + 40f
+        engine.dragonBeamTargetY = oldGround - 20f
+
+        // Place player very high in portrait so delta (-120) would go negative without ceiling clamp
+        engine.playerY = 60f
+        engine.onGround = false
+
+        engine.configureViewport(isPortrait = false)
+        val deltaX = engine.playerX - oldPlayerX
+        assertTrue("Landscape playerX should differ from portrait", deltaX > 0f)
+        assertEquals("Hazard relative X to player must stay constant on rotation", engine.playerX + hazardOffset, hz.x, 0.01f)
+        assertEquals("Collectible relative X to player must stay constant on rotation", engine.playerX + 50f, col.x, 0.01f)
+        assertEquals("Platform relative X to player must stay constant on rotation", engine.playerX + 60f, plat.x, 0.01f)
+        assertEquals("Dragon beam target X must shift by deltaX", engine.playerX + 40f, engine.dragonBeamTargetX, 0.01f)
+        assertEquals("Dragon beam target Y must shift by deltaY", engine.groundY - 20f, engine.dragonBeamTargetY, 0.01f)
+        assertEquals("High airborne playerY must clamp to landscape ceiling (10f)", 10f, engine.playerY, 0.01f)
+
+        // Jump in portrait, rotate to landscape, then cancel jump -> preJumpY must match landscape ground
+        engine.configureViewport(isPortrait = true)
+        engine.startNewRun()
+        engine.pressJump()
+        engine.update(0.016f)
+        engine.configureViewport(isPortrait = false)
+        engine.cancelRecentJumpAndDuck()
+        assertTrue(engine.onGround)
+        assertTrue(engine.ducking)
+        assertEquals(engine.groundY - engine.playerDuckHeight, engine.playerY, 0.5f)
+    }
+
+    @Test
+    fun themeModeToggleBackToClassicResetsZoneIndexOutsidePlaying() {
+        val engine = GameEngine(RecordingFeedback())
+        engine.themeMode = ThemeMode.WINTER
+        assertEquals(4, engine.zoneIndex)
+        engine.startNewRun()
+        assertEquals(4, engine.zoneIndex)
+
+        // Toggling themeMode during PLAYING preserves current zoneIndex
+        engine.zoneIndex = 2
+        engine.themeMode = ThemeMode.CLASSIC
+        assertEquals(2, engine.zoneIndex)
+
+        // Toggling outside PLAYING resets zoneIndex back to 0 for CLASSIC and 4 for WINTER/CHRISTMAS
+        engine.returnToTitle()
+        engine.themeMode = ThemeMode.CHRISTMAS
+        assertEquals(4, engine.zoneIndex)
+        engine.themeMode = ThemeMode.CLASSIC
+        assertEquals(0, engine.zoneIndex)
+        assertEquals("SUNLIT HIGHLANDS", engine.currentBiome().name)
+        assertEquals(WeatherCondition.CLEAR, engine.effectiveWeather())
+    }
+
+    @Test
+    fun nonFiniteDtIsIgnoredAndScrollXResetsAndWeatherBadgeCachesCleanly() {
+        val engine = GameEngine(RecordingFeedback())
+        engine.startNewRun()
+        engine.update(0.016f)
+        val elapsedBefore = engine.elapsed
+        val scrollBefore = engine.scrollX
+        val yBefore = engine.playerY
+        val scoreBefore = engine.score
+
+        engine.update(Float.NaN)
+        engine.update(Float.POSITIVE_INFINITY)
+        engine.update(Float.NEGATIVE_INFINITY)
+
+        assertEquals(elapsedBefore, engine.elapsed, 0f)
+        assertEquals(scrollBefore, engine.scrollX, 0f)
+        assertEquals(yBefore, engine.playerY, 0f)
+        assertEquals(scoreBefore, engine.score, 0f)
+        assertTrue(engine.scrollX > 0f)
+
+        engine.returnToTitle()
+        assertEquals(0f, engine.scrollX, 0.001f)
+        engine.update(0.05f)
+        assertTrue(engine.scrollX > 0f)
+        engine.startNewRun()
+        assertEquals(0f, engine.scrollX, 0.001f)
+
+        // Weather badge label caching across transitions
+        engine.weatherSource = WeatherSource.AUTO
+        engine.timeOfDayMode = TimeOfDayMode.DAY
+        assertEquals("SUN", engine.weatherBadgeLabel())
+        engine.timeOfDayMode = TimeOfDayMode.NIGHT
+        assertEquals("MOON", engine.weatherBadgeLabel())
+        engine.weatherSource = WeatherSource.LIVE
+        engine.liveWeather = WeatherCondition.RAIN
+        engine.liveTemperatureC = 14
+        assertEquals("RAIN 14C", engine.weatherBadgeLabel())
+        engine.liveTemperatureC = 19
+        assertEquals("RAIN 19C", engine.weatherBadgeLabel())
+    }
+
+    @Test
+    fun knightFourHpShieldAndSecondWindDamageChainWorks() {
+        val fb = RecordingFeedback()
+        val engine = GameEngine(fb)
+        engine.hero = HeroId.KNIGHT
+        engine.startNewRun()
+        assertEquals(4, engine.maxHp)
+        assertEquals(4, engine.hp)
+        engine.hasShield = true
+        engine.secondWindReady = true
+
+        fun hitWithSpike() {
+            engine.invulnTimer = 0f
+            engine.hazards.clear()
+            engine.hazards.add(HazardEntity(engine.playerX + 4f, engine.groundY - 16f, 18f, 16f, HazardType.SPIKE))
+            engine.update(0.016f)
+        }
+
+        // Hit 1: Shield absorbs hit, HP stays 4
+        hitWithSpike()
+        assertFalse(engine.hasShield)
+        assertEquals(4, engine.hp)
+        assertEquals(GamePhase.PLAYING, engine.phase)
+        assertTrue(engine.invulnTimer > 1.0f)
+
+        // Hits 2, 3, 4: HP drops 4 -> 3 -> 2 -> 1
+        hitWithSpike()
+        assertEquals(3, engine.hp)
+        hitWithSpike()
+        assertEquals(2, engine.hp)
+        hitWithSpike()
+        assertEquals(1, engine.hp)
+        assertEquals(GamePhase.PLAYING, engine.phase)
+
+        // Hit 5: Second Wind saves from lethal hit and restores HP to 1
+        hitWithSpike()
+        assertFalse(engine.secondWindReady)
+        assertEquals(1, engine.hp)
+        assertEquals(GamePhase.PLAYING, engine.phase)
+        assertTrue(engine.invulnTimer >= 1.7f)
+
+        // Hit 6: Fatal Game Over
+        hitWithSpike()
+        assertEquals(0, engine.hp)
+        assertEquals(GamePhase.GAME_OVER, engine.phase)
+        assertEquals(1, fb.gameOvers)
+    }
+
+    @Test
+    fun powerUpsAndMagnetRadiusPriorityWorkCleanly() {
+        val engine = GameEngine(RecordingFeedback())
+        engine.startNewRun()
+        engine.hp = 1
+        engine.magnetBonusSec = 6f
+
+        fun collect(type: CollectibleType) {
+            engine.collectibles.clear()
+            engine.collectibles.add(CollectibleEntity(engine.playerX + 10f, engine.playerY + 10f, type))
+            engine.update(0.016f)
+        }
+
+        collect(CollectibleType.SHIELD)
+        assertTrue(engine.hasShield)
+        collect(CollectibleType.HEART)
+        assertEquals(2, engine.hp)
+        collect(CollectibleType.HEART)
+        assertEquals(3, engine.hp)
+        collect(CollectibleType.HEART) // capped at maxHp
+        assertEquals(engine.maxHp, engine.hp)
+        collect(CollectibleType.MAGNET)
+        assertTrue("Magnet duration must include upgrade bonus (9 + 6 = 15s)", engine.magnetTimer > 14.5f)
+        collect(CollectibleType.DOUBLE_SCORE)
+        assertTrue(engine.doubleScoreTimer > 9.5f)
+        collect(CollectibleType.SLOW_MO)
+        assertTrue(engine.slowMoTimer > 5.5f)
+        collect(CollectibleType.TURBO_DASH)
+        assertTrue(engine.turboTimer > 4.0f)
+
+        // Magnet radius priority: magnetTimer (125) > FOX (95) > gadget (80) > LILY (58) > none (0)
+        fun coinPulledAtDistance(distX: Float, setup: GameEngine.() -> Unit): Boolean {
+            val e = GameEngine(RecordingFeedback())
+            e.startNewRun()
+            e.setup()
+            e.collectibles.clear()
+            val pCx = e.playerX + e.playerWidth / 2f
+            val pCy = e.playerY + e.currentPlayerHeight() / 2f
+            val coin = CollectibleEntity(pCx + distX, pCy, CollectibleType.COIN)
+            e.collectibles.add(coin)
+            val expectedUnpulledX = coin.x - e.currentSpeed * 0.016f
+            e.update(0.016f)
+            // If pulled toward player, coin.x moves further left than pure scroll
+            return coin.x < expectedUnpulledX - 1.5f
+        }
+
+        assertFalse("No magnet source should not pull coin at 50px", coinPulledAtDistance(50f) {})
+        assertTrue("Lily should pull coin at 50px (<58)", coinPulledAtDistance(50f) { hero = HeroId.LILY })
+        assertFalse("Lily should not pull coin at 70px (>58)", coinPulledAtDistance(70f) { hero = HeroId.LILY })
+        assertTrue("Magnet gadget should pull coin at 70px (<80)", coinPulledAtDistance(70f) { gadgetMagnetActive = true })
+        assertFalse("Magnet gadget should not pull coin at 88px (>80)", coinPulledAtDistance(88f) { gadgetMagnetActive = true })
+        assertTrue("Fox pet should pull coin at 88px (<95)", coinPulledAtDistance(88f) { pet = PetId.FOX })
+        assertFalse("Fox pet should not pull coin at 110px (>95)", coinPulledAtDistance(110f) { pet = PetId.FOX })
+        assertTrue("Active Magnet power-up should pull coin at 110px (<125)", coinPulledAtDistance(110f) { magnetTimer = 5f })
+    }
+
+    @Test
+    fun runLoadoutAppliesAllPerksCosmeticsAndHardcoreHpClampCleanly() {
+        val engine = GameEngine(RecordingFeedback())
+        val customCfg = CustomHeroConfig(hairIndex = 2, tunicIndex = 3, scarfIndex = 1, bootsIndex = 4, isFemale = true, skinIndex = 2)
+
+        // 1. Default loadout preserves cosmetics already configured on the engine
+        engine.hat = HatId.SANTA
+        engine.cape = CapeId.HERO
+        engine.trailId = TrailId.EMBER
+        engine.customHero = customCfg
+        engine.startNewRun(RunLoadout.DEFAULT)
+
+        assertEquals(HatId.SANTA, engine.hat)
+        assertEquals(CapeId.HERO, engine.cape)
+        assertEquals(TrailId.EMBER, engine.trailId)
+        assertEquals(customCfg, engine.customHero)
+        assertEquals(2, engine.maxJumps)
+        assertEquals(3, engine.maxHp)
+        assertFalse(engine.hasShield)
+        assertFalse(engine.secondWindReady)
+        assertEquals(0f, engine.score, 0.001f)
+
+        // 2. Full RunLoadout propagates every perk, upgrade, timer, and cosmetic override
+        val customCfg2 = CustomHeroConfig(hairIndex = 4, tunicIndex = 5, scarfIndex = 2, bootsIndex = 1, isFemale = false, skinIndex = 3)
+        val loadout = RunLoadout(
+            maxJumps = 3,
+            extraHearts = 1,
+            startShield = true,
+            secondWindReady = true,
+            gadgetMagnetActive = true,
+            gadgetScoreBoostActive = true,
+            doubleCoins = true,
+            startTurboSec = GameEngine.TURBO_DASH_DURATION,
+            startMagnetSec = 14f,
+            startingScore = 150f,
+            magnetBonusSec = 6f,
+            coinValueMult = 1.4f,
+            invulnBonusSec = 0.8f,
+            hat = HatId.CROWN,
+            cape = CapeId.WINGS,
+            trailId = TrailId.RAINBOW,
+            customHero = customCfg2,
+        )
+        engine.hero = HeroId.KNIGHT
+        engine.mode = GameMode.ENDLESS
+        engine.startNewRun(loadout)
+
+        assertEquals(3, engine.maxJumps)
+        assertEquals(3, engine.jumpsRemaining)
+        assertEquals(5, engine.maxHp)
+        assertEquals(5, engine.hp)
+        assertTrue(engine.hasShield)
+        assertTrue(engine.secondWindReady)
+        assertTrue(engine.gadgetMagnetActive)
+        assertTrue(engine.gadgetScoreBoostActive)
+        assertTrue(engine.doubleCoinsRunActive)
+        assertEquals(GameEngine.TURBO_DASH_DURATION, engine.turboTimer, 0.001f)
+        assertEquals(14f, engine.magnetTimer, 0.001f)
+        assertEquals(150f, engine.score, 0.001f)
+        assertEquals(6f, engine.magnetBonusSec, 0.001f)
+        assertEquals(1.4f, engine.coinValueMult, 0.001f)
+        assertEquals(0.8f, engine.invulnBonusSec, 0.001f)
+        assertEquals(HatId.CROWN, engine.hat)
+        assertEquals(CapeId.WINGS, engine.cape)
+        assertEquals(TrailId.RAINBOW, engine.trailId)
+        assertEquals(customCfg2, engine.customHero)
+
+        // 3. Hardcore mode clamps maxHp/hp to 1 even when extraHearts > 0
+        engine.mode = GameMode.HARDCORE
+        engine.startNewRun(loadout)
+        assertEquals(1, engine.maxHp)
+        assertEquals(1, engine.hp)
+        assertTrue(engine.hasShield)
+        assertTrue(engine.doubleCoinsRunActive)
+        assertEquals(GameEngine.TURBO_DASH_DURATION, engine.turboTimer, 0.001f)
+    }
 }

@@ -352,7 +352,6 @@ data class CollectibleEntity(
     var x: Float,
     var y: Float,
     val type: CollectibleType,
-    var collected: Boolean = false,
     var bobPhase: Float = 0f,
 )
 
@@ -379,16 +378,16 @@ data class Particle(
     var vx: Float,
     var vy: Float,
     var life: Float,
-    val maxLife: Float,
-    val size: Float,
-    val color: Int,
+    var maxLife: Float,
+    var size: Float,
+    var color: Int,
 )
 
 data class FloatingText(
     var x: Float,
     var y: Float,
     var text: String,
-    val color: Int,
+    var color: Int,
     var life: Float = 0.85f,
 )
 
@@ -412,12 +411,4 @@ data class RunSnapshot(
     val winterTheme: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.CLASSIC,
     val krampusDefeated: Boolean = false,
-)
-
-data class SaveData(
-    val bestScore: Int = 0,
-    val totalCoins: Int = 0,
-    val hero: HeroId = HeroId.STRIDE,
-    val mode: GameMode = GameMode.ENDLESS,
-    val muted: Boolean = false,
 )

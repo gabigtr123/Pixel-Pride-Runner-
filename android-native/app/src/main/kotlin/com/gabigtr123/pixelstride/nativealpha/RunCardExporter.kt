@@ -1,8 +1,10 @@
 package com.gabigtr123.pixelstride.nativealpha
 
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -22,6 +24,15 @@ import java.util.Date
 import java.util.Locale
 
 object RunCardExporter {
+    private fun resolveVersionName(context: Context): String {
+        return runCatching {
+            context.packageManager.getPackageInfo(
+                context.packageName,
+                PackageManager.PackageInfoFlags.of(0),
+            ).versionName?.takeIf { it.isNotBlank() }
+        }.getOrNull() ?: "1.0"
+    }
+
     fun renderCardBitmap(context: Context, snapshot: RunSnapshot, fontOverride: Typeface? = null): Bitmap {
         val w = 640
         val h = 900
@@ -286,15 +297,16 @@ object RunCardExporter {
             c.drawText(stats[i].second, cx + cellW / 2f, cy + 56f, textPaint)
         }
 
-        // 7. Footer
+        // 7. Footer (dynamic app version & Android OS version)
         val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val appVersion = resolveVersionName(context)
         textPaint.textSize = 9f
         textPaint.textAlign = Paint.Align.LEFT
         textPaint.color = 0xFF8898C8.toInt()
-        c.drawText("PIXEL STRIDE v4.5.0 · $dateStr", 52f, h - 50f, textPaint)
+        c.drawText("PIXEL STRIDE v$appVersion · $dateStr", 52f, h - 50f, textPaint)
         textPaint.textAlign = Paint.Align.RIGHT
         textPaint.color = accent
-        c.drawText("100% NATIVE ANDROID 17", w - 52f, h - 50f, textPaint)
+        c.drawText("100% NATIVE ANDROID ${Build.VERSION.RELEASE}", w - 52f, h - 50f, textPaint)
 
         return bmp
     }
@@ -302,12 +314,13 @@ object RunCardExporter {
     /**
      * Renders and compresses the PNG Run Card on a background thread and returns the ready-to-launch chooser Intent.
      */
-    fun prepareShareIntent(context: Context, snapshot: RunSnapshot): Intent? {
+    fun prepareShareIntent(context: Context, snapshot: RunSnapshot, fontOverride: Typeface? = null): Intent? {
         val bmp = try {
-            renderCardBitmap(context, snapshot)
+            renderCardBitmap(context, snapshot, fontOverride)
         } catch (_: Throwable) {
             return null
         }
+        var createdFile: File? = null
         return try {
             val dir = File(context.cacheDir, "runcards").apply { mkdirs() }
             // Prune older cached PNGs so app cache never grows unbounded
@@ -316,14 +329,20 @@ object RunCardExporter {
             }
             val stamp = System.currentTimeMillis() % 100000L
             val file = File(dir, "pixel-stride-card-${snapshot.score}-$stamp.png")
-            FileOutputStream(file).use { out ->
-                if (!bmp.compress(Bitmap.CompressFormat.PNG, 100, out)) return null
+            createdFile = file
+            val compressed = FileOutputStream(file).use { out ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+            if (!compressed) {
+                runCatching { file.delete() }
+                return null
             }
             val uri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
                 file,
             )
+            val clipData = ClipData.newUri(context.contentResolver, "Pixel Stride Run Card", uri)
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "image/png"
                 putExtra(Intent.EXTRA_STREAM, uri)
@@ -331,18 +350,23 @@ object RunCardExporter {
                     Intent.EXTRA_TEXT,
                     "🏃 Pixel Stride Native — Score ${snapshot.score} · LV ${snapshot.level} (${snapshot.distance}m)!",
                 )
+                this.clipData = clipData
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            Intent.createChooser(send, "Share Run Card")
+            Intent.createChooser(send, "Share Run Card").apply {
+                this.clipData = clipData
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
         } catch (_: Throwable) {
+            createdFile?.let { runCatching { it.delete() } }
             null
         } finally {
             bmp.recycle()
         }
     }
 
-    fun shareCard(context: Context, snapshot: RunSnapshot): Boolean {
-        val chooser = prepareShareIntent(context, snapshot) ?: return false
+    fun shareCard(context: Context, snapshot: RunSnapshot, fontOverride: Typeface? = null): Boolean {
+        val chooser = prepareShareIntent(context, snapshot, fontOverride) ?: return false
         return try {
             context.startActivity(chooser)
             true
@@ -351,9 +375,9 @@ object RunCardExporter {
         }
     }
 
-    fun saveCardToGallery(context: Context, snapshot: RunSnapshot): Boolean {
+    fun saveCardToGallery(context: Context, snapshot: RunSnapshot, fontOverride: Typeface? = null): Boolean {
         val bmp = try {
-            renderCardBitmap(context, snapshot)
+            renderCardBitmap(context, snapshot, fontOverride)
         } catch (_: Throwable) {
             return false
         }
@@ -365,13 +389,11 @@ object RunCardExporter {
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    put(
-                        MediaStore.Images.Media.RELATIVE_PATH,
-                        "${Environment.DIRECTORY_PICTURES}/PixelStride",
-                    )
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
-                }
+                put(
+                    MediaStore.Images.Media.RELATIVE_PATH,
+                    "${Environment.DIRECTORY_PICTURES}/PixelStride",
+                )
+                put(MediaStore.Images.Media.IS_PENDING, 1)
             }
             val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                 ?: return false
@@ -383,11 +405,9 @@ object RunCardExporter {
                 runCatching { resolver.delete(uri, null, null) }
                 return false
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                values.clear()
-                values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
-            }
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
             true
         } catch (_: Throwable) {
             insertedUri?.let { runCatching { resolver.delete(it, null, null) } }

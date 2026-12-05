@@ -4,143 +4,52 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 
-class MetaModalsRenderer(
-    private val paint: Paint,
-    private val strokePaint: Paint,
-    private val displayPaint: Paint,
-    private val uiPaint: Paint,
-    private val buttons: MutableList<HitButton>,
-    private val onModalPanelRect: (RectF) -> Unit,
-    private val drawPixelPanel: (Canvas, RectF, Float) -> Unit,
-    private val drawPrimaryBtn: (Canvas, RectF, String, Float, Float, Boolean) -> Unit,
-    private val drawSecondaryBtn: (Canvas, RectF, String, Float, Float, Int, PixelSprites.UiIcon?) -> Unit,
-    private val drawModePill: (Canvas, RectF, String, Boolean, Float, PixelSprites.UiIcon?, Int, Boolean, Boolean) -> Unit,
-    private val drawShadowTitle: (Canvas, String, Float, Float, Float, Int, Float, Paint.Align, Float) -> Unit,
+/**
+ * Renders the 4 Meta Progression modals (Shop, Custom Hero Creator, Daily Missions, Trophy Room),
+ * sharing paints, fitted text, buttons, status badges, and modal frame scaffolds from [PixelUiToolkit].
+ */
+internal class MetaModalsRenderer(
+    private val ui: PixelUiToolkit,
 ) {
-    private fun primaryBtn(
+    private fun drawFittedLeftDisplay(
         c: Canvas,
-        r: RectF,
-        label: String,
-        sz: Float,
-        dp: Float,
-        dimmed: Boolean = false,
-    ) = drawPrimaryBtn(c, r, label, sz, dp, dimmed)
-
-    private fun secondaryBtn(
-        c: Canvas,
-        r: RectF,
-        label: String,
-        sz: Float,
-        dp: Float,
-        col: Int = 0xFFF8F6EE.toInt(),
-        icon: PixelSprites.UiIcon? = null,
-    ) = drawSecondaryBtn(c, r, label, sz, dp, col, icon)
-
-    private fun modePill(
-        c: Canvas,
-        r: RectF,
-        label: String,
-        sel: Boolean,
-        dp: Float,
-        icon: PixelSprites.UiIcon? = null,
-        accent: Int = 0xFFFFE05C.toInt(),
-        owned: Boolean = false,
-        dimmed: Boolean = false,
-    ) = drawModePill(c, r, label, sel, dp, icon, accent, owned, dimmed)
-
-    private fun shadowTitle(
-        c: Canvas,
-        txt: String,
+        text: String,
         x: Float,
         y: Float,
-        sz: Float,
-        col: Int,
-        dp: Float,
-        al: Paint.Align = Paint.Align.CENTER,
-        maxW: Float = 0f,
-    ) = drawShadowTitle(c, txt, x, y, sz, col, dp, al, maxW)
+        baseSize: Float,
+        maxW: Float,
+        color: Int,
+    ) = ui.drawFittedText(
+        c = c,
+        text = text,
+        x = x,
+        y = y,
+        baseSize = baseSize,
+        maxW = maxW,
+        color = color,
+        useDisplayFont = true,
+        align = Paint.Align.LEFT,
+    )
 
-    private fun expandHitRect(r: RectF, minSize: Float): RectF {
-        val padX = ((minSize - r.width()) / 2f).coerceAtLeast(0f)
-        val padY = ((minSize - r.height()) / 2f).coerceAtLeast(0f)
-        return RectF(r.left - padX, r.top - padY, r.right + padX, r.bottom + padY)
-    }
-
-    /**
-     * Flat recessed non-interactive status badge (for DONE / LOCK / +RewardC) so non-clickable states
-     * never visually mimic clickable 3D beveled buttons.
-     */
-    private fun drawStatusBadge(
+    private fun drawFittedLeftUi(
         c: Canvas,
-        r: RectF,
-        label: String,
-        textSize: Float,
-        dp: Float,
-        textColor: Int,
-        bgColor: Int = 0xFF0E1226.toInt(),
-        borderColor: Int = 0xFF2D3862.toInt(),
-        icon: PixelSprites.UiIcon? = null,
-    ) {
-        paint.color = bgColor
-        c.drawRect(r, paint)
-        strokePaint.color = borderColor
-        strokePaint.strokeWidth = 1.5f * dp
-        c.drawRect(r, strokePaint)
-
-        uiPaint.textSize = textSize
-        val maxContentW = (r.width() - 10f * dp).coerceAtLeast(16f)
-        if (icon != null) {
-            val iconScale = (textSize * 1.1f) / icon.rows
-            val iconW = icon.cols * iconScale
-            val iconGap = 4f * dp
-            var tw = uiPaint.measureText(label)
-            if (iconW + iconGap + tw > maxContentW && tw > 0f) {
-                val avail = (maxContentW - iconW - iconGap).coerceAtLeast(10f)
-                uiPaint.textSize *= (avail / tw).coerceAtMost(1f)
-                tw = uiPaint.measureText(label)
-            }
-            val startX = r.centerX() - (iconW + iconGap + tw) / 2f
-            val iy = r.centerY() - (icon.rows * iconScale) / 2f
-            PixelSprites.drawUiIcon(c, icon, startX, iy, iconScale)
-            uiPaint.textAlign = Paint.Align.LEFT
-            uiPaint.color = textColor
-            val baseline = r.centerY() - (uiPaint.descent() + uiPaint.ascent()) / 2f
-            c.drawText(label, startX + iconW + iconGap, baseline, uiPaint)
-        } else {
-            val tw = uiPaint.measureText(label)
-            if (tw > maxContentW && tw > 0f) {
-                uiPaint.textSize *= (maxContentW / tw)
-            }
-            uiPaint.textAlign = Paint.Align.CENTER
-            uiPaint.color = textColor
-            val baseline = r.centerY() - (uiPaint.descent() + uiPaint.ascent()) / 2f
-            c.drawText(label, r.centerX(), baseline, uiPaint)
-        }
-    }
-
-    private fun drawFittedLeftDisplay(c: Canvas, text: String, x: Float, y: Float, baseSize: Float, maxW: Float, color: Int) {
-        displayPaint.textAlign = Paint.Align.LEFT
-        displayPaint.textSize = baseSize
-        val safeW = maxW.coerceAtLeast(16f)
-        val meas = displayPaint.measureText(text)
-        if (meas > safeW && meas > 0f) {
-            displayPaint.textSize *= (safeW / meas)
-        }
-        displayPaint.color = color
-        c.drawText(text, x, y, displayPaint)
-    }
-
-    private fun drawFittedLeftUi(c: Canvas, text: String, x: Float, y: Float, baseSize: Float, maxW: Float, color: Int) {
-        uiPaint.textAlign = Paint.Align.LEFT
-        uiPaint.textSize = baseSize
-        val safeW = maxW.coerceAtLeast(16f)
-        val meas = uiPaint.measureText(text)
-        if (meas > safeW && meas > 0f) {
-            uiPaint.textSize *= (safeW / meas)
-        }
-        uiPaint.color = color
-        c.drawText(text, x, y, uiPaint)
-    }
+        text: String,
+        x: Float,
+        y: Float,
+        baseSize: Float,
+        maxW: Float,
+        color: Int,
+    ) = ui.drawFittedText(
+        c = c,
+        text = text,
+        x = x,
+        y = y,
+        baseSize = baseSize,
+        maxW = maxW,
+        color = color,
+        useDisplayFont = false,
+        align = Paint.Align.LEFT,
+    )
 
     fun drawShopModal(
         c: Canvas,
@@ -155,31 +64,34 @@ class MetaModalsRenderer(
         activeTab: ShopTab,
         lang: AppLang = AppLang.EN,
     ) {
-        paint.color = 0xCC0B0D1A.toInt()
-        c.drawRect(0f, 0f, vw, vh, paint)
-        val availW = (vw - leftSafe - rightSafe - 16f).coerceAtLeast(200f)
-        val availH = (vh - topSafe - bottomSafe - 12f).coerceAtLeast(180f)
-        val dp = minOf(availW / 344f, availH / 462f)
-        val cx = leftSafe + (vw - leftSafe - rightSafe) / 2f
-        val panelW = 344f * dp
-        val panelH = 462f * dp
-        val topY = topSafe + (vh - topSafe - bottomSafe - panelH) / 2f
-        val panelRect = RectF(cx - panelW / 2f, topY, cx + panelW / 2f, topY + panelH)
-        onModalPanelRect(panelRect)
-        drawPixelPanel(c, panelRect, dp)
-
-        // Header + Coin Bank + X (with auto-fitted title and generous 40dp touch target!)
-        shadowTitle(
-            c,
-            Strings.shopTitle(lang),
-            panelRect.left + 16f * dp,
-            topY + 30f * dp,
-            12f * dp,
-            0xFFFFE05C.toInt(),
-            dp,
-            Paint.Align.LEFT,
-            panelW - 76f * dp,
+        val frame = ui.drawModalFrame(
+            c = c,
+            vw = vw,
+            vh = vh,
+            topSafe = topSafe,
+            bottomSafe = bottomSafe,
+            leftSafe = leftSafe,
+            rightSafe = rightSafe,
+            designW = 344f,
+            designH = 462f,
+            scrimColor = 0xCC0B0D1A.toInt(),
+            innerPadH = 14f,
+            registerModalRect = true,
+            title = Strings.shopTitle(lang),
+            titleSize = 12f,
+            titleColor = 0xFFFFE05C.toInt(),
+            titleYOffset = 30f,
+            closeAction = UiAction.CLOSE_MODAL,
+            closeDescription = "Close shop",
         )
+        val dp = frame.dp
+        val topY = frame.topY
+        val panelW = frame.panelW
+        val panelRect = frame.panelRect
+        val innerW = frame.innerW
+        val leftX = frame.leftX
+
+        // Coin Bank readout
         PixelSprites.drawUiIcon(c, PixelSprites.UiIcon.COIN, panelRect.left + 16f * dp, topY + 36f * dp, 1.1f * dp)
         drawFittedLeftUi(
             c,
@@ -191,23 +103,24 @@ class MetaModalsRenderer(
             0xFF78F0A8.toInt(),
         )
 
-        val closeRect = RectF(panelRect.right - 44f * dp, topY + 12f * dp, panelRect.right - 14f * dp, topY + 40f * dp)
-        secondaryBtn(c, closeRect, "X", 10f * dp, dp)
-        buttons.add(HitButton(UiAction.CLOSE_MODAL, expandHitRect(closeRect, 40f * dp)))
-
         // 4 Tab Pills
-        val innerW = panelW - 28f * dp
-        val leftX = cx - innerW / 2f
-        val tabY = topY + 56f * dp
+        val tabY = topY + 55f * dp
         val tabW = (innerW - 12f * dp) / 4f
         for (i in ShopTab.entries.indices) {
             val tab = ShopTab.entries[i]
-            val r = RectF(leftX + i * (tabW + 4f * dp), tabY, leftX + i * (tabW + 4f * dp) + tabW, tabY + 26f * dp)
-            modePill(c, r, tab.label, activeTab == tab, dp)
-            buttons.add(HitButton(UiAction.SHOP_TAB, r, tab.name))
+            val r = RectF(leftX + i * (tabW + 4f * dp), tabY, leftX + i * (tabW + 4f * dp) + tabW, tabY + 28f * dp)
+            ui.drawModePill(c, r, tab.label, activeTab == tab, dp)
+            ui.buttons.add(
+                HitButton(
+                    action = UiAction.SHOP_TAB,
+                    rect = ui.expandHitRect(r, 38f * dp, maxPadX = 2f * dp, maxPadY = 4f * dp),
+                    payload = tab.name,
+                    contentDescription = "${tab.label} tab${if (activeTab == tab) ", selected" else ""}",
+                ),
+            )
         }
 
-        val bodyY = tabY + 38f * dp
+        val bodyY = tabY + 40f * dp
         when (activeTab) {
             ShopTab.WARDROBE -> drawShopWardrobe(c, leftX, bodyY, innerW, dp, engine, meta)
             ShopTab.GADGETS -> drawShopGadgets(c, leftX, bodyY, innerW, dp, engine, meta)
@@ -234,25 +147,37 @@ class MetaModalsRenderer(
             val hat = HatId.entries[i]
             val col = i % 3
             val row = i / 3
-            val r = RectF(leftX + col * (colW + 5f * dp), y + row * 25f * dp, leftX + col * (colW + 5f * dp) + colW, y + row * 25f * dp + 22f * dp)
+            val r = RectF(leftX + col * (colW + 5f * dp), y + row * 29f * dp, leftX + col * (colW + 5f * dp) + colW, y + row * 29f * dp + 26f * dp)
             val owned = meta.ownedHats.contains(hat)
             val eq = meta.equippedHat == hat
             val label = if (owned) hat.label else "${hat.label} ${hat.price}C"
-            modePill(
+            ui.drawModePill(
                 c = c,
-                r = r,
+                rect = r,
                 label = label,
-                sel = eq,
+                selected = eq,
                 dp = dp,
                 icon = if (eq) PixelSprites.UiIcon.CHECK else null,
                 owned = owned && !eq,
                 dimmed = !owned && engine.totalCoins < hat.price,
             )
-            buttons.add(HitButton(UiAction.SHOP_HAT, r, hat.name))
+            val statusDesc = when {
+                eq -> "equipped"
+                owned -> "owned"
+                else -> "${hat.price} coins"
+            }
+            ui.buttons.add(
+                HitButton(
+                    action = UiAction.SHOP_HAT,
+                    rect = ui.expandHitRect(r, 36f * dp, maxPadX = 2f * dp, maxPadY = 1.5f * dp),
+                    payload = hat.name,
+                    contentDescription = "Hat ${hat.label}, $statusDesc",
+                ),
+            )
         }
 
         // Capes / Back gear (2x2)
-        y += 58f * dp
+        y += 66f * dp
         drawFittedLeftDisplay(c, "CAPES & WINGS", leftX, y, 7.5f * dp, innerW, 0xFF78E8FF.toInt())
         y += 5f * dp
         val capeW = (innerW - 6f * dp) / 2f
@@ -260,25 +185,37 @@ class MetaModalsRenderer(
             val cape = CapeId.entries[i]
             val col = i % 2
             val row = i / 2
-            val r = RectF(leftX + col * (capeW + 6f * dp), y + row * 25f * dp, leftX + col * (capeW + 6f * dp) + capeW, y + row * 25f * dp + 22f * dp)
+            val r = RectF(leftX + col * (capeW + 6f * dp), y + row * 29f * dp, leftX + col * (capeW + 6f * dp) + capeW, y + row * 29f * dp + 26f * dp)
             val owned = meta.ownedCapes.contains(cape)
             val eq = meta.equippedCape == cape
             val label = if (owned) cape.label else "${cape.label} ${cape.price}C"
-            modePill(
+            ui.drawModePill(
                 c = c,
-                r = r,
+                rect = r,
                 label = label,
-                sel = eq,
+                selected = eq,
                 dp = dp,
                 icon = if (eq) PixelSprites.UiIcon.CHECK else null,
                 owned = owned && !eq,
                 dimmed = !owned && engine.totalCoins < cape.price,
             )
-            buttons.add(HitButton(UiAction.SHOP_CAPE, r, cape.name))
+            val statusDesc = when {
+                eq -> "equipped"
+                owned -> "owned"
+                else -> "${cape.price} coins"
+            }
+            ui.buttons.add(
+                HitButton(
+                    action = UiAction.SHOP_CAPE,
+                    rect = ui.expandHitRect(r, 36f * dp, maxPadX = 2.5f * dp, maxPadY = 1.5f * dp),
+                    payload = cape.name,
+                    contentDescription = "Cape ${cape.label}, $statusDesc",
+                ),
+            )
         }
 
         // Pet Companions (5 cards: 2+2 + 1 centered/full-width festive card, showing perk!)
-        y += 58f * dp
+        y += 66f * dp
         drawFittedLeftDisplay(c, "PET COMPANIONS", leftX, y, 7.5f * dp, innerW, 0xFF78E8FF.toInt())
         y += 5f * dp
         val petCount = PetId.entries.size
@@ -289,31 +226,29 @@ class MetaModalsRenderer(
             val row = i / 2
             val rx = if (isOddLast) leftX else leftX + col * (capeW + 6f * dp)
             val rw = if (isOddLast) innerW else capeW
-            val r = RectF(rx, y + row * 31f * dp, rx + rw, y + row * 31f * dp + 28f * dp)
+            val r = RectF(rx, y + row * 35f * dp, rx + rw, y + row * 35f * dp + 32f * dp)
             val owned = meta.ownedPets.contains(pet)
             val eq = engine.pet == pet
             val price = meta.petPrice(pet)
             val dimmed = !owned && engine.totalCoins < price
-            paint.color = when {
+            val bgColor = when {
                 eq -> 0xFF293568.toInt()
                 owned -> 0xFF16203D.toInt()
                 dimmed -> 0xFF0F1222.toInt()
                 else -> 0xFF12162D.toInt()
             }
-            c.drawRect(r, paint)
-            strokePaint.color = when {
+            val borderColor = when {
                 eq -> 0xFFFFE05C.toInt()
                 owned -> 0xFF56C4A4.toInt()
                 dimmed -> 0xFF283050.toInt()
                 else -> 0xFF3A467A.toInt()
             }
-            strokePaint.strokeWidth = 2f * dp
-            c.drawRect(r, strokePaint)
+            ui.drawBorderedRect(c, r, bgColor, borderColor, 2f * dp)
 
             val priceStr = if (price == 0) "FREE" else "${price}C"
             val titleLabel = if (owned) pet.displayName else "${pet.displayName} · $priceStr"
             val titleX = if (eq) {
-                PixelSprites.drawUiIcon(c, PixelSprites.UiIcon.CHECK, r.left + 6f * dp, r.top + 4f * dp, 0.85f * dp)
+                PixelSprites.drawUiIcon(c, PixelSprites.UiIcon.CHECK, r.left + 6f * dp, r.top + 5f * dp, 0.85f * dp)
                 r.left + 18f * dp
             } else {
                 r.left + 7f * dp
@@ -322,8 +257,8 @@ class MetaModalsRenderer(
                 c,
                 titleLabel,
                 titleX,
-                r.top + 12f * dp,
-                8.2f * dp,
+                r.top + 13.5f * dp,
+                8.4f * dp,
                 r.right - titleX - 6f * dp,
                 when {
                     eq -> 0xFFFFF4A8.toInt()
@@ -336,38 +271,63 @@ class MetaModalsRenderer(
                 c,
                 perkStr,
                 r.left + 7f * dp,
-                r.bottom - 4.5f * dp,
-                7f * dp,
+                r.bottom - 5.5f * dp,
+                7.2f * dp,
                 r.width() - 14f * dp,
                 if (dimmed) 0xFF546082.toInt() else 0xFF78E8FF.toInt(),
             )
-            buttons.add(HitButton(UiAction.SHOP_PET, r, pet.name))
+            val petStatus = when {
+                eq -> "equipped"
+                owned -> "owned"
+                price == 0 -> "free"
+                else -> "$price coins"
+            }
+            ui.buttons.add(
+                HitButton(
+                    action = UiAction.SHOP_PET,
+                    rect = ui.expandHitRect(r, 38f * dp, maxPadX = 2.5f * dp, maxPadY = 1.5f * dp),
+                    payload = pet.name,
+                    contentDescription = "Pet ${pet.displayName}, $perkStr, $petStatus",
+                ),
+            )
         }
 
         // Runner Trails (3-col 2-row grid fits 5 trails cleanly)
         val petRows = (petCount + 1) / 2
-        y += petRows * 31f * dp + 10f * dp
+        y += petRows * 35f * dp + 9f * dp
         drawFittedLeftDisplay(c, "RUNNER TRAILS", leftX, y, 7.5f * dp, innerW, 0xFFFFE05C.toInt())
         y += 5f * dp
         for (i in TrailId.entries.indices) {
             val trail = TrailId.entries[i]
             val col = i % 3
             val row = i / 3
-            val r = RectF(leftX + col * (colW + 5f * dp), y + row * 25f * dp, leftX + col * (colW + 5f * dp) + colW, y + row * 25f * dp + 22f * dp)
+            val r = RectF(leftX + col * (colW + 5f * dp), y + row * 29f * dp, leftX + col * (colW + 5f * dp) + colW, y + row * 29f * dp + 26f * dp)
             val owned = meta.ownedTrails.contains(trail)
             val eq = meta.equippedTrail == trail
             val label = if (owned) trail.label else "${trail.label} ${trail.price}C"
-            modePill(
+            ui.drawModePill(
                 c = c,
-                r = r,
+                rect = r,
                 label = label,
-                sel = eq,
+                selected = eq,
                 dp = dp,
                 icon = if (eq) PixelSprites.UiIcon.CHECK else null,
                 owned = owned && !eq,
                 dimmed = !owned && engine.totalCoins < trail.price,
             )
-            buttons.add(HitButton(UiAction.SHOP_TRAIL, r, trail.name))
+            val trailStatus = when {
+                eq -> "equipped"
+                owned -> "owned"
+                else -> "${trail.price} coins"
+            }
+            ui.buttons.add(
+                HitButton(
+                    action = UiAction.SHOP_TRAIL,
+                    rect = ui.expandHitRect(r, 36f * dp, maxPadX = 2f * dp, maxPadY = 1.5f * dp),
+                    payload = trail.name,
+                    contentDescription = "Trail ${trail.label}, $trailStatus",
+                ),
+            )
         }
     }
 
@@ -398,19 +358,17 @@ class MetaModalsRenderer(
             val owned = meta.ownedGadgets.contains(g)
             val eq = meta.equippedGadgets.contains(g)
             val cantAfford = !owned && engine.totalCoins < g.price
-            paint.color = when {
+            val rowBg = when {
                 eq -> 0xFF233060.toInt()
                 cantAfford -> 0xFF0E1122.toInt()
                 else -> 0xFF12162D.toInt()
             }
-            c.drawRect(rowRect, paint)
-            strokePaint.color = when {
+            val rowBorder = when {
                 eq -> 0xFFFFE05C.toInt()
                 owned -> 0xFF56C4A4.toInt()
                 else -> 0xFF3A467A.toInt()
             }
-            strokePaint.strokeWidth = 2f * dp
-            c.drawRect(rowRect, strokePaint)
+            ui.drawBorderedRect(c, rowRect, rowBg, rowBorder, 2f * dp)
 
             val textMaxW = innerW - 108f * dp
             drawFittedLeftDisplay(
@@ -440,21 +398,34 @@ class MetaModalsRenderer(
                 else -> "${g.price}C"
             }
             if (eq) {
-                primaryBtn(c, btnRect, btnLabel, 7.5f * dp, dp)
+                ui.drawPixelButtonPrimary(c, btnRect, btnLabel, 7.5f * dp, dp)
             } else if (owned) {
-                secondaryBtn(c, btnRect, btnLabel, 8f * dp, dp, col = if (slotsFull) 0xFFFFE05C.toInt() else 0xFF78F0A8.toInt())
+                ui.drawPixelButtonSecondary(c, btnRect, btnLabel, 8f * dp, dp, textColor = if (slotsFull) 0xFFFFE05C.toInt() else 0xFF78F0A8.toInt())
             } else {
-                primaryBtn(c, btnRect, btnLabel, 8f * dp, dp, dimmed = cantAfford)
+                ui.drawPixelButtonPrimary(c, btnRect, btnLabel, 8f * dp, dp, dimmed = cantAfford)
             }
             // Full row is tappable so players don't miss the right-side button on compact screens!
-            buttons.add(HitButton(UiAction.SHOP_GADGET, rowRect, g.name))
+            ui.buttons.add(
+                HitButton(
+                    action = UiAction.SHOP_GADGET,
+                    rect = rowRect,
+                    payload = g.name,
+                    contentDescription = "Gadget ${g.label}, ${g.desc}, $btnLabel",
+                ),
+            )
             y += 47f * dp
         }
 
         if (!meta.thirdSlotUnlocked) {
             val slotRect = RectF(leftX, y + 4f * dp, leftX + innerW, y + 40f * dp)
-            primaryBtn(c, slotRect, "UNLOCK SLOT #3 (400C)", 9.2f * dp, dp, dimmed = engine.totalCoins < 400)
-            buttons.add(HitButton(UiAction.SHOP_UNLOCK_SLOT3, slotRect))
+            ui.drawPixelButtonPrimary(c, slotRect, "UNLOCK SLOT #3 (400C)", 9.2f * dp, dp, dimmed = engine.totalCoins < 400)
+            ui.buttons.add(
+                HitButton(
+                    action = UiAction.SHOP_UNLOCK_SLOT3,
+                    rect = slotRect,
+                    contentDescription = "Unlock gadget slot 3 for 400 coins",
+                ),
+            )
         }
     }
 
@@ -475,19 +446,28 @@ class MetaModalsRenderer(
             val count = meta.boosters[b] ?: 0
             val cantAfford = engine.totalCoins < b.price
             val rowRect = RectF(leftX, y, leftX + innerW, y + 40f * dp)
-            paint.color = 0xFF12162D.toInt()
-            c.drawRect(rowRect, paint)
-            strokePaint.color = if (count > 0) 0xFF78F0A8.toInt() else 0xFF3A467A.toInt()
-            strokePaint.strokeWidth = 2f * dp
-            c.drawRect(rowRect, strokePaint)
+            ui.drawBorderedRect(
+                c,
+                rowRect,
+                0xFF12162D.toInt(),
+                if (count > 0) 0xFF78F0A8.toInt() else 0xFF3A467A.toInt(),
+                2f * dp,
+            )
 
             val textMaxW = innerW - 100f * dp
             drawFittedLeftDisplay(c, "${b.label} (x$count)", rowRect.left + 8f * dp, rowRect.top + 16f * dp, 8.2f * dp, textMaxW, 0xFFFFF4A8.toInt())
             drawFittedLeftUi(c, b.desc, rowRect.left + 8f * dp, rowRect.top + 32f * dp, 8.5f * dp, textMaxW, 0xFF98ACDC.toInt())
 
             val btnRect = RectF(rowRect.right - 84f * dp, rowRect.top + 6f * dp, rowRect.right - 8f * dp, rowRect.bottom - 6f * dp)
-            primaryBtn(c, btnRect, "BUY ${b.price}C", 7.6f * dp, dp, dimmed = cantAfford)
-            buttons.add(HitButton(UiAction.SHOP_BOOSTER, rowRect, b.name))
+            ui.drawPixelButtonPrimary(c, btnRect, "BUY ${b.price}C", 7.6f * dp, dp, dimmed = cantAfford)
+            ui.buttons.add(
+                HitButton(
+                    action = UiAction.SHOP_BOOSTER,
+                    rect = rowRect,
+                    payload = b.name,
+                    contentDescription = "Buy ${b.label} booster, ${b.desc}, ${b.price} coins, owned $count",
+                ),
+            )
             y += 44f * dp
         }
 
@@ -502,11 +482,13 @@ class MetaModalsRenderer(
             val price = meta.upgradePrice(u)
             val cantAfford = !maxed && engine.totalCoins < price
             val rowRect = RectF(leftX, y, leftX + innerW, y + 40f * dp)
-            paint.color = if (maxed) 0xFF1A2A34.toInt() else 0xFF12162D.toInt()
-            c.drawRect(rowRect, paint)
-            strokePaint.color = if (maxed) 0xFF78F0A8.toInt() else 0xFF3A467A.toInt()
-            strokePaint.strokeWidth = 2f * dp
-            c.drawRect(rowRect, strokePaint)
+            ui.drawBorderedRect(
+                c,
+                rowRect,
+                if (maxed) 0xFF1A2A34.toInt() else 0xFF12162D.toInt(),
+                if (maxed) 0xFF78F0A8.toInt() else 0xFF3A467A.toInt(),
+                2f * dp,
+            )
 
             val textMaxW = innerW - 100f * dp
             drawFittedLeftDisplay(
@@ -522,10 +504,27 @@ class MetaModalsRenderer(
 
             val btnRect = RectF(rowRect.right - 84f * dp, rowRect.top + 6f * dp, rowRect.right - 8f * dp, rowRect.bottom - 6f * dp)
             if (maxed) {
-                drawStatusBadge(c, btnRect, "MAXED", 8.2f * dp, dp, 0xFF78F0A8.toInt(), bgColor = 0xFF142A26.toInt(), borderColor = 0xFF48C878.toInt(), icon = PixelSprites.UiIcon.CHECK)
+                ui.drawStatusBadge(
+                    c,
+                    btnRect,
+                    "MAXED",
+                    8.2f * dp,
+                    dp,
+                    0xFF78F0A8.toInt(),
+                    bgColor = 0xFF142A26.toInt(),
+                    borderColor = 0xFF48C878.toInt(),
+                    icon = PixelSprites.UiIcon.CHECK,
+                )
             } else {
-                primaryBtn(c, btnRect, "${price}C", 8f * dp, dp, dimmed = cantAfford)
-                buttons.add(HitButton(UiAction.SHOP_UPGRADE, rowRect, u.name))
+                ui.drawPixelButtonPrimary(c, btnRect, "${price}C", 8f * dp, dp, dimmed = cantAfford)
+                ui.buttons.add(
+                    HitButton(
+                        action = UiAction.SHOP_UPGRADE,
+                        rect = rowRect,
+                        payload = u.name,
+                        contentDescription = "Upgrade ${u.label} level $lv of ${u.maxLevel}, ${u.desc}, $price coins",
+                    ),
+                )
             }
             y += 44f * dp
         }
@@ -544,6 +543,7 @@ class MetaModalsRenderer(
         y += 14f * dp
 
         if (meta.topScores.isEmpty()) {
+            val uiPaint = ui.uiPaint
             uiPaint.textAlign = Paint.Align.CENTER
             uiPaint.textSize = 10.5f * dp
             uiPaint.color = 0xFFA2B0D8.toInt()
@@ -554,11 +554,13 @@ class MetaModalsRenderer(
         for (i in meta.topScores.indices) {
             val e = meta.topScores[i]
             val r = RectF(leftX, y, leftX + innerW, y + 44f * dp)
-            paint.color = if (i == 0) 0xFF282246.toInt() else 0xFF12162D.toInt()
-            c.drawRect(r, paint)
-            strokePaint.color = if (i == 0) 0xFFFFE05C.toInt() else 0xFF3A467A.toInt()
-            strokePaint.strokeWidth = 2f * dp
-            c.drawRect(r, strokePaint)
+            ui.drawBorderedRect(
+                c,
+                r,
+                if (i == 0) 0xFF282246.toInt() else 0xFF12162D.toInt(),
+                if (i == 0) 0xFFFFE05C.toInt() else 0xFF3A467A.toInt(),
+                2f * dp,
+            )
 
             drawFittedLeftDisplay(
                 c,
@@ -594,33 +596,34 @@ class MetaModalsRenderer(
         meta: MetaProgressionManager,
         lang: AppLang = AppLang.EN,
     ) {
-        paint.color = 0xCC0B0D1A.toInt()
-        c.drawRect(0f, 0f, vw, vh, paint)
-        val availW = (vw - leftSafe - rightSafe - 16f).coerceAtLeast(200f)
-        val availH = (vh - topSafe - bottomSafe - 12f).coerceAtLeast(180f)
-        val dp = minOf(availW / 336f, availH / 426f)
-        val cx = leftSafe + (vw - leftSafe - rightSafe) / 2f
-        val panelW = 336f * dp
-        val panelH = 426f * dp
-        val topY = topSafe + (vh - topSafe - bottomSafe - panelH) / 2f
-        val panelRect = RectF(cx - panelW / 2f, topY, cx + panelW / 2f, topY + panelH)
-        onModalPanelRect(panelRect)
-        drawPixelPanel(c, panelRect, dp)
-
-        shadowTitle(
-            c,
-            Strings.creatorTitle(lang),
-            panelRect.left + 16f * dp,
-            topY + 34f * dp,
-            12.5f * dp,
-            0xFF78F0A8.toInt(),
-            dp,
-            Paint.Align.LEFT,
-            panelW - 76f * dp,
+        val frame = ui.drawModalFrame(
+            c = c,
+            vw = vw,
+            vh = vh,
+            topSafe = topSafe,
+            bottomSafe = bottomSafe,
+            leftSafe = leftSafe,
+            rightSafe = rightSafe,
+            designW = 336f,
+            designH = 426f,
+            scrimColor = 0xCC0B0D1A.toInt(),
+            innerPadH = 16f,
+            registerModalRect = true,
+            title = Strings.creatorTitle(lang),
+            titleSize = 12.5f,
+            titleColor = 0xFF78F0A8.toInt(),
+            titleYOffset = 34f,
+            closeAction = UiAction.CLOSE_MODAL,
+            closeDescription = "Close hero creator",
         )
-        val closeRect = RectF(panelRect.right - 44f * dp, topY + 12f * dp, panelRect.right - 14f * dp, topY + 40f * dp)
-        secondaryBtn(c, closeRect, "X", 10f * dp, dp)
-        buttons.add(HitButton(UiAction.CLOSE_MODAL, expandHitRect(closeRect, 40f * dp)))
+        val dp = frame.dp
+        val cx = frame.cx
+        val topY = frame.topY
+        val innerW = frame.innerW
+        val leftX = frame.leftX
+        val panelRect = frame.panelRect
+        val paint = ui.paint
+        val strokePaint = ui.strokePaint
 
         // Live animated Custom Hero preview window (widened + clipped so WIZARD hat & WINGS cape never overflow!)
         val prevRect = RectF(cx - 84f * dp, topY + 50f * dp, cx + 84f * dp, topY + 174f * dp)
@@ -649,8 +652,6 @@ class MetaModalsRenderer(
         strokePaint.strokeWidth = 2f * dp
         c.drawRect(prevRect, strokePaint)
 
-        val innerW = panelW - 32f * dp
-        val leftX = cx - innerW / 2f
         val cfg = meta.customHero
         val skinIdx = cfg.skinIndex.mod(CustomHeroConfig.SKIN_COLORS.size)
         val hairIdx = cfg.hairIndex.mod(CustomHeroConfig.HAIR_COLORS.size)
@@ -674,11 +675,7 @@ class MetaModalsRenderer(
             val rx = leftX + col * (colW + 8f * dp)
             val ry = gridY + row * 47f * dp
             val r = RectF(rx, ry, rx + colW, ry + 39f * dp)
-            paint.color = 0xFF12162D.toInt()
-            c.drawRect(r, paint)
-            strokePaint.color = 0xFF3A467A.toInt()
-            strokePaint.strokeWidth = 2f * dp
-            c.drawRect(r, strokePaint)
+            ui.drawBorderedRect(c, r, 0xFF12162D.toInt(), 0xFF3A467A.toInt(), 2f * dp)
 
             paint.color = swatchColor
             c.drawRect(r.left + 8f * dp, r.top + 8f * dp, r.left + 26f * dp, r.bottom - 8f * dp, paint)
@@ -692,12 +689,20 @@ class MetaModalsRenderer(
                 r.width() - 40f * dp,
                 0xFFFFFFFF.toInt(),
             )
-            buttons.add(HitButton(UiAction.CREATOR_CYCLE, r, key))
+            ui.buttons.add(
+                HitButton(
+                    action = UiAction.CREATOR_CYCLE,
+                    rect = ui.expandHitRect(r, 44f * dp, maxPadX = 3f * dp, maxPadY = 3f * dp),
+                    payload = key,
+                    contentDescription = "Cycle $label",
+                ),
+            )
         }
 
         val doneRect = RectF(leftX, panelRect.bottom - 52f * dp, leftX + innerW, panelRect.bottom - 14f * dp)
-        primaryBtn(c, doneRect, Strings.useCustomHero(lang), 10f * dp, dp)
-        buttons.add(HitButton(UiAction.CREATOR_USE, doneRect))
+        val useLabel = Strings.useCustomHero(lang)
+        ui.drawPixelButtonPrimary(c, doneRect, useLabel, 10f * dp, dp)
+        ui.buttons.add(HitButton(UiAction.CREATOR_USE, doneRect, contentDescription = useLabel))
     }
 
     fun drawDailyModal(
@@ -711,44 +716,35 @@ class MetaModalsRenderer(
         meta: MetaProgressionManager,
         lang: AppLang = AppLang.EN,
     ) {
-        paint.color = 0xCC0B0D1A.toInt()
-        c.drawRect(0f, 0f, vw, vh, paint)
-        val availW = (vw - leftSafe - rightSafe - 16f).coerceAtLeast(200f)
-        val availH = (vh - topSafe - bottomSafe - 12f).coerceAtLeast(180f)
-        val dp = minOf(availW / 336f, availH / 402f)
-        val cx = leftSafe + (vw - leftSafe - rightSafe) / 2f
-        val panelW = 336f * dp
-        val panelH = 402f * dp
-        val topY = topSafe + (vh - topSafe - bottomSafe - panelH) / 2f
-        val panelRect = RectF(cx - panelW / 2f, topY, cx + panelW / 2f, topY + panelH)
-        onModalPanelRect(panelRect)
-        drawPixelPanel(c, panelRect, dp)
-
-        shadowTitle(
-            c,
-            Strings.dailyTitle(lang),
-            panelRect.left + 16f * dp,
-            topY + 33f * dp,
-            12.5f * dp,
-            0xFFFFE05C.toInt(),
-            dp,
-            Paint.Align.LEFT,
-            panelW - 76f * dp,
+        val frame = ui.drawModalFrame(
+            c = c,
+            vw = vw,
+            vh = vh,
+            topSafe = topSafe,
+            bottomSafe = bottomSafe,
+            leftSafe = leftSafe,
+            rightSafe = rightSafe,
+            designW = 336f,
+            designH = 402f,
+            scrimColor = 0xCC0B0D1A.toInt(),
+            innerPadH = 16f,
+            registerModalRect = true,
+            title = Strings.dailyTitle(lang),
+            titleSize = 12.5f,
+            titleColor = 0xFFFFE05C.toInt(),
+            titleYOffset = 33f,
+            closeAction = UiAction.CLOSE_MODAL,
+            closeDescription = "Close daily missions",
         )
-        val closeRect = RectF(panelRect.right - 44f * dp, topY + 12f * dp, panelRect.right - 14f * dp, topY + 40f * dp)
-        secondaryBtn(c, closeRect, "X", 10f * dp, dp)
-        buttons.add(HitButton(UiAction.CLOSE_MODAL, expandHitRect(closeRect, 40f * dp)))
-
-        val innerW = panelW - 32f * dp
-        val leftX = cx - innerW / 2f
+        val dp = frame.dp
+        val topY = frame.topY
+        val innerW = frame.innerW
+        val leftX = frame.leftX
+        val paint = ui.paint
 
         // 7-Day Streak Banner
         val streakBox = RectF(leftX, topY + 48f * dp, leftX + innerW, topY + 110f * dp)
-        paint.color = 0xFF1D254A.toInt()
-        c.drawRect(streakBox, paint)
-        strokePaint.color = 0xFFFFE05C.toInt()
-        strokePaint.strokeWidth = 2f * dp
-        c.drawRect(streakBox, strokePaint)
+        ui.drawBorderedRect(c, streakBox, 0xFF1D254A.toInt(), 0xFFFFE05C.toInt(), 2f * dp)
 
         PixelSprites.drawUiIcon(c, PixelSprites.UiIcon.STREAK, streakBox.left + 10f * dp, streakBox.top + 8f * dp, 1.3f * dp)
         drawFittedLeftDisplay(
@@ -783,11 +779,13 @@ class MetaModalsRenderer(
         for (i in meta.dailyMissions.indices) {
             val m = meta.dailyMissions[i]
             val r = RectF(leftX, y, leftX + innerW, y + 78f * dp)
-            paint.color = if (m.completed) 0xFF142A26.toInt() else 0xFF12162D.toInt()
-            c.drawRect(r, paint)
-            strokePaint.color = if (m.completed) 0xFF48C878.toInt() else 0xFF3A467A.toInt()
-            strokePaint.strokeWidth = 2f * dp
-            c.drawRect(r, strokePaint)
+            ui.drawBorderedRect(
+                c,
+                r,
+                if (m.completed) 0xFF142A26.toInt() else 0xFF12162D.toInt(),
+                if (m.completed) 0xFF48C878.toInt() else 0xFF3A467A.toInt(),
+                2f * dp,
+            )
 
             val textMaxW = innerW - 108f * dp
             drawFittedLeftDisplay(c, m.title, r.left + 10f * dp, r.top + 22f * dp, 8.5f * dp, textMaxW, 0xFFFFFFFF.toInt())
@@ -804,7 +802,7 @@ class MetaModalsRenderer(
             val btn = RectF(r.right - 90f * dp, r.top + 20f * dp, r.right - 8f * dp, r.bottom - 20f * dp)
             when {
                 m.claimed -> {
-                    drawStatusBadge(
+                    ui.drawStatusBadge(
                         c,
                         btn,
                         "DONE",
@@ -817,11 +815,19 @@ class MetaModalsRenderer(
                     )
                 }
                 m.completed -> {
-                    primaryBtn(c, btn, "CLAIM", 8.5f * dp, dp)
-                    buttons.add(HitButton(UiAction.CLAIM_DAILY, btn, i.toString()))
+                    ui.drawPixelButtonPrimary(c, btn, "CLAIM", 8.5f * dp, dp)
+                    // Register full row as tappable (matching Shop Gadgets/Boosts/Upgrades)
+                    ui.buttons.add(
+                        HitButton(
+                            action = UiAction.CLAIM_DAILY,
+                            rect = r,
+                            payload = i.toString(),
+                            contentDescription = "Claim daily mission ${m.title}, reward ${m.rewardCoins} coins",
+                        ),
+                    )
                 }
                 else -> {
-                    drawStatusBadge(c, btn, "+${m.rewardCoins}C", 9f * dp, dp, 0xFFA2B0D8.toInt())
+                    ui.drawStatusBadge(c, btn, "+${m.rewardCoins}C", 9f * dp, dp, 0xFFA2B0D8.toInt())
                 }
             }
             y += 88f * dp
@@ -840,56 +846,57 @@ class MetaModalsRenderer(
         page: Int,
         lang: AppLang = AppLang.EN,
     ) {
-        paint.color = 0xCC0B0D1A.toInt()
-        c.drawRect(0f, 0f, vw, vh, paint)
-        val availW = (vw - leftSafe - rightSafe - 16f).coerceAtLeast(200f)
-        val availH = (vh - topSafe - bottomSafe - 12f).coerceAtLeast(180f)
-        val dp = minOf(availW / 344f, availH / 462f)
-        val cx = leftSafe + (vw - leftSafe - rightSafe) / 2f
-        val panelW = 344f * dp
-        val panelH = 462f * dp
-        val topY = topSafe + (vh - topSafe - bottomSafe - panelH) / 2f
-        val panelRect = RectF(cx - panelW / 2f, topY, cx + panelW / 2f, topY + panelH)
-        onModalPanelRect(panelRect)
-        drawPixelPanel(c, panelRect, dp)
-
-        PixelSprites.drawUiIcon(c, PixelSprites.UiIcon.TROPHY, panelRect.left + 16f * dp, topY + 17f * dp, 1.6f * dp)
-        shadowTitle(
-            c,
-            Strings.trophyTitle(lang),
-            panelRect.left + 36f * dp,
-            topY + 32f * dp,
-            12f * dp,
-            0xFFFFE05C.toInt(),
-            dp,
-            Paint.Align.LEFT,
-            panelW - 96f * dp,
+        val frame = ui.drawModalFrame(
+            c = c,
+            vw = vw,
+            vh = vh,
+            topSafe = topSafe,
+            bottomSafe = bottomSafe,
+            leftSafe = leftSafe,
+            rightSafe = rightSafe,
+            designW = 344f,
+            designH = 462f,
+            scrimColor = 0xCC0B0D1A.toInt(),
+            innerPadH = 14f,
+            registerModalRect = true,
+            title = Strings.trophyTitle(lang),
+            titleSize = 12f,
+            titleColor = 0xFFFFE05C.toInt(),
+            titleYOffset = 32f,
+            titleIcon = PixelSprites.UiIcon.TROPHY,
+            closeAction = UiAction.CLOSE_MODAL,
+            closeDescription = "Close trophy room",
         )
-        val closeRect = RectF(panelRect.right - 44f * dp, topY + 12f * dp, panelRect.right - 14f * dp, topY + 40f * dp)
-        secondaryBtn(c, closeRect, "X", 10f * dp, dp)
-        buttons.add(HitButton(UiAction.CLOSE_MODAL, expandHitRect(closeRect, 40f * dp)))
-
-        val innerW = panelW - 28f * dp
-        val leftX = cx - innerW / 2f
+        val dp = frame.dp
+        val topY = frame.topY
+        val innerW = frame.innerW
+        val leftX = frame.leftX
+        val panelRect = frame.panelRect
 
         // Career Stats Strip (auto-fitted so large lifetime numbers never overflow)
         val careerText = "RUNS:${meta.careerRuns} · ${meta.careerDistance}M · ${meta.careerStomps} STOMP · ${meta.careerBosses} BOSS"
         drawFittedLeftUi(c, careerText, leftX, topY + 51f * dp, 8.5f * dp, innerW, 0xFF78E8FF.toInt())
 
-        // Paginated 6 achievements per page (12 total)
+        // Dynamic pagination: 6 achievements per page across all achievements (supports 13+ trophies)
         val perPage = 6
-        val startIdx = (page % 2) * perPage
-        val slice = ALL_ACHIEVEMENTS.subList(startIdx, minOf(startIdx + perPage, ALL_ACHIEVEMENTS.size))
+        val totalAchievements = ALL_ACHIEVEMENTS.size
+        val pageCount = ((totalAchievements + perPage - 1) / perPage).coerceAtLeast(1)
+        val safePage = page.mod(pageCount)
+        val startIdx = safePage * perPage
+        val endIdx = minOf(startIdx + perPage, totalAchievements)
         var y = topY + 62f * dp
-        for (def in slice) {
+        for (idx in startIdx until endIdx) {
+            val def = ALL_ACHIEVEMENTS[idx]
             val unlocked = meta.unlockedTrophies.contains(def.id)
             val claimed = meta.claimedTrophies.contains(def.id)
             val r = RectF(leftX, y, leftX + innerW, y + 52f * dp)
-            paint.color = if (unlocked) 0xFF241F3A.toInt() else 0xFF12162D.toInt()
-            c.drawRect(r, paint)
-            strokePaint.color = if (unlocked) 0xFFFFE05C.toInt() else 0xFF3A467A.toInt()
-            strokePaint.strokeWidth = 2f * dp
-            c.drawRect(r, strokePaint)
+            ui.drawBorderedRect(
+                c,
+                r,
+                if (unlocked) 0xFF241F3A.toInt() else 0xFF12162D.toInt(),
+                if (unlocked) 0xFFFFE05C.toInt() else 0xFF3A467A.toInt(),
+                2f * dp,
+            )
 
             val textX = if (unlocked) {
                 PixelSprites.drawUiIcon(c, PixelSprites.UiIcon.TROPHY, r.left + 8f * dp, r.top + 8f * dp, 1.25f * dp)
@@ -921,7 +928,7 @@ class MetaModalsRenderer(
             val btn = RectF(r.right - 90f * dp, r.top + 9f * dp, r.right - 8f * dp, r.bottom - 9f * dp)
             when {
                 claimed -> {
-                    drawStatusBadge(
+                    ui.drawStatusBadge(
                         c,
                         btn,
                         "DONE",
@@ -934,23 +941,44 @@ class MetaModalsRenderer(
                     )
                 }
                 unlocked -> {
-                    primaryBtn(c, btn, "+${def.rewardCoins}C", 8.5f * dp, dp)
-                    buttons.add(HitButton(UiAction.CLAIM_TROPHY, btn, def.id))
+                    ui.drawPixelButtonPrimary(c, btn, "+${def.rewardCoins}C", 8.5f * dp, dp)
+                    // Register full row as tappable (matching Shop Gadgets/Boosts/Upgrades)
+                    ui.buttons.add(
+                        HitButton(
+                            action = UiAction.CLAIM_TROPHY,
+                            rect = r,
+                            payload = def.id,
+                            contentDescription = "Claim trophy ${def.title}, reward ${def.rewardCoins} coins",
+                        ),
+                    )
                 }
                 else -> {
-                    drawStatusBadge(c, btn, "LOCK · ${def.rewardCoins}C", 8f * dp, dp, 0xFF7E8EB8.toInt())
+                    ui.drawStatusBadge(c, btn, "LOCK · ${def.rewardCoins}C", 8f * dp, dp, 0xFF7E8EB8.toInt())
                 }
             }
             y += 57f * dp
         }
 
-        // Page 1 / Page 2 toggle
+        // Dynamic page selector pills (e.g. P1 (1-6) | P2 (7-12) | P3 (13))
         val navY = panelRect.bottom - 44f * dp
-        val p1 = RectF(leftX, navY, cx - 4f * dp, navY + 32f * dp)
-        val p2 = RectF(cx + 4f * dp, navY, leftX + innerW, navY + 32f * dp)
-        modePill(c, p1, "PAGE 1 (1-6)", page % 2 == 0, dp)
-        modePill(c, p2, "PAGE 2 (7-12)", page % 2 == 1, dp)
-        buttons.add(HitButton(UiAction.TROPHY_PAGE, p1, "0"))
-        buttons.add(HitButton(UiAction.TROPHY_PAGE, p2, "1"))
+        val navGap = 5f * dp
+        val pageBtnW = (innerW - navGap * (pageCount - 1)) / pageCount
+        for (p in 0 until pageCount) {
+            val rangeStart = p * perPage + 1
+            val rangeEnd = minOf((p + 1) * perPage, totalAchievements)
+            val rangeStr = if (rangeStart == rangeEnd) "$rangeStart" else "$rangeStart-$rangeEnd"
+            val label = if (pageCount <= 2) "PAGE ${p + 1} ($rangeStr)" else "P${p + 1} ($rangeStr)"
+            val px = leftX + p * (pageBtnW + navGap)
+            val pRect = RectF(px, navY, px + pageBtnW, navY + 32f * dp)
+            ui.drawModePill(c, pRect, label, p == safePage, dp)
+            ui.buttons.add(
+                HitButton(
+                    action = UiAction.TROPHY_PAGE,
+                    rect = ui.expandHitRect(pRect, 42f * dp, maxPadX = 2.5f * dp, maxPadY = 5f * dp),
+                    payload = p.toString(),
+                    contentDescription = "Trophy page ${p + 1} of $pageCount, achievements $rangeStr${if (p == safePage) ", selected" else ""}",
+                ),
+            )
+        }
     }
 }

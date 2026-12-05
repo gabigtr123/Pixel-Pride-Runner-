@@ -8,10 +8,29 @@ android {
 
     defaultConfig {
         applicationId = "com.gabigtr123.pixelstride"
-        minSdk = 26
+        minSdk = 35
         targetSdk = 37
         versionCode = 40500
         versionName = "4.5.0"
+    }
+
+    androidResources {
+        localeFilters += listOf("en", "ro")
+    }
+
+    val keystorePath = providers.environmentVariable("KEYSTORE_PATH").orNull
+    signingConfigs {
+        create("release") {
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+                storePassword = providers.environmentVariable("KEYSTORE_PASSWORD").orNull
+                keyAlias = providers.environmentVariable("KEY_ALIAS").orNull
+                keyPassword = providers.environmentVariable("KEY_PASSWORD").orNull
+            }
+            enableV1Signing = false
+            enableV2Signing = true
+            enableV3Signing = true
+        }
     }
 
     buildTypes {
@@ -20,11 +39,27 @@ android {
             versionNameSuffix = "-preview"
         }
         release {
+            if (!keystorePath.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
+            vcsInfo {
+                include = false
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
+            )
+        }
+    }
+
+    packaging {
+        resources {
+            excludes += setOf(
+                "DebugProbesKt.bin",
+                "kotlin/**/*.kotlin_builtins",
+                "META-INF/*.version",
             )
         }
     }
@@ -46,8 +81,9 @@ kotlin {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.19.1")
-    implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("androidx.activity:activity-ktx:1.13.0")
     implementation("androidx.core:core-splashscreen:1.2.0")
+    implementation("androidx.customview:customview:1.2.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

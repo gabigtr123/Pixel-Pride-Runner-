@@ -39,10 +39,21 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
-      - name: Setup Gradle 9.8.2
+      - name: Read Gradle version from wrapper properties
+        id: gradle-version
+        run: |
+          VERSION=$(tr -d '\r' < android-native/gradle/wrapper/gradle-wrapper.properties | sed -nE 's#^distributionUrl=.*gradle-([0-9][^/]*)-(bin|all)\.zip$#\1#p')
+          if [ -z "$VERSION" ]; then
+            echo "::error::Failed to parse Gradle version from android-native/gradle/wrapper/gradle-wrapper.properties"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Resolved Gradle version: $VERSION"
+
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: "9.8.2"
+          gradle-version: ${{ steps.gradle-version.outputs.version }}
 
       - name: Accept Android SDK licenses
         run: |
@@ -70,21 +81,20 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          KEYSTORE_FILE="$PWD/android-native/app/release.keystore"
+          KEYSTORE_FILE="$(mktemp "${RUNNER_TEMP:-/tmp}/pixel-stride-release-XXXXXX.keystore")"
+          trap 'rm -f "$KEYSTORE_FILE"' EXIT
+          chmod 600 "$KEYSTORE_FILE"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
+          export KEYSTORE_PATH="$KEYSTORE_FILE"
           cd android-native
-          gradle testDebugUnitTest assembleRelease bundleRelease \
-            -Pandroid.injected.signing.store.file="$KEYSTORE_FILE" \
-            -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
-            -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
-          rm -f "$KEYSTORE_FILE"
+          gradle testDebugUnitTest assembleRelease bundleRelease
           cp app/build/outputs/apk/release/app-release.apk "../pixel-stride-${RELEASE_TAG}-android.apk"
           cp app/build/outputs/bundle/release/app-release.aab "../pixel-stride-${RELEASE_TAG}-android.aab"
+          cp app/build/outputs/mapping/release/mapping.txt "../pixel-stride-${RELEASE_TAG}-mapping.txt"
 
       - name: Verify APK signature & Android 17 metadata
         env:
@@ -109,6 +119,14 @@ jobs:
           print("OK: No DependencyInfoBlock (0x504b4453) present in APK.")
           PY
 
+      - name: Upload R8 Mapping Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: pixel-stride-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}-mapping
+          path: pixel-stride-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}-mapping.txt
+          retention-days: 90
+          if-no-files-found: error
+
       - name: Publish Unified GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -118,6 +136,7 @@ jobs:
           APK="pixel-stride-${RELEASE_TAG}-android.apk"
           AAB="pixel-stride-${RELEASE_TAG}-android.aab"
           ZIP="pixel-stride-${RELEASE_TAG}-web.zip"
+          MAPPING="pixel-stride-${RELEASE_TAG}-mapping.txt"
 
           IS_PRERELEASE=false
           if [[ "$FORCE_PRERELEASE" == "true" ]] || [[ "$RELEASE_TAG" =~ -(alpha|beta|rc) ]]; then
@@ -125,7 +144,7 @@ jobs:
           fi
 
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" "$APK" "$AAB" "$ZIP" --clobber
+            gh release upload "$RELEASE_TAG" "$APK" "$AAB" "$ZIP" "$MAPPING" --clobber
           else
             NOTES_ARGS=("$RELEASE_TAG" --apk "$APK" --out release-notes.md)
             RELEASE_FLAGS=(--title "Pixel Stride ${RELEASE_TAG}" --notes-file release-notes.md)
@@ -136,7 +155,7 @@ jobs:
               RELEASE_FLAGS+=(--latest)
             fi
             node scripts/generate-release-notes.mjs "${NOTES_ARGS[@]}"
-            gh release create "$RELEASE_TAG" "$APK" "$AAB" "$ZIP" "${RELEASE_FLAGS[@]}"
+            gh release create "$RELEASE_TAG" "$APK" "$AAB" "$ZIP" "$MAPPING" "${RELEASE_FLAGS[@]}"
           fi
 
       - name: Trigger F-Droid Repo & GitHub Pages Deploy

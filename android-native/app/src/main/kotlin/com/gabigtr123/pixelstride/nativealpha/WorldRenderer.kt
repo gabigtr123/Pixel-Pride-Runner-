@@ -1,0 +1,921 @@
+package com.gabigtr123.pixelstride.nativealpha
+
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Shader
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/**
+ * Renders the canonical gameplay world: viewport transform, 16-slot quantized brick shader ring cache,
+ * ground, personal-best flag, platforms, collectibles, hazards, boss, pet, hero, particles,
+ * floating score popups, foreground weather precipitation, and screen-edge status borders.
+ */
+internal class WorldRenderer(
+    private val ui: PixelUiToolkit,
+    private val parallax: ParallaxRenderer,
+) {
+    // Bounded brick BitmapShader ring cache (quantized biome blends + static biomes -> zero steady-state churn)
+    private val brickPaint = Paint().apply {
+        isAntiAlias = false
+        isFilterBitmap = false
+    }
+    private val brickMatrix = Matrix()
+    private var cachedBrickMain = 0
+    private var cachedBrickDark = 0
+    private var cachedBrickAccent = 0
+    private var brickShader: BitmapShader? = null
+    private val brickCacheMain = IntArray(BRICK_CACHE_SIZE)
+    private val brickCacheDark = IntArray(BRICK_CACHE_SIZE)
+    private val brickCacheAccent = IntArray(BRICK_CACHE_SIZE)
+    private val brickCacheShaders = arrayOfNulls<BitmapShader>(BRICK_CACHE_SIZE)
+    private var brickCacheCount = 0
+    private var brickCacheNextEvict = 0
+    private val brickScratchPixels = IntArray(16 * 26)
+
+    companion object {
+        private const val BRICK_CACHE_SIZE = 16
+        private val PLATFORM_BULB_COLORS = intArrayOf(
+            0xFFFF3848.toInt(),
+            0xFFFFE858.toInt(),
+            0xFF48E888.toInt(),
+            0xFF58E8FF.toInt(),
+        )
+
+        fun computeWorldOffsetY(
+            vw: Float,
+            vh: Float,
+            isPortrait: Boolean,
+            engine: GameEngine,
+            scale: Float,
+        ): Float {
+            val base = (vh - engine.worldHeight * scale) / 2f
+            // On shorter portrait screens (16:9 / 4:3 tablets / square foldables), nudge the Title diorama up so
+            // the running hero stands cleanly above the START RUN arcade deck instead of getting occluded behind it.
+            if (isPortrait && engine.phase == GamePhase.TITLE) {
+                val aspect = vh / vw
+                if (aspect < 1.95f) {
+                    val lift = ((1.95f - aspect) * 0.24f * vh).coerceIn(0f, 0.14f * vh)
+                    return base - lift
+                }
+            }
+            return base
+        }
+    }
+
+    fun renderWorldAndEdgeBorders(
+        c: Canvas,
+        vw: Float,
+        vh: Float,
+        engine: GameEngine,
+    ) {
+        val isPortrait = vh >= vw
+        val scale = minOf(vw / engine.worldWidth, vh / engine.worldHeight)
+        val visibleWorldW = vw / scale
+        val visibleWorldH = vh / scale
+        val offsetX = (vw - engine.worldWidth * scale) / 2f
+        val offsetY = computeWorldOffsetY(vw, vh, isPortrait, engine, scale)
+
+        c.save()
+        c.translate(offsetX, offsetY)
+        c.scale(scale, scale)
+
+        if ((engine.phase == GamePhase.PLAYING || engine.phase == GamePhase.GAME_OVER) && engine.screenShake > 0.2f) {
+            val sx = ((engine.shakePhase * 90f).toInt() % 3 - 1) * engine.screenShake * 0.5f
+            val sy = ((engine.shakePhase * 70f).toInt() % 3 - 1) * engine.screenShake * 0.4f
+            c.translate(sx, sy)
+        }
+
+        val worldLeft = -offsetX / scale - 8f
+        val worldTop = -offsetY / scale - 8f
+        val worldRight = worldLeft + visibleWorldW + 16f
+        val worldBottom = worldTop + visibleWorldH + 16f
+        drawWorld(c, engine, isPortrait, worldLeft, worldTop, worldRight, worldBottom)
+        c.restore()
+
+        // Exact v3.0.3 screen-edge status borders (Slow-Mo cyan + Low-HP crimson pulse)
+        if (engine.phase == GamePhase.PLAYING) {
+            val paint = ui.paint
+            val borderPx = (3f * scale).coerceAtLeast(4f)
+            if (engine.slowMoTimer > 0f) {
+                paint.color = Color.argb(56, 104, 224, 255)
+                c.drawRect(0f, 0f, vw, borderPx, paint)
+                c.drawRect(0f, vh - borderPx, vw, vh, paint)
+            }
+            if (engine.hp == 1) {
+                val pulse = 0.14f + 0.10f * sin(engine.elapsed * 7f)
+                paint.color = Color.argb((pulse * 255f).toInt().coerceIn(0, 255), 232, 48, 72)
+                val warnPx = (4f * scale).coerceAtLeast(6f)
+                c.drawRect(0f, 0f, vw, warnPx, paint)
+                c.drawRect(0f, vh - warnPx, vw, vh, paint)
+                c.drawRect(0f, 0f, warnPx, vh, paint)
+                c.drawRect(vw - warnPx, 0f, vw, vh, paint)
+            }
+        }
+    }
+
+    private fun drawWorld(
+        c: Canvas,
+        engine: GameEngine,
+        isPortrait: Boolean,
+        worldLeft: Float,
+        worldTop: Float,
+        worldRight: Float,
+        worldBottom: Float,
+    ) {
+        val biome = parallax.resolveBiome(engine)
+        val christmasTheme = engine.christmasTheme
+        val winterTheme = engine.winterTheme
+        val wx = engine.effectiveWeather()
+        val isWet = wx == WeatherCondition.RAIN || wx == WeatherCondition.STORM
+        val isSnow = winterTheme || christmasTheme || wx == WeatherCondition.SNOW
+        val isEmbers = !isWet && !isSnow && wx != WeatherCondition.FOG && biome.weather == "embers"
+
+        parallax.drawSkyAndParallax(c, engine, biome, isPortrait, worldLeft, worldTop, worldRight)
+        drawGround(c, engine, biome, wx, isWet, isSnow, worldLeft, worldRight, worldBottom)
+        drawBestDistanceFlag(c, engine, worldLeft, worldRight)
+        drawPlatforms(c, engine, biome, christmasTheme, isWet, isSnow)
+        drawCollectibles(c, engine)
+        drawHazards(c, engine, christmasTheme, worldLeft, worldRight)
+        drawBossAndProjectiles(c, engine)
+        drawPet(c, engine)
+        drawHero(c, engine)
+        drawParticlesAndPopups(c, engine)
+        drawForegroundWeather(c, engine, wx, isWet, isSnow, isEmbers, worldLeft, worldTop, worldRight)
+    }
+
+    private fun drawGround(
+        c: Canvas,
+        engine: GameEngine,
+        biome: MutableBiomePalette,
+        wx: WeatherCondition,
+        isWet: Boolean,
+        isSnow: Boolean,
+        worldLeft: Float,
+        worldRight: Float,
+        worldBottom: Float,
+    ) {
+        val paint = ui.paint
+        val groundY = engine.groundY
+
+        // 7. Exact v3.0.3 16px NES Checkerboard/Brick Ground Masonry + Grass Overhang + Weather-Reactive Puddles/Trickles
+        paint.color = 0xFF121526.toInt()
+        c.drawRect(worldLeft, groundY - 1f, worldRight, groundY + 1f, paint)
+        paint.color = if (isSnow) 0xFFF4FAFF.toInt() else biome.grassTop
+        c.drawRect(worldLeft, groundY + 1f, worldRight, groundY + 6f, paint)
+        paint.color = if (isSnow) 0xFFA8DCF8.toInt() else biome.grassTrim
+        c.drawRect(worldLeft, groundY + 6f, worldRight, groundY + 9f, paint)
+        paint.color = biome.dirtMain
+        c.drawRect(worldLeft, groundY + 9f, worldRight, groundY + 14f, paint)
+
+        val tileSize = 16f
+        val scrollOffset = -floor(((engine.scrollX % tileSize) + tileSize) % tileSize)
+        val startTileX = floor(worldLeft / tileSize) * tileSize + scrollOffset
+        val baseTileIndex = floor((engine.scrollX + startTileX) / tileSize).toInt()
+
+        // Single BitmapShader drawRect replaces ~880 underground brick JNI drawRect calls/frame!
+        val bShader = ensureBrickShader(biome.dirtMain, biome.dirtDark, biome.dirtAccent)
+        brickMatrix.setTranslate(startTileX, groundY + 14f)
+        bShader.setLocalMatrix(brickMatrix)
+        c.drawRect(worldLeft, groundY + 14f, worldRight, worldBottom, brickPaint)
+
+        var tx = startTileX - tileSize
+        var tIdx = -1
+        while (tx < worldRight + tileSize) {
+            val worldTile = baseTileIndex + tIdx
+            // Grass / snow overhang notches
+            paint.color = if (isSnow) 0xFFC4E8FF.toInt() else biome.grassTrim
+            c.drawRect(tx + 4f, groundY + 9f, tx + 8f, groundY + 11f, paint)
+            c.drawRect(tx + 12f, groundY + 9f, tx + 14f, groundY + 12f, paint)
+
+            // Rain / Storm: glistening puddles + animated splash crowns + underground water trickles
+            if (isWet) {
+                val hash = (((worldTile * 37) % 11) + 11) % 11
+                if (hash % 2 == 0) {
+                    val puddleW = 8f + (hash % 6)
+                    paint.color = Color.argb(184, 88, 192, 248)
+                    c.drawRect(tx + 2f, groundY + 1f, tx + 2f + puddleW, groundY + 4f, paint)
+                    val ripple = ((engine.elapsed * 7f + worldTile).toInt() % 3) == 0
+                    paint.color = 0xFFE8FCFF.toInt()
+                    val rx = tx + 4f + (if (ripple) 2f else 0f)
+                    c.drawRect(rx, groundY + 2f, rx + 3f, groundY + 3f, paint)
+                }
+                if (hash % 3 == 0) {
+                    val splashPhase = (engine.elapsed * 4.5f + hash * 0.7f) % 1f
+                    if (splashPhase < 0.35f) {
+                        val sx = tx + 6f + (hash % 5)
+                        paint.color = 0xFFD8F6FF.toInt()
+                        c.drawRect(sx - 2f, groundY - 2f, sx - 1f, groundY - 1f, paint)
+                        c.drawRect(sx + 2f, groundY - 2f, sx + 3f, groundY - 1f, paint)
+                        c.drawRect(sx, groundY - 3f, sx + 1f, groundY - 2f, paint)
+                    }
+                    val trickleSpeed = if (wx == WeatherCondition.STORM) 38f else 24f
+                    val maxLen = (worldBottom - groundY - 12f).coerceIn(24f, 72f).toInt()
+                    val trickleLen = 10f + (((engine.elapsed * trickleSpeed).toInt() + hash * 17) % maxLen).toFloat()
+                    val waterX = tx + 3f + (hash % 9)
+                    paint.color = Color.argb(140, 72, 178, 242)
+                    c.drawRect(waterX, groundY + 5f, waterX + 2f, groundY + 5f + trickleLen, paint)
+                    paint.color = Color.argb(216, 210, 244, 255)
+                    val tipY = groundY + 5f + maxOf(0f, trickleLen - 4f)
+                    c.drawRect(waterX, tipY, waterX + 2f, tipY + 3f, paint)
+                }
+            }
+            tx += tileSize
+            tIdx++
+        }
+    }
+
+    private fun drawBestDistanceFlag(
+        c: Canvas,
+        engine: GameEngine,
+        worldLeft: Float,
+        worldRight: Float,
+    ) {
+        if (engine.phase != GamePhase.PLAYING || engine.runStartBestDistance < GameEngine.BEST_FLAG_MIN_DISTANCE) return
+        val flagX = (engine.playerX + engine.playerWidth * 0.5f +
+            (engine.runStartBestDistance - engine.distance) * 14f).roundToInt().toFloat()
+        if (flagX <= worldLeft - 48f || flagX >= worldRight + 48f) return
+
+        val paint = ui.paint
+        val displayPaint = ui.displayPaint
+        val groundY = engine.groundY
+        val poleTop = groundY - 34f
+        val passed = engine.bestDistanceFlagPassed
+        val wave = if (sin(engine.elapsed * 8.5f) > 0f) 1f else 0f
+
+        // Stone base + metallic flagpole with 1px dark outline
+        paint.color = 0xFF121526.toInt()
+        c.drawRect(flagX - 4f, groundY - 3f, flagX + 5f, groundY + 1f, paint)
+        c.drawRect(flagX - 1f, poleTop - 2f, flagX + 3f, groundY, paint)
+        paint.color = 0xFF7E8BA8.toInt()
+        c.drawRect(flagX - 3f, groundY - 2f, flagX + 4f, groundY, paint)
+        paint.color = 0xFFD8E4F8.toInt()
+        c.drawRect(flagX, poleTop, flagX + 2f, groundY, paint)
+        paint.color = if (passed) 0xFF78F0A8.toInt() else 0xFFFFE05C.toInt()
+        c.drawRect(flagX - 1f, poleTop - 2f, flagX + 3f, poleTop + 1f, paint)
+
+        // Waving pixel pennant
+        paint.color = 0xFF121526.toInt()
+        c.drawRect(flagX + 2f, poleTop, flagX + 18f, poleTop + 11f, paint)
+        paint.color = if (passed) 0xFF38C878.toInt() else 0xFFE8A828.toInt()
+        c.drawRect(flagX + 2f, poleTop + 1f, flagX + 16f, poleTop + 10f, paint)
+        paint.color = if (passed) 0xFF78F0A8.toInt() else 0xFFFFE05C.toInt()
+        c.drawRect(flagX + 2f, poleTop + 1f, flagX + 14f, poleTop + 7f, paint)
+        c.drawRect(flagX + 14f, poleTop + 2f + wave, flagX + 17f, poleTop + 7f + wave, paint)
+        paint.color = 0xFFFFFFFF.toInt()
+        c.drawRect(flagX + 6f, poleTop + 3f, flagX + 8f, poleTop + 5f, paint)
+
+        // Crisp pill badge above flagpole
+        val label = if (passed) "NEW BEST!" else "BEST ${engine.runStartBestDistance}m"
+        displayPaint.textAlign = Paint.Align.CENTER
+        displayPaint.textSize = 5.5f
+        val pillHalfW = (displayPaint.measureText(label) * 0.5f + 4f).coerceAtLeast(20f)
+        paint.color = 0xD80E1224.toInt()
+        c.drawRect(flagX - pillHalfW, poleTop - 14f, flagX + pillHalfW, poleTop - 4f, paint)
+        paint.color = if (passed) 0xFF78F0A8.toInt() else 0xFFFFE05C.toInt()
+        c.drawRect(flagX - pillHalfW, poleTop - 14f, flagX + pillHalfW, poleTop - 13f, paint)
+        c.drawRect(flagX - pillHalfW, poleTop - 5f, flagX + pillHalfW, poleTop - 4f, paint)
+        displayPaint.color = if (passed) 0xFF78F0A8.toInt() else 0xFFFFE05C.toInt()
+        c.drawText(label, flagX, poleTop - 7f, displayPaint)
+    }
+
+    private fun drawPlatforms(
+        c: Canvas,
+        engine: GameEngine,
+        biome: MutableBiomePalette,
+        christmasTheme: Boolean,
+        isWet: Boolean,
+        isSnow: Boolean,
+    ) {
+        val paint = ui.paint
+        for (i in 0 until engine.platforms.size) {
+            val plat = engine.platforms[i]
+            val shakeX = if (plat.crumbling && !plat.collapsed) {
+                (sin(engine.elapsed * 58f + plat.id) * 1.6f).roundToInt().toFloat()
+            } else {
+                0f
+            }
+            val px = plat.x.roundToInt().toFloat() + shakeX
+            val py = plat.y.roundToInt().toFloat()
+
+            if (plat.kind == PlatformKind.SPRING) {
+                val bounceLift = if (plat.springAnimTimer > 0f) {
+                    (sin((plat.springAnimTimer / 0.35f) * PI.toFloat()) * 5f).roundToInt().toFloat()
+                } else {
+                    0f
+                }
+                val padY = py - bounceLift
+
+                // Base metal deck
+                paint.color = 0xFF121526.toInt()
+                c.drawRect(px - 1f, py + 3f, px + plat.width + 1f, py + plat.height + 1f, paint)
+                paint.color = 0xFF4A5674.toInt()
+                c.drawRect(px, py + 4f, px + plat.width, py + plat.height, paint)
+                paint.color = 0xFF7E8EB0.toInt()
+                c.drawRect(px + 2f, py + 5f, px + plat.width - 2f, py + 7f, paint)
+
+                // Metallic spring coils
+                paint.color = 0xFFD8E4F8.toInt()
+                c.drawRect(px + 10f, padY + 4f, px + 13f, py + 5f, paint)
+                c.drawRect(px + plat.width - 13f, padY + 4f, px + plat.width - 10f, py + 5f, paint)
+
+                // Crimson + gold chevron bounce bumper
+                paint.color = 0xFF121526.toInt()
+                c.drawRect(px + 1f, padY - 1f, px + plat.width - 1f, padY + 5f, paint)
+                paint.color = 0xFFFF4868.toInt()
+                c.drawRect(px + 2f, padY, px + plat.width - 2f, padY + 4f, paint)
+                paint.color = 0xFFFFE05C.toInt()
+                var sx = px + 6f
+                while (sx < px + plat.width - 8f) {
+                    c.drawRect(sx, padY, sx + 4f, padY + 4f, paint)
+                    sx += 10f
+                }
+                paint.color = 0xFFFFF6C8.toInt()
+                c.drawRect(px + 4f, padY, px + plat.width - 4f, padY + 1f, paint)
+                continue
+            }
+
+            if (plat.kind == PlatformKind.CRUMBLING) {
+                paint.color = 0xFF121526.toInt()
+                c.drawRect(px - 1f, py - 1f, px + plat.width + 1f, py + plat.height + 1f, paint)
+                paint.color = if (plat.crumbling) 0xFFF0B870.toInt() else 0xFFD8B078.toInt()
+                c.drawRect(px, py, px + plat.width, py + 3f, paint)
+                paint.color = 0xFF9E7246.toInt()
+                c.drawRect(px, py + 3f, px + plat.width, py + plat.height, paint)
+                // Jagged dark fissure cracks
+                paint.color = 0xFF3E2818.toInt()
+                var cx = px + 10f
+                while (cx < px + plat.width - 8f) {
+                    c.drawRect(cx, py + 1f, cx + 2f, py + 5f, paint)
+                    c.drawRect(cx + 2f, py + 4f, cx + 4f, py + 8f, paint)
+                    c.drawRect(cx - 1f, py + 7f, cx + 1f, py + 10f, paint)
+                    cx += 18f
+                }
+                paint.color = 0xFFE8C890.toInt()
+                var bx = px + 4f
+                while (bx < px + plat.width - 6f) {
+                    c.drawRect(bx, py + 4f, bx + 3f, py + 6f, paint)
+                    bx += 18f
+                }
+                continue
+            }
+
+            paint.color = 0xFF121526.toInt()
+            c.drawRect(px - 1f, py - 1f, px + plat.width + 1f, py + plat.height + 1f, paint)
+            if (christmasTheme) {
+                // Snowy top cap + red/white candy-cane striped deck + twinkling holiday bulbs underneath
+                paint.color = 0xFFF4FAFF.toInt()
+                c.drawRect(px, py, px + plat.width, py + 3f, paint)
+                var sx = px
+                var stripeIdx = 0
+                while (sx < px + plat.width) {
+                    val segW = minOf(6f, px + plat.width - sx)
+                    paint.color = if (stripeIdx % 2 == 0) 0xFFE82838.toInt() else 0xFFFFFDF8.toInt()
+                    c.drawRect(sx, py + 3f, sx + segW, py + plat.height, paint)
+                    sx += 6f
+                    stripeIdx++
+                }
+                val phaseShift = (engine.elapsed * 4f).toInt()
+                var lx = px + 6f
+                var lIdx = 0
+                while (lx < px + plat.width - 4f) {
+                    paint.color = 0xFF143C28.toInt()
+                    c.drawRect(lx, py + plat.height, lx + 2f, py + plat.height + 1f, paint)
+                    paint.color = PLATFORM_BULB_COLORS[(lIdx + phaseShift) % PLATFORM_BULB_COLORS.size]
+                    c.drawRect(lx, py + plat.height + 1f, lx + 2f, py + plat.height + 3f, paint)
+                    lx += 10f
+                    lIdx++
+                }
+            } else {
+                paint.color = if (isSnow) 0xFFF4FAFF.toInt() else biome.grassTop
+                c.drawRect(px, py, px + plat.width, py + 3f, paint)
+                paint.color = biome.dirtMain
+                c.drawRect(px, py + 3f, px + plat.width, py + plat.height, paint)
+                paint.color = biome.dirtDark
+                var bx = px + 8f
+                while (bx < px + plat.width) {
+                    c.drawRect(bx, py + 3f, bx + 2f, py + plat.height, paint)
+                    bx += 16f
+                }
+                paint.color = biome.dirtAccent
+                bx = px + 2f
+                while (bx < px + plat.width - 4f) {
+                    c.drawRect(bx, py + 4f, bx + 4f, py + 6f, paint)
+                    bx += 16f
+                }
+                if (isWet) {
+                    paint.color = Color.argb(184, 110, 212, 255)
+                    c.drawRect(px + 2f, py, px + plat.width - 2f, py + 2f, paint)
+                    var dx = px + 8f
+                    var dIdx = 0
+                    while (dx < px + plat.width - 6f) {
+                        val dropY = ((engine.elapsed * 32f + dIdx * 9f + plat.id * 5f).toInt() % 18).toFloat()
+                        paint.color = Color.argb(190, 92, 194, 250)
+                        c.drawRect(dx, py + plat.height + 1f, dx + 1f, py + plat.height + 1f + minOf(4f, dropY), paint)
+                        if (dropY > 4f) {
+                            paint.color = 0xFFD8F6FF.toInt()
+                            c.drawRect(dx, py + plat.height + dropY, dx + 1f, py + plat.height + dropY + 2f, paint)
+                        }
+                        dx += 18f
+                        dIdx++
+                    }
+                } else if (isSnow) {
+                    paint.color = 0xFFD8F4FF.toInt()
+                    var ix = px + 6f
+                    while (ix < px + plat.width - 6f) {
+                        c.drawRect(ix, py + plat.height + 1f, ix + 2f, py + plat.height + 4f, paint)
+                        c.drawRect(ix, py + plat.height + 4f, ix + 1f, py + plat.height + 6f, paint)
+                        ix += 14f
+                    }
+                }
+            }
+        }
+    }
+
+    private fun drawCollectibles(c: Canvas, engine: GameEngine) {
+        val paint = ui.paint
+        for (i in 0 until engine.collectibles.size) {
+            val col = engine.collectibles[i]
+            val cy = col.y + sin(col.bobPhase) * 2.5f
+            val cx = (col.x - 6f).roundToInt().toFloat()
+            val drawY = (cy - 6f).roundToInt().toFloat()
+            if (col.type == CollectibleType.GIFT) {
+                val glowA = (44f + 30f * sin(engine.elapsed * 6f + col.bobPhase)).toInt().coerceIn(20, 90)
+                paint.color = Color.argb(glowA, 255, 224, 92)
+                c.drawRect(cx - 2f, drawY - 2f, cx + 17f, drawY + 17f, paint)
+            }
+            PixelSprites.drawCollectible(c, col.type, cx, drawY, 1.25f, col.bobPhase)
+        }
+    }
+
+    private fun drawHazards(
+        c: Canvas,
+        engine: GameEngine,
+        christmasTheme: Boolean,
+        worldLeft: Float,
+        worldRight: Float,
+    ) {
+        val paint = ui.paint
+        val warningX = minOf(engine.worldWidth - 18f, worldRight - 22f).coerceAtLeast(worldLeft + 10f)
+        for (i in 0 until engine.hazards.size) {
+            val hz = engine.hazards[i]
+            val hx = hz.x.roundToInt().toFloat()
+            val hy = hz.y.roundToInt().toFloat()
+            when (hz.type) {
+                HazardType.SPIKE -> PixelSprites.drawSpike(c, hx - 1f, hy - 1f, 1.25f, christmasTheme)
+                HazardType.HOPPER -> {
+                    if (hz.stomped) {
+                        c.save()
+                        c.translate(hx + hz.width * 0.5f, hy + hz.height * 0.5f)
+                        c.scale(1f, -1f)
+                        PixelSprites.drawHopper(c, -hz.width * 0.5f, -hz.height * 0.5f, 1.3f, 0f, christmasTheme)
+                        c.restore()
+                    } else {
+                        val crouchY = if (hz.telegraphTimer > 0f) hy + 3f else hy + 1f
+                        PixelSprites.drawHopper(c, hx - 2f, crouchY, 1.3f, hz.animPhase, christmasTheme)
+                    }
+                }
+                HazardType.SWOOPER -> {
+                    if (hz.telegraphTimer > 0f && !hz.stomped) {
+                        val blinkWarn = ((engine.elapsed * 20f).toInt() % 2) == 0
+                        val wy = (hz.baseY + 2f).roundToInt().toFloat()
+                        paint.color = if (blinkWarn) 0xFFFFE048.toInt() else 0xFFFF4858.toInt()
+                        c.drawRect(warningX, wy, warningX + 12f, wy + 12f, paint)
+                        paint.color = 0xFF141224.toInt()
+                        c.drawRect(warningX + 5f, wy + 2f, warningX + 7f, wy + 7f, paint)
+                        c.drawRect(warningX + 5f, wy + 8f, warningX + 7f, wy + 10f, paint)
+                    } else if (hz.stomped) {
+                        c.save()
+                        c.translate(hx + hz.width * 0.5f, hy + hz.height * 0.5f)
+                        c.scale(1f, -1f)
+                        PixelSprites.drawSwooper(c, -hz.width * 0.5f, -hz.height * 0.5f, 1.25f, 0f, christmasTheme)
+                        c.restore()
+                    } else {
+                        PixelSprites.drawSwooper(c, hx - 3f, hy, 1.25f, hz.animPhase, christmasTheme)
+                    }
+                }
+                HazardType.FLAME -> {
+                    // Anchor brazier / chimney hearth to (hy + hz.height) so defeated hazards tumble cleanly!
+                    val baseY = hy + hz.height
+                    paint.color = 0xFF141628.toInt()
+                    c.drawRect(hx, baseY - 12f, hx + 16f, baseY, paint)
+                    if (christmasTheme) {
+                        paint.color = 0xFFB82C38.toInt()
+                        c.drawRect(hx + 2f, baseY - 10f, hx + 14f, baseY, paint)
+                        paint.color = 0xFF781C26.toInt()
+                        c.drawRect(hx + 2f, baseY - 6f, hx + 14f, baseY - 5f, paint)
+                        c.drawRect(hx + 7f, baseY - 10f, hx + 8f, baseY - 6f, paint)
+                        c.drawRect(hx + 4f, baseY - 5f, hx + 5f, baseY, paint)
+                        c.drawRect(hx + 11f, baseY - 5f, hx + 12f, baseY, paint)
+                        paint.color = 0xFFF4FAFF.toInt()
+                        c.drawRect(hx + 1f, baseY - 12f, hx + 15f, baseY - 10f, paint)
+                    } else {
+                        paint.color = 0xFF586484.toInt()
+                        c.drawRect(hx + 2f, baseY - 10f, hx + 14f, baseY, paint)
+                        paint.color = 0xFF92A2C8.toInt()
+                        c.drawRect(hx + 2f, baseY - 10f, hx + 6f, baseY - 2f, paint)
+                    }
+                    if (!hz.defeated) {
+                        if (hz.telegraphTimer > 0f) {
+                            val pulse = ((engine.elapsed * 24f).toInt() % 2) == 0
+                            paint.color = if (pulse) 0xFFFFF4A8.toInt() else 0xFFFF8828.toInt()
+                            c.drawRect(hx + 3f, baseY - 16f, hx + 13f, baseY - 11f, paint)
+                            c.drawRect(hx + 5f, baseY - 20f, hx + 11f, baseY - 16f, paint)
+                        } else if (hz.isActive) {
+                            val flicker = ((engine.elapsed * 18f).toInt() % 2).toFloat()
+                            paint.color = 0xFFE83828.toInt()
+                            c.drawRect(hx + 2f, baseY - 35f + flicker, hx + 14f, baseY - 11f + flicker, paint)
+                            c.drawRect(hx + 4f, baseY - 39f - flicker, hx + 12f, baseY - 33f - flicker, paint)
+                            paint.color = 0xFFFF9C28.toInt()
+                            c.drawRect(hx + 4f, baseY - 32f, hx + 12f, baseY - 11f, paint)
+                            paint.color = 0xFFFFF4A8.toInt()
+                            c.drawRect(hx + 6f, baseY - 26f + flicker, hx + 10f, baseY - 11f + flicker, paint)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun drawBossAndProjectiles(c: Canvas, engine: GameEngine) {
+        val paint = ui.paint
+        val groundY = engine.groundY
+
+        // 10. Active Mini-Boss (ground shadow + enraged/telegraph aura + flashing "!" badge + 2x pixel sprite)
+        engine.activeBoss?.let { boss ->
+            val bx = boss.x.roundToInt().toFloat()
+            val by = boss.y.roundToInt().toFloat()
+            paint.color = Color.argb(115, 12, 14, 30)
+            c.drawRect(bx + 4f, groundY - 2f, bx + boss.width - 4f, groundY + 2f, paint)
+
+            if (boss.enraged) {
+                val pulse = if (((engine.elapsed * 14f).toInt() % 2) == 0) 115 else 72
+                paint.color = if (boss.kind == BossKind.FROST_KRAMPUS) {
+                    Color.argb(pulse, 120, 232, 255)
+                } else {
+                    Color.argb(pulse, 255, 48, 168)
+                }
+                c.drawRect(bx - 5f, by - 5f, bx + boss.width + 5f, by + boss.height + 5f, paint)
+            }
+
+            if (boss.telegraphing) {
+                paint.color = Color.argb(96, 255, 56, 88)
+                c.drawRect(bx - 3f, by - 3f, bx + boss.width + 3f, by + boss.height + 3f, paint)
+                if (((engine.elapsed * 18f).toInt() % 2) == 0) {
+                    val ex = bx + (boss.width / 2f).roundToInt() - 4f
+                    val ey = by - 22f
+                    paint.color = 0xFF121324.toInt()
+                    c.drawRect(ex - 1f, ey - 1f, ex + 9f, ey + 11f, paint)
+                    paint.color = 0xFFFF4858.toInt()
+                    c.drawRect(ex, ey, ex + 8f, ey + 10f, paint)
+                    paint.color = 0xFFFFFFFF.toInt()
+                    c.drawRect(ex + 3f, ey + 1f, ex + 5f, ey + 6f, paint)
+                    c.drawRect(ex + 3f, ey + 7f, ex + 5f, ey + 9f, paint)
+                }
+            }
+
+            val flash = boss.hurtFlash > 0f
+            val bossDrawY = PixelSprites.bossSpriteY(boss.kind, by, groundY, 2.0f)
+            PixelSprites.drawBoss(c, boss.kind, bx - 2f, bossDrawY, 2.0f, flash)
+
+            val barW = boss.width + 8f
+            val barX = bx - 4f
+            val barY = by - 10f
+            paint.color = 0xFF121324.toInt()
+            c.drawRect(barX, barY, barX + barW, barY + 5f, paint)
+            paint.color = when {
+                boss.kind == BossKind.FROST_KRAMPUS -> 0xFF78E8FF.toInt()
+                boss.enraged -> 0xFFFF38C8.toInt()
+                else -> 0xFFFF4868.toInt()
+            }
+            val fill = (boss.hp.toFloat() / boss.maxHp.toFloat()).coerceIn(0f, 1f)
+            c.drawRect(barX + 1f, barY + 1f, barX + 1f + (barW - 2f) * fill, barY + 4f, paint)
+        }
+
+        // 10b. Enraged Boss Energy Orb Projectiles (icy frost ornaments for Frost Krampus!)
+        val krampusActive = engine.activeBoss?.kind == BossKind.FROST_KRAMPUS
+        for (i in 0 until engine.bossProjectiles.size) {
+            val proj = engine.bossProjectiles[i]
+            val px = proj.x.roundToInt().toFloat()
+            val py = proj.y.roundToInt().toFloat()
+            val half = (proj.size * 0.5f).roundToInt().toFloat()
+            val blinkOrb = ((engine.elapsed * 20f).toInt() % 2) == 0
+            paint.color = 0xFF121324.toInt()
+            c.drawRect(px - half - 1f, py - half - 1f, px + half + 1f, py + half + 1f, paint)
+            paint.color = if (krampusActive) {
+                if (blinkOrb) 0xFF78E8FF.toInt() else 0xFFE82838.toInt()
+            } else {
+                if (blinkOrb) 0xFFFF38A8.toInt() else 0xFFFF5838.toInt()
+            }
+            c.drawRect(px - half, py - half, px + half, py + half, paint)
+            paint.color = if (krampusActive) 0xFFFFFFFF.toInt() else 0xFFFFF4A8.toInt()
+            c.drawRect(px - half + 2f, py - half + 2f, px + half - 2f, py + half - 2f, paint)
+        }
+    }
+
+    private fun drawPet(c: Canvas, engine: GameEngine) {
+        if (engine.pet == PetId.NONE) return
+        val paint = ui.paint
+        val strokePaint = ui.strokePaint
+        val groundY = engine.groundY
+
+        val petScale = 1.25f
+        val petX = (engine.playerX - 18f).roundToInt().toFloat()
+        val petY = when (engine.pet) {
+            PetId.FOX -> {
+                paint.color = Color.argb(90, 12, 14, 30)
+                c.drawRect(petX + 1f, groundY - 1f, petX + 11f, groundY + 1f, paint)
+                (groundY - 11.5f - abs(sin(engine.elapsed * 11f)) * 4f).roundToInt().toFloat()
+            }
+            PetId.OWL -> (engine.playerY - 13f + sin(engine.elapsed * 6.5f) * 3.5f).roundToInt().toFloat()
+            PetId.DRAGON -> (engine.playerY - 11f + sin(engine.elapsed * 7.5f) * 4f).roundToInt().toFloat()
+            PetId.REINDEER -> (engine.playerY - 12f + sin(engine.elapsed * 7.2f) * 3.5f).roundToInt().toFloat()
+            PetId.NONE -> groundY
+        }
+        PixelSprites.drawPet(c, engine.pet, petX, petY, petScale)
+        if (engine.pet == PetId.REINDEER) {
+            val glowA = (130f + 95f * sin(engine.elapsed * 9f)).toInt().coerceIn(60, 235)
+            paint.color = Color.argb(glowA, 255, 48, 64)
+            c.drawRect(petX + 13.5f, petY + 6.5f, petX + 17.5f, petY + 10.5f, paint)
+        }
+        if (engine.pet == PetId.DRAGON && engine.dragonBeamTimer > 0f) {
+            strokePaint.color = 0xFFFFE858.toInt()
+            strokePaint.strokeWidth = 3f
+            c.drawLine(petX + 11f, petY + 5f, engine.dragonBeamTargetX, engine.dragonBeamTargetY, strokePaint)
+            strokePaint.color = 0xFFFF5838.toInt()
+            strokePaint.strokeWidth = 1.5f
+            c.drawLine(petX + 11f, petY + 5f, engine.dragonBeamTargetX, engine.dragonBeamTargetY, strokePaint)
+        }
+    }
+
+    private fun drawHero(c: Canvas, engine: GameEngine) {
+        val paint = ui.paint
+        val groundY = engine.groundY
+        val pH = engine.currentPlayerHeight()
+        val shadowY = if (engine.onPlatform) engine.playerY + pH else groundY
+        val altitude = maxOf(0f, shadowY - (engine.playerY + pH))
+        val shadowW = maxOf(6f, (16f - altitude * 0.08f).roundToInt().toFloat())
+        paint.color = Color.argb(115, 12, 14, 30)
+        val shadowX = (engine.playerX + (engine.playerWidth - shadowW) * 0.5f).roundToInt().toFloat()
+        c.drawRect(shadowX, shadowY - 1f, shadowX + shadowW, shadowY + 2f, paint)
+
+        val pCx = (engine.playerX + engine.playerWidth * 0.5f).roundToInt().toFloat()
+        val pCy = (engine.playerY + pH * 0.5f).roundToInt().toFloat()
+
+        // Shadow Ninja Smoke Dash visual aura + trailing shadow streaks (never blinks/hides hero!)
+        if (engine.smokeDashTimer > 0f) {
+            val alphaFrac = (engine.smokeDashTimer / 0.45f).coerceIn(0f, 1f)
+            paint.color = Color.argb((78 * alphaFrac).toInt(), 200, 120, 255)
+            c.drawRect(pCx - 13f, pCy - 12f, pCx + 13f, pCy + 12f, paint)
+            paint.color = Color.argb((175 * alphaFrac).toInt(), 218, 160, 255)
+            c.drawRect(pCx - 20f, pCy - 7f, pCx - 11f, pCy - 5f, paint)
+            c.drawRect(pCx - 24f, pCy + 1f, pCx - 12f, pCy + 3f, paint)
+            c.drawRect(pCx - 17f, pCy + 7f, pCx - 10f, pCy + 9f, paint)
+        }
+
+        val spriteScale = 1.35f
+        val isDuck = engine.ducking && engine.onGround
+        val spriteY = (if (isDuck) engine.playerY - 1f else engine.playerY - 2f).roundToInt().toFloat()
+        val hurtDimFrame = engine.hurtBlinkTimer > 0f && ((engine.elapsed * 16f).toInt() % 2 == 0)
+        val heroAlpha = if (hurtDimFrame) 110 else 255
+        val heroX = (engine.playerX - 1f).roundToInt().toFloat()
+        if (engine.playerScaleX != 1f || engine.playerScaleY != 1f) {
+            c.save()
+            val footX = engine.playerX + engine.playerWidth * 0.5f
+            val footY = engine.playerY + pH
+            c.translate(footX, footY)
+            c.scale(engine.playerScaleX, engine.playerScaleY)
+            c.translate(-footX, -footY)
+            PixelSprites.drawHero(
+                canvas = c,
+                hero = engine.hero,
+                x = heroX,
+                y = spriteY,
+                scale = spriteScale,
+                onGround = engine.onGround,
+                ducking = isDuck,
+                animTime = engine.elapsed,
+                custom = engine.customHero,
+                hat = engine.hat,
+                cape = engine.cape,
+                alpha = heroAlpha,
+            )
+            c.restore()
+        } else {
+            PixelSprites.drawHero(
+                canvas = c,
+                hero = engine.hero,
+                x = heroX,
+                y = spriteY,
+                scale = spriteScale,
+                onGround = engine.onGround,
+                ducking = isDuck,
+                animTime = engine.elapsed,
+                custom = engine.customHero,
+                hat = engine.hat,
+                cape = engine.cape,
+                alpha = heroAlpha,
+            )
+        }
+
+        // Golden electric aura + speed streaks when Turbo Dash is active
+        if (engine.turboTimer > 0f) {
+            paint.color = Color.argb(72, 255, 232, 72)
+            c.drawRect(pCx - 14f, pCy - 13f, pCx + 14f, pCy + 13f, paint)
+            paint.color = 0xFFFFF8C0.toInt()
+            c.drawRect(pCx - 18f, pCy - 6f, pCx - 10f, pCy - 4f, paint)
+            c.drawRect(pCx - 22f, pCy + 2f, pCx - 12f, pCy + 4f, paint)
+        }
+
+        // Orbiting 4-Star Pixel Shield barrier (exact v3.0.3 — no vector circles!)
+        if (engine.hasShield) {
+            val r = 16f
+            paint.color = Color.argb(56, 88, 216, 255)
+            c.drawRect(pCx - r + 2f, pCy - r + 2f, pCx + r - 2f, pCy + r - 2f, paint)
+            for (i in 0 until 4) {
+                val a = engine.elapsed * 5f + (i * PI.toFloat() / 2f)
+                val sx = (pCx + cos(a) * r).roundToInt() - 1f
+                val sy = (pCy + sin(a) * r).roundToInt() - 1f
+                paint.color = if (i % 2 == 0) 0xFFFFFFFF.toInt() else 0xFF58D8FF.toInt()
+                c.drawRect(sx, sy, sx + 3f, sy + 3f, paint)
+            }
+        }
+
+        // Magnet field pulsing pink pixel arcs
+        if (engine.magnetTimer > 0f) {
+            val pulse = 18f + (sin(engine.elapsed * 12f) * 3f).roundToInt().toFloat()
+            paint.color = Color.argb(140, 255, 144, 216)
+            c.drawRect(pCx - pulse, pCy - 2f, pCx - pulse + 2f, pCy + 2f, paint)
+            c.drawRect(pCx + pulse - 2f, pCy - 2f, pCx + pulse, pCy + 2f, paint)
+            c.drawRect(pCx - 2f, pCy - pulse, pCx + 2f, pCy - pulse + 2f, paint)
+        }
+    }
+
+    private fun drawParticlesAndPopups(c: Canvas, engine: GameEngine) {
+        val paint = ui.paint
+        for (i in 0 until engine.particles.size) {
+            val p = engine.particles[i]
+            val px = p.x.roundToInt().toFloat()
+            val py = p.y.roundToInt().toFloat()
+            paint.color = p.color
+            c.drawRect(px, py, px + p.size, py + p.size, paint)
+        }
+
+        val displayPaint = ui.displayPaint
+        val w = engine.worldWidth
+        displayPaint.textAlign = Paint.Align.CENTER
+        displayPaint.textSize = 6.5f
+        for (i in 0 until engine.floatingTexts.size) {
+            val ft = engine.floatingTexts[i]
+            val fx = ft.x.coerceIn(36f, w - 36f).roundToInt().toFloat()
+            val fy = ft.y.roundToInt().toFloat()
+            displayPaint.color = 0xFF121324.toInt()
+            c.drawText(ft.text, fx + 1f, fy + 1f, displayPaint)
+            displayPaint.color = ft.color
+            c.drawText(ft.text, fx, fy, displayPaint)
+        }
+    }
+
+    private fun drawForegroundWeather(
+        c: Canvas,
+        engine: GameEngine,
+        wx: WeatherCondition,
+        isWet: Boolean,
+        isSnow: Boolean,
+        isEmbers: Boolean,
+        worldLeft: Float,
+        worldTop: Float,
+        worldRight: Float,
+    ) {
+        val paint = ui.paint
+        val groundY = engine.groundY
+        val spanY = (groundY - worldTop).coerceAtLeast(60f)
+        val spanW = (worldRight - worldLeft).coerceAtLeast(60f)
+        when {
+            isWet -> {
+                val isStorm = wx == WeatherCondition.STORM
+                paint.color = if (isStorm) Color.argb(72, 12, 18, 38) else Color.argb(36, 20, 36, 68)
+                c.drawRect(worldLeft, worldTop, worldRight, groundY + 12f, paint)
+                val dropCount = if (isStorm) 46 else 30
+                val speedY = if (isStorm) 230f else 170f
+                val speedX = if (isStorm) 95f else 55f
+                for (i in 0 until dropCount) {
+                    val rx = worldLeft + ((((i * 37f - engine.elapsed * (speedX + (i % 3) * 14f)) % spanW) + spanW) % spanW)
+                    val ry = worldTop + ((((i * 29f + engine.elapsed * (speedY + (i % 4) * 22f)) % spanY) + spanY) % spanY)
+                    val rxi = rx.roundToInt().toFloat()
+                    val ryi = ry.roundToInt().toFloat()
+                    paint.color = if (i % 3 == 0) 0xFFD8F4FF.toInt() else 0xFF78C8FF.toInt()
+                    c.drawRect(rxi, ryi, rxi + 1f, ryi + (if (isStorm) 7f else 5f), paint)
+                    c.drawRect(rxi - 1f, ryi + 2f, rxi, ryi + 5f, paint)
+                }
+                if (isStorm) {
+                    val cycle = engine.elapsed % 5.4f
+                    if ((cycle > 4.95f && cycle < 5.05f) || (cycle > 5.12f && cycle < 5.19f)) {
+                        paint.color = Color.argb(82, 232, 246, 255)
+                        c.drawRect(worldLeft, worldTop, worldRight, groundY + 12f, paint)
+                    }
+                }
+            }
+            wx == WeatherCondition.FOG -> {
+                for (band in 0 until 4) {
+                    val by = groundY - 58f + band * 15f
+                    val drift = ((engine.elapsed * (10f + band * 4f)) % 80f).roundToInt().toFloat()
+                    paint.color = if (band % 2 == 0) Color.argb(56, 220, 236, 250) else Color.argb(41, 196, 218, 240)
+                    c.drawRect(worldLeft, by, worldRight, by + 12f, paint)
+                    paint.color = Color.argb(46, 244, 250, 255)
+                    var fx = worldLeft - drift
+                    while (fx < worldRight + 40f) {
+                        c.drawRect(fx, by + 3f, fx + 44f, by + 7f, paint)
+                        fx += 80f
+                    }
+                }
+            }
+            isSnow -> {
+                for (i in 0 until 32) {
+                    val sway = sin(engine.elapsed * 2.2f + i * 1.3f) * 6f
+                    val fx = worldLeft + ((((i * 47f + sway - engine.elapsed * (22f + (i % 3) * 8f)) % spanW) + spanW) % spanW)
+                    val fy = worldTop + ((((i * 31f + engine.elapsed * (30f + (i % 4) * 9f)) % spanY) + spanY) % spanY)
+                    paint.color = if (i % 3 == 0) 0xFFFFFFFF.toInt() else 0xFFC8ECFF.toInt()
+                    val sz = if (i % 4 == 0) 2f else 1f
+                    c.drawRect(fx.roundToInt().toFloat(), fy.roundToInt().toFloat(), fx.roundToInt() + sz, fy.roundToInt() + sz, paint)
+                }
+            }
+            isEmbers -> {
+                for (i in 0 until 24) {
+                    val ex = worldLeft + ((((i * 53f - engine.elapsed * (18f + (i % 3) * 10f)) % spanW) + spanW) % spanW)
+                    val ey = worldTop + ((((i * 37f - engine.elapsed * (28f + (i % 4) * 12f)) % spanY) + spanY) % spanY)
+                    paint.color = if (i % 2 == 0) 0xFFFFE05C.toInt() else 0xFFFF6828.toInt()
+                    c.drawRect(ex.roundToInt().toFloat(), ey.roundToInt().toFloat(), ex.roundToInt() + 2f, ey.roundToInt() + 2f, paint)
+                }
+            }
+        }
+    }
+
+    private fun ensureBrickShader(dirtMain: Int, dirtDark: Int, dirtAccent: Int): BitmapShader {
+        val existing = brickShader
+        if (existing != null && cachedBrickMain == dirtMain && cachedBrickDark == dirtDark && cachedBrickAccent == dirtAccent) {
+            return existing
+        }
+        for (i in 0 until brickCacheCount) {
+            if (brickCacheMain[i] == dirtMain && brickCacheDark[i] == dirtDark && brickCacheAccent[i] == dirtAccent) {
+                val cached = brickCacheShaders[i]
+                if (cached != null) {
+                    cachedBrickMain = dirtMain
+                    cachedBrickDark = dirtDark
+                    cachedBrickAccent = dirtAccent
+                    brickShader = cached
+                    brickPaint.shader = cached
+                    return cached
+                }
+            }
+        }
+        val pixels = brickScratchPixels
+        pixels.fill(dirtMain)
+        for (rowIdx in 0 until 2) {
+            val baseY = rowIdx * 13
+            val stagger = if (rowIdx == 0) 8 else 0
+            val horizOff = baseY * 16
+            // Horizontal mortar line (15px wide)
+            for (x in 0 until 15) pixels[horizOff + x] = dirtDark
+            // Vertical mortar line (13px tall)
+            for (y in baseY until baseY + 13) pixels[y * 16 + stagger] = dirtDark
+            // 4x2 stone highlight
+            val ax = (stagger + 2) % 16
+            val hiOff1 = (baseY + 2) * 16
+            val hiOff2 = (baseY + 3) * 16
+            for (dx in 0 until 4) {
+                val px = (ax + dx) % 16
+                pixels[hiOff1 + px] = dirtAccent
+                pixels[hiOff2 + px] = dirtAccent
+            }
+        }
+        val bmp = Bitmap.createBitmap(16, 26, Bitmap.Config.ARGB_8888)
+        bmp.setPixels(pixels, 0, 16, 0, 0, 16, 26)
+        val shader = BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        val slot = if (brickCacheCount < BRICK_CACHE_SIZE) {
+            brickCacheCount++
+        } else {
+            val evict = brickCacheNextEvict
+            brickCacheNextEvict = (brickCacheNextEvict + 1) % BRICK_CACHE_SIZE
+            evict
+        }
+        brickCacheMain[slot] = dirtMain
+        brickCacheDark[slot] = dirtDark
+        brickCacheAccent[slot] = dirtAccent
+        brickCacheShaders[slot] = shader
+        cachedBrickMain = dirtMain
+        cachedBrickDark = dirtDark
+        cachedBrickAccent = dirtAccent
+        brickShader = shader
+        brickPaint.shader = shader
+        return shader
+    }
+}

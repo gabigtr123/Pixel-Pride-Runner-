@@ -46,19 +46,30 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
-      - name: Setup Gradle 9.8.2
+      - name: Read Gradle version from wrapper properties
+        id: gradle-version
+        run: |
+          VERSION=$(tr -d '\r' < android-native/gradle/wrapper/gradle-wrapper.properties | sed -nE 's#^distributionUrl=.*gradle-([0-9][^/]*)-(bin|all)\.zip$#\1#p')
+          if [ -z "$VERSION" ]; then
+            echo "::error::Failed to parse Gradle version from android-native/gradle/wrapper/gradle-wrapper.properties"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Resolved Gradle version: $VERSION"
+
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: "9.8.2"
+          gradle-version: ${{ steps.gradle-version.outputs.version }}
 
       - name: Accept Android SDK licenses
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
 
-      - name: Run Native Kotlin Unit Tests & Build Preview APK
+      - name: Run Native Kotlin Unit Tests, Lint & Build Debug/Release APKs
         run: |
           cd android-native
-          gradle testDebugUnitTest assembleDebug
+          gradle testDebugUnitTest lintDebug assembleDebug assembleRelease
 
       - name: Upload Preview Debug APK
         uses: actions/upload-artifact@v7

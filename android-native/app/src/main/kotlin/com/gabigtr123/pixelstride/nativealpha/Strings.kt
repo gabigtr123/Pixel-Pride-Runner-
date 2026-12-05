@@ -1,8 +1,17 @@
 package com.gabigtr123.pixelstride.nativealpha
 
+import java.util.Locale
+
 enum class AppLang(val code: String) {
     EN("EN"),
     RO("RO"),
+    ;
+
+    companion object {
+        fun defaultForLocale(locale: Locale = Locale.getDefault()): AppLang {
+            return if (locale.language.equals("ro", ignoreCase = true)) RO else EN
+        }
+    }
 }
 
 object Strings {
@@ -53,13 +62,60 @@ object Strings {
     }
     fun trophyUnlocked(l: AppLang, title: String) = if (l == AppLang.RO) "TROFEU DEBLOCAT: $title!" else "TROPHY UNLOCKED: $title!"
     fun runStatsSummary(l: AppLang, coins: Int, stomps: Int, bossKo: Int) = if (l == AppLang.RO) {
-        "$coins MONEDE  ·  $stomps STOMP  ·  $bossKo BOSS KO"
+        val coinLabel = if (coins == 1) "1 MONEDA" else "$coins MONEDE"
+        "$coinLabel  ·  $stomps STOMP  ·  $bossKo BOSS KO"
     } else {
-        "$coins COINS  ·  $stomps STOMPS  ·  $bossKo BOSS KO"
+        val coinLabel = if (coins == 1) "1 COIN" else "$coins COINS"
+        val stompLabel = if (stomps == 1) "1 STOMP" else "$stomps STOMPS"
+        "$coinLabel  ·  $stompLabel  ·  $bossKo BOSS KO"
     }
     fun themeStatus(l: AppLang, mode: ThemeMode): String = when (mode) {
         ThemeMode.CLASSIC -> if (l == AppLang.RO) "Biomuri clasice activate." else "Classic biomes restored."
         ThemeMode.WINTER -> if (l == AppLang.RO) "Tema Winter Wonderland activata!" else "Winter Wonderland theme enabled!"
         ThemeMode.CHRISTMAS -> if (l == AppLang.RO) "Tema de Craciun (Satul lui Mos Craciun) activata!" else "Christmas Village theme enabled!"
     }
+
+    // Localized weather & UI toast messages
+    fun weatherAutoStatus(l: AppLang) = if (l == AppLang.RO) "Vremea urmeaza biomul automat." else "Weather follows biome automatically."
+    fun manualWeatherStatus(l: AppLang, conditionLabel: String) = if (l == AppLang.RO) "Vreme manuala: $conditionLabel" else "Manual weather: $conditionLabel"
+    fun locationDenied(l: AppLang) = if (l == AppLang.RO) "Locatie refuzata. Alege un oras mai jos!" else "Location denied. Pick a city below!"
+    fun requestingGpsPermission(l: AppLang) = if (l == AppLang.RO) "Se solicita permisiunea de locatie..." else "Requesting location permission..."
+    fun gettingGpsFix(l: AppLang) = if (l == AppLang.RO) "Se cauta locatia..." else "Getting location fix..."
+    fun syncingLocation(l: AppLang, label: String) = if (l == AppLang.RO) "Se sincronizeaza $label..." else "Syncing $label..."
+    fun liveWeatherStatus(l: AppLang, locationLabel: String, conditionLabel: String, tempC: Int, isDay: Boolean): String {
+        val period = if (l == AppLang.RO) {
+            if (isDay) "ZI" else "NOAPTE"
+        } else {
+            if (isDay) "DAY" else "NIGHT"
+        }
+        return "$locationLabel: $conditionLabel ${tempC}C ($period)"
+    }
+    fun myLocationLabel(l: AppLang) = if (l == AppLang.RO) "LOCATIA MEA" else "MY LOCATION"
+
+    fun customHeroReady(l: AppLang) = if (l == AppLang.RO) "EROU CUSTOM PREGATIT!" else "CUSTOM HERO READY!"
+    fun claimedReward(l: AppLang, reward: Int) = if (l == AppLang.RO) "REVENDICAT +${reward}C!" else "CLAIMED +${reward}C!"
+    fun trophyReward(l: AppLang, reward: Int) = if (l == AppLang.RO) "PREMIU TROFEU +${reward}C!" else "TROPHY REWARD +${reward}C!"
+    fun touchButtonsAutoOn(l: AppLang) = if (l == AppLang.RO) "BUTOANE ACTIVATE PT DUCK!" else "TOUCH BUTTONS AUTO-ON (FOR DUCK!)"
+    fun languageChanged(l: AppLang) = if (l == AppLang.RO) "LIMBA: ROMANA" else "LANGUAGE: ENGLISH"
+    fun controlsHandedness(l: AppLang, leftHanded: Boolean) = if (l == AppLang.RO) {
+        if (leftHanded) "CONTROALE PE STANGA" else "CONTROALE PE DREAPTA"
+    } else {
+        if (leftHanded) "LEFT-HANDED CONTROLS" else "RIGHT-HANDED CONTROLS"
+    }
+    fun swipeAutoOn(l: AppLang) = if (l == AppLang.RO) "SWIPE ACTIVAT AUTOMAT!" else "SWIPE AUTO-ON (SWIPE DOWN TO DUCK)"
+    fun touchButtonsState(l: AppLang, shown: Boolean) = if (l == AppLang.RO) {
+        if (shown) "BUTOANE TACTILE PORNITE" else "BUTOANE ASCUNSE (TAP & SWIPE)"
+    } else {
+        if (shown) "TOUCH BUTTONS ON" else "TOUCH BUTTONS HIDDEN (TAP & SWIPE)"
+    }
+    fun saveCodeCopied(l: AppLang) = if (l == AppLang.RO) "COD SALVARE COPIAT!" else "SAVE CODE COPIED!"
+    fun exportFailed(l: AppLang) = if (l == AppLang.RO) "EXPORT ESUAT" else "EXPORT FAILED"
+    fun importFailed(l: AppLang) = if (l == AppLang.RO) "IMPORT ESUAT" else "IMPORT FAILED"
+    fun cardRenderFailed(l: AppLang) = if (l == AppLang.RO) "EROARE GENERARE CARD" else "CARD RENDER FAILED"
+    fun preparingPng(l: AppLang) = if (l == AppLang.RO) "SE PREGATESTE PNG..." else "PREPARING PNG..."
+    fun openingShareSheet(l: AppLang) = if (l == AppLang.RO) "TRIMITE RUN CARD..." else "OPENING SHARE SHEET..."
+    fun shareFailed(l: AppLang) = if (l == AppLang.RO) "DISTRIBUIRE ESUATA" else "SHARE FAILED"
+    fun savingPng(l: AppLang) = if (l == AppLang.RO) "SE SALVEAZA PNG..." else "SAVING PNG..."
+    fun savedToGallery(l: AppLang) = if (l == AppLang.RO) "SALVAT IN GALERIE (PICTURES/PIXELSTRIDE)!" else "SAVED TO GALLERY (PICTURES/PIXELSTRIDE)!"
+    fun saveFailed(l: AppLang) = if (l == AppLang.RO) "SALVARE ESUATA" else "SAVE FAILED"
 }

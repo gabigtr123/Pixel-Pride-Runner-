@@ -1,16 +1,21 @@
 package com.gabigtr123.pixelstride.nativealpha
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
-import android.os.Build
 import android.os.CancellationSignal
+import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
-import java.net.URL
+import java.net.URI
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -31,13 +36,23 @@ data class LiveWeatherResult(
 )
 
 object WeatherService {
-    private val ioExecutor = Executors.newScheduledThreadPool(2) { r ->
-        Thread(r, "PixelStride-Weather").apply { isDaemon = true }
+    private const val MAX_RESPONSE_BYTES = 64 * 1024
+    private const val FAST_CACHE_MAX_AGE_NS = 10L * 60L * 1_000_000_000L // 10 minutes
+    private const val FALLBACK_CACHE_MAX_AGE_NS = 2L * 60L * 60L * 1_000_000_000L // 2 hours
+    private const val USER_AGENT = "PixelStride-Android/1.0 (+https://github.com/gabigtr123/Pixel-Pride-Runner-)"
+
+    private val ioExecutor = Executors.newFixedThreadPool(2) { r ->
+        Thread(r, "PixelStride-WeatherIO").apply { isDaemon = true }
+    }
+    private val timeoutScheduler = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "PixelStride-WeatherTimeout").apply { isDaemon = true }
     }
     private val requestSeq = AtomicInteger(0)
+    private val stateLock = Any()
 
-    @Volatile
     private var activeGpsCancel: CancellationSignal? = null
+    private var activeGpsTimeout: ScheduledFuture<*>? = null
+    private var activeHttpConnection: HttpURLConnection? = null
 
     val PRESET_CITIES = listOf(
         PresetCity("Bucharest", "BUCHAREST", 44.4268, 26.1025),
@@ -56,6 +71,43 @@ object WeatherService {
         else -> WeatherCondition.CLEAR
     }
 
+    /**
+     * Cancels all pending location fixes, timeout timers, and in-flight weather HTTP requests.
+     */
+    fun cancelAll() {
+        requestSeq.incrementAndGet()
+        val gpsCancel: CancellationSignal?
+        val gpsTimeout: ScheduledFuture<*>?
+        val httpConn: HttpURLConnection?
+        synchronized(stateLock) {
+            gpsCancel = activeGpsCancel
+            activeGpsCancel = null
+            gpsTimeout = activeGpsTimeout
+            activeGpsTimeout = null
+            httpConn = activeHttpConnection
+            activeHttpConnection = null
+        }
+        gpsTimeout?.cancel(false)
+        gpsCancel?.let { runCatching { it.cancel() } }
+        httpConn?.let { conn ->
+            // Disconnect off calling thread only if needed; disconnect is safe and unblocks reads
+            runCatching { conn.disconnect() }
+        }
+    }
+
+    private fun cancelActiveGps() {
+        val gpsCancel: CancellationSignal?
+        val gpsTimeout: ScheduledFuture<*>?
+        synchronized(stateLock) {
+            gpsCancel = activeGpsCancel
+            activeGpsCancel = null
+            gpsTimeout = activeGpsTimeout
+            activeGpsTimeout = null
+        }
+        gpsTimeout?.cancel(false)
+        gpsCancel?.let { runCatching { it.cancel() } }
+    }
+
     fun fetchAsync(
         lat: Double,
         lon: Double,
@@ -63,8 +115,11 @@ object WeatherService {
         onSuccess: (LiveWeatherResult) -> Unit,
         onError: (String) -> Unit,
     ) {
-        activeGpsCancel?.let { runCatching { it.cancel() } }
-        activeGpsCancel = null
+        if (!lat.isFinite() || !lon.isFinite() || lat !in -90.0..90.0 || lon !in -180.0..180.0) {
+            onError("Invalid location coordinates.")
+            return
+        }
+        cancelActiveGps()
         val mySeq = requestSeq.incrementAndGet()
         ioExecutor.execute {
             if (requestSeq.get() != mySeq) return@execute
@@ -76,45 +131,98 @@ object WeatherService {
                     lat,
                     lon,
                 )
-                conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                conn = (URI.create(urlStr).toURL().openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 8000
                     readTimeout = 8000
+                    setRequestProperty("User-Agent", USER_AGENT)
+                    setRequestProperty("Accept", "application/json")
+                }
+                synchronized(stateLock) {
+                    if (requestSeq.get() != mySeq) {
+                        runCatching { conn.disconnect() }
+                        return@execute
+                    }
+                    activeHttpConnection = conn
                 }
                 val code = conn.responseCode
                 if (code !in 200..299) {
                     if (requestSeq.get() == mySeq) onError("Weather API error ($code)")
                     return@execute
                 }
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val body = readBoundedUtf8(conn)
+                if (body == null) {
+                    if (requestSeq.get() == mySeq) onError("Weather response too large.")
+                    return@execute
+                }
                 if (requestSeq.get() != mySeq) return@execute
 
-                val json = JSONObject(body)
-                val current = json.optJSONObject("current")
-                val wmo = current?.optInt("weather_code", 0) ?: 0
-                val temp = current?.optDouble("temperature_2m", 18.0)?.roundToInt() ?: 18
-                val isDay = (current?.optInt("is_day", 1) ?: 1) != 0
-                onSuccess(
-                    LiveWeatherResult(
-                        condition = mapWmoCode(wmo),
-                        temperatureC = temp,
-                        isDay = isDay,
-                        locationLabel = label.uppercase(Locale.US),
-                    ),
-                )
+                val parsed = parseWeatherJson(body, label)
+                if (parsed == null) {
+                    if (requestSeq.get() == mySeq) onError("Invalid weather data received.")
+                    return@execute
+                }
+                if (requestSeq.get() == mySeq) {
+                    onSuccess(parsed)
+                }
             } catch (_: Throwable) {
                 if (requestSeq.get() == mySeq) {
                     onError("Could not reach Open-Meteo. Check internet!")
                 }
             } finally {
+                synchronized(stateLock) {
+                    if (activeHttpConnection === conn) activeHttpConnection = null
+                }
                 runCatching { conn?.disconnect() }
             }
         }
     }
 
+    internal fun parseWeatherJson(body: String, label: String): LiveWeatherResult? {
+        val json = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        val current = json.optJSONObject("current") ?: return null
+        if (!current.has("weather_code") || current.isNull("weather_code")) return null
+        if (!current.has("temperature_2m") || current.isNull("temperature_2m")) return null
+
+        val wmoDouble = current.optDouble("weather_code", Double.NaN)
+        val tempDouble = current.optDouble("temperature_2m", Double.NaN)
+        if (!wmoDouble.isFinite() || !tempDouble.isFinite()) return null
+
+        val wmo = wmoDouble.roundToInt()
+        val temp = tempDouble.roundToInt()
+        val isDay = if (current.has("is_day") && !current.isNull("is_day")) {
+            current.optInt("is_day", 1) != 0
+        } else {
+            true
+        }
+        return LiveWeatherResult(
+            condition = mapWmoCode(wmo),
+            temperatureC = temp,
+            isDay = isDay,
+            locationLabel = label.uppercase(Locale.US),
+        )
+    }
+
+    private fun readBoundedUtf8(conn: HttpURLConnection): String? {
+        conn.inputStream.use { input ->
+            val out = ByteArrayOutputStream(2048)
+            val buffer = ByteArray(4096)
+            var total = 0
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                total += read
+                if (total > MAX_RESPONSE_BYTES) return null
+                out.write(buffer, 0, read)
+            }
+            return out.toString(Charsets.UTF_8.name())
+        }
+    }
+
     /**
-     * Requests a fresh live GPS/Fused fix on Android 11+ (API 30+) with a 10s indoor timeout,
-     * falling back cleanly to cached lastKnownLocation or a clear prompt.
+     * Requests a coarse live location fix on Android 15+ (minSdk 35) with a 10s indoor timeout,
+     * executing all LocationManager queries off the Main Thread and falling back cleanly to a
+     * recent cached fix or an actionable error message.
      */
     @SuppressLint("MissingPermission")
     fun requestCurrentLocation(
@@ -122,92 +230,159 @@ object WeatherService {
         onLocation: (Location) -> Unit,
         onError: (String) -> Unit,
     ) {
-        activeGpsCancel?.let { runCatching { it.cancel() } }
-        activeGpsCancel = null
-
+        cancelActiveGps()
+        val mySeq = requestSeq.incrementAndGet()
         val appCtx = context.applicationContext
-        val lm = appCtx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-        if (lm == null) {
-            onError("Location service unavailable. Pick a city below!")
-            return
-        }
 
-        // Fast path: if we already have a reasonably fresh cached fix (< 10 min old), use it immediately
-        val cached = getLastKnownLocation(lm)
-        if (cached != null && (System.currentTimeMillis() - cached.time) < 10 * 60 * 1000L) {
-            onLocation(cached)
-            return
-        }
+        ioExecutor.execute {
+            if (requestSeq.get() != mySeq) return@execute
 
-        // Active single-shot fix on Android 11+ (API 30+) with 10s indoor timeout
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val hasCoarse = ContextCompat.checkSelfPermission(
+                appCtx,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasCoarse) {
+                if (requestSeq.get() == mySeq) {
+                    onError("Location denied. Pick a city below!")
+                }
+                return@execute
+            }
+
+            val lm = appCtx.getSystemService(LocationManager::class.java)
+            if (lm == null) {
+                if (requestSeq.get() == mySeq) {
+                    onError("Location service unavailable. Pick a city below!")
+                }
+                return@execute
+            }
+
+            val nowElapsedNs = SystemClock.elapsedRealtimeNanos()
+            val cached = getLastKnownLocation(lm, nowElapsedNs)
+            if (cached != null) {
+                val ageNs = nowElapsedNs - cached.elapsedRealtimeNanos
+                if (ageNs in 0L until FAST_CACHE_MAX_AGE_NS) {
+                    if (requestSeq.get() == mySeq) onLocation(cached)
+                    return@execute
+                }
+            }
+
             val provider = when {
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && lm.isProviderEnabled(LocationManager.FUSED_PROVIDER) ->
-                    LocationManager.FUSED_PROVIDER
+                lm.isProviderEnabled(LocationManager.FUSED_PROVIDER) -> LocationManager.FUSED_PROVIDER
                 lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
                 lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
                 else -> null
             }
             if (provider != null) {
+                val resolved = AtomicBoolean(false)
+                val cancel = CancellationSignal()
+                var timeoutFuture: ScheduledFuture<*>? = null
+                fun cleanupPendingGps() {
+                    resolved.set(true)
+                    val tf = timeoutFuture
+                    synchronized(stateLock) {
+                        if (activeGpsCancel === cancel) {
+                            activeGpsCancel = null
+                            activeGpsTimeout = null
+                        } else if (tf != null && activeGpsTimeout === tf) {
+                            activeGpsTimeout = null
+                        }
+                    }
+                    tf?.cancel(false)
+                    runCatching { cancel.cancel() }
+                }
                 try {
-                    val mySeq = requestSeq.incrementAndGet()
-                    val resolved = AtomicBoolean(false)
-                    val cancel = CancellationSignal()
-                    activeGpsCancel = cancel
-
-                    ioExecutor.schedule({
+                    val scheduled = timeoutScheduler.schedule({
                         if (resolved.compareAndSet(false, true)) {
-                            if (activeGpsCancel === cancel) activeGpsCancel = null
+                            synchronized(stateLock) {
+                                if (activeGpsCancel === cancel) {
+                                    activeGpsCancel = null
+                                    activeGpsTimeout = null
+                                }
+                            }
                             runCatching { cancel.cancel() }
                             if (requestSeq.get() == mySeq) {
                                 if (cached != null) {
                                     onLocation(cached)
                                 } else {
-                                    onError("GPS timed out indoors. Pick a city below!")
+                                    onError("Location timed out indoors. Pick a city below!")
                                 }
                             }
                         }
                     }, 10L, TimeUnit.SECONDS)
+                    timeoutFuture = scheduled
+
+                    synchronized(stateLock) {
+                        if (requestSeq.get() != mySeq) {
+                            resolved.set(true)
+                            scheduled.cancel(false)
+                            runCatching { cancel.cancel() }
+                            return@execute
+                        }
+                        activeGpsCancel = cancel
+                        activeGpsTimeout = scheduled
+                    }
 
                     lm.getCurrentLocation(provider, cancel, ioExecutor) { loc ->
                         if (!resolved.compareAndSet(false, true)) return@getCurrentLocation
-                        if (activeGpsCancel === cancel) activeGpsCancel = null
+                        synchronized(stateLock) {
+                            if (activeGpsCancel === cancel) activeGpsCancel = null
+                            if (activeGpsTimeout === scheduled) activeGpsTimeout = null
+                        }
+                        scheduled.cancel(false)
                         if (requestSeq.get() != mySeq) return@getCurrentLocation
-                        if (loc != null) {
+                        if (loc != null && isValidCoords(loc)) {
                             onLocation(loc)
                         } else if (cached != null) {
                             onLocation(cached)
                         } else {
-                            onError("Could not get GPS fix. Enable Location or pick a city!")
+                            onError("Could not get location fix. Enable Location or pick a city!")
                         }
                     }
-                    return
+                    return@execute
+                } catch (_: SecurityException) {
+                    cleanupPendingGps()
+                    if (requestSeq.get() == mySeq) {
+                        onError("Location denied. Pick a city below!")
+                    }
+                    return@execute
                 } catch (_: Throwable) {
+                    cleanupPendingGps()
                     // Fall through to cached fallback
                 }
             }
-        }
 
-        if (cached != null) {
-            onLocation(cached)
-        } else {
-            onError("Turn on Device Location or pick a city below!")
+            if (requestSeq.get() != mySeq) return@execute
+            if (cached != null) {
+                onLocation(cached)
+            } else {
+                onError("Turn on Device Location or pick a city below!")
+            }
         }
     }
 
+    private fun isValidCoords(loc: Location): Boolean {
+        return loc.latitude.isFinite() &&
+            loc.longitude.isFinite() &&
+            loc.latitude in -90.0..90.0 &&
+            loc.longitude in -180.0..180.0
+    }
+
     @SuppressLint("MissingPermission")
-    private fun getLastKnownLocation(lm: LocationManager): Location? {
-        val providers = buildList {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(LocationManager.FUSED_PROVIDER)
-            add(LocationManager.GPS_PROVIDER)
-            add(LocationManager.NETWORK_PROVIDER)
-            add(LocationManager.PASSIVE_PROVIDER)
-        }
+    private fun getLastKnownLocation(lm: LocationManager, nowElapsedNs: Long): Location? {
+        val providers = listOf(
+            LocationManager.FUSED_PROVIDER,
+            LocationManager.NETWORK_PROVIDER,
+            LocationManager.GPS_PROVIDER,
+            LocationManager.PASSIVE_PROVIDER,
+        )
         var best: Location? = null
         for (p in providers) {
             try {
                 if (!lm.isProviderEnabled(p)) continue
                 val loc = lm.getLastKnownLocation(p) ?: continue
+                if (!isValidCoords(loc) || !loc.hasAccuracy() || loc.accuracy <= 0f) continue
+                val ageNs = nowElapsedNs - loc.elapsedRealtimeNanos
+                if (ageNs < 0L || ageNs > FALLBACK_CACHE_MAX_AGE_NS) continue
                 if (best == null || loc.accuracy < best.accuracy) {
                     best = loc
                 }

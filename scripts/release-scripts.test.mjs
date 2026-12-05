@@ -53,42 +53,39 @@ test('bumpRepoVersion syncs all target files on stable bump and leaves README st
     write('public/sw.js', "const CACHE_NAME = 'pixel-stride-pwa-v4.2.7';\n");
     write('src/game/runCard.ts', 'ctx.fillText(`PIXEL STRIDE v4.2.7 · ${dateStr}`, 52, H - 50);\n');
     write(
-      'android-native/app/src/main/kotlin/com/gabigtr123/pixelstride/nativealpha/RunCardExporter.kt',
-      'c.drawText("PIXEL STRIDE v4.2.7 · $dateStr", 52f, h - 50f, textPaint)\n',
-    );
-    write(
       'README.md',
       '| **Android** | [Download Latest APK (`v4.2.7`)](https://example.com) |\n',
     );
 
-    // Pre-release should NOT touch README.md
+    // Pre-release should NOT touch README.md and does not require Fastlane changelogs
     const betaRes = bumpRepoVersion(tmp, 'beta');
     assert.equal(betaRes.nextVersion, '4.2.8-beta.1');
     assert.equal(betaRes.nextVersionCode, 40208);
     assert.equal(betaRes.prerelease, true);
     assert.ok(!betaRes.updatedFiles.includes('README.md'));
+    assert.deepEqual(betaRes.missingChangelogs, []);
     assert.ok(fs.readFileSync(path.join(tmp, 'README.md'), 'utf8').includes('v4.2.7'));
     assert.ok(fs.readFileSync(path.join(tmp, 'public/sw.js'), 'utf8').includes('v4.2.8-beta.1'));
 
-    // Stable release updates README.md and increments versionCode monotonically
+    // Stable release updates README.md, increments versionCode monotonically, and reports missing Fastlane changelogs
     const stableRes = bumpRepoVersion(tmp, 'patch');
     assert.equal(stableRes.nextVersion, '4.2.8');
     assert.equal(stableRes.nextVersionCode, 40209);
     assert.equal(stableRes.prerelease, false);
     assert.ok(stableRes.updatedFiles.includes('README.md'));
+    assert.deepEqual(stableRes.missingChangelogs, [
+      'fastlane/metadata/android/en-US/changelogs/40209.txt',
+      'fastlane/metadata/android/ro/changelogs/40209.txt',
+    ]);
     assert.ok(fs.readFileSync(path.join(tmp, 'README.md'), 'utf8').includes('v4.2.8'));
     assert.ok(fs.readFileSync(path.join(tmp, 'src/game/runCard.ts'), 'utf8').includes('v4.2.8'));
-    assert.ok(
-      fs
-        .readFileSync(
-          path.join(
-            tmp,
-            'android-native/app/src/main/kotlin/com/gabigtr123/pixelstride/nativealpha/RunCardExporter.kt',
-          ),
-          'utf8',
-        )
-        .includes('v4.2.8'),
-    );
+
+    // Adding both bilingual Fastlane changelogs clears missingChangelogs on subsequent check
+    write('fastlane/metadata/android/en-US/changelogs/40210.txt', '- Bug fixes\n');
+    write('fastlane/metadata/android/ro/changelogs/40210.txt', '- Corecturi\n');
+    const nextStableRes = bumpRepoVersion(tmp, 'patch', { dryRun: true });
+    assert.equal(nextStableRes.nextVersionCode, 40210);
+    assert.deepEqual(nextStableRes.missingChangelogs, []);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
