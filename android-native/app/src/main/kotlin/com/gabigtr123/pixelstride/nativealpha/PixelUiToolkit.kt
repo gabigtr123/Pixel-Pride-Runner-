@@ -79,6 +79,13 @@ enum class UiAction {
     SAVE_CARD,
     JUMP_BTN,
     DUCK_BTN,
+    DASH_BTN,
+    PICK_RELIC,
+    CREATOR_PERK,
+    CREATOR_EMOTE,
+    BUY_HERO,
+    COPY_CHALLENGE,
+    IMPORT_CHALLENGE,
 }
 
 data class HitButton(

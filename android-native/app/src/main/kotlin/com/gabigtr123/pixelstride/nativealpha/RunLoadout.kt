@@ -25,6 +25,8 @@ data class RunLoadout(
     val cape: CapeId? = null,
     val trailId: TrailId? = null,
     val customHero: CustomHeroConfig? = null,
+    val startingRelics: List<RelicId> = emptyList(),
+    val challenge: ChallengeSpec? = null,
 ) {
     companion object {
         val DEFAULT = RunLoadout()

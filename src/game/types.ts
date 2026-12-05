@@ -1,6 +1,24 @@
-export type GamePhase = 'title' | 'playing' | 'paused' | 'gameover';
+import type { ChallengeSpec } from './challenge';
+import type { RelicId } from './relics';
 
-export type CharacterId = 'stride' | 'lily' | 'knight' | 'custom';
+export type { ChallengeSpec } from './challenge';
+export type { RelicId } from './relics';
+
+export type GamePhase = 'title' | 'playing' | 'paused' | 'perkDraft' | 'gameover';
+
+export type CharacterId =
+  | 'stride'
+  | 'lily'
+  | 'knight'
+  | 'ninja'
+  | 'astro'
+  | 'volt'
+  | 'golem'
+  | 'custom';
+
+export type PlayableHeroId = Exclude<CharacterId, 'custom'>;
+
+export type EmoteId = 'salute' | 'backflip' | 'sparkle' | 'crownFlash';
 
 export type CharacterGender = 'male' | 'female';
 
@@ -11,6 +29,8 @@ export interface CustomCharacterConfig {
   hairId: string;
   scarfId: string;
   outfitId: string;
+  perkHeroId?: Exclude<CharacterId, 'custom'>;
+  emote?: EmoteId;
 }
 
 export type TrailId = 'classic' | 'rainbow' | 'blossom' | 'ember' | 'holiday';
@@ -23,11 +43,19 @@ export type GadgetId = 'springBoots' | 'megaMagnet' | 'autoShield' | 'secondWind
 
 export type BoosterId = 'headStart' | 'shieldPack' | 'doublePotion';
 
-export type PetId = 'none' | 'fox' | 'owl' | 'dragon' | 'reindeer';
+export type PetId = 'none' | 'fox' | 'owl' | 'dragon' | 'reindeer' | 'cyberCat' | 'phoenix';
 
 export type GameMode = 'endless' | 'daily' | 'hardcore' | 'bossRush';
 
 export type BossKind = 'beetle' | 'golem' | 'drone' | 'wyrm' | 'krampus';
+
+export interface BossProjectile {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  size: number;
+}
 
 export interface BossEntity {
   id: number;
@@ -46,6 +74,8 @@ export interface BossEntity {
   hitFlash: number;
   stompCooldown: number;
   pendingLevel: number;
+  enraged?: boolean;
+  projTimer?: number;
 }
 
 export type OrientationMode = 'portrait' | 'landscape';
@@ -75,6 +105,9 @@ export type AudioEvent =
   | { type: 'doubleJump'; pitchScale: number }
   | { type: 'land' }
   | { type: 'slide' }
+  | { type: 'dash' }
+  | { type: 'slam' }
+  | { type: 'relic' }
   | { type: 'coin'; combo: number }
   | { type: 'powerup'; kind: 'shield' | 'heart' | 'magnet' | 'doubleScore' | 'slowMo' | 'turboDash' }
   | { type: 'stomp' }
@@ -91,6 +124,7 @@ export interface InputFrame {
   jumpJustReleased: boolean;
   duckHeld: boolean;
   duckJustPressed: boolean;
+  dashJustPressed?: boolean;
 }
 
 export interface PlayerState {
@@ -130,6 +164,16 @@ export interface PlayerState {
   koActive: boolean;
   koVy: number;
   koRot: number;
+  dashTimer: number;
+  dashCooldown: number;
+  dashMaxCooldown: number;
+  slamArmed: boolean;
+  slamFallStartY: number;
+  slamShockwaveTimer: number;
+  slamShockwaveRadius: number;
+  smokeDashTimer: number;
+  emoteTimer: number;
+  activeEmote: EmoteId | null;
 }
 
 export type PlatformKind = 'solid' | 'spring' | 'crumbling';
@@ -241,7 +285,14 @@ export interface RunSnapshot {
   christmasTheme?: boolean;
   gameMode: GameMode;
   isNewBest: boolean;
+  activeRelics?: RelicId[];
+  dashes?: number;
+  slamKos?: number;
+  challengeCode?: string;
+  challengeBeaten?: boolean;
 }
+
+export type FinalRunSummary = RunSnapshot;
 
 export interface HudSnapshot {
   phase: GamePhase;
@@ -260,6 +311,13 @@ export interface HudSnapshot {
   doubleScoreSeconds: number;
   slowMoSeconds: number;
   turboDashSeconds: number;
+  dashCooldown: number;
+  dashMaxCooldown: number;
+  dashReady: boolean;
+  activeRelics: RelicId[];
+  pendingRelicChoices: RelicId[];
+  activeChallenge: ChallengeSpec | null;
+  challengeBeaten: boolean;
   zoneName: string;
   zoneIndex: number;
   zoneBannerTimer: number;
@@ -285,9 +343,22 @@ export interface GameState {
   gadgets: GadgetId[];
   petActionTimer: number;
   boss: BossEntity | null;
+  bossProjectiles: BossProjectile[];
   bossesDefeated: number;
   krampusDefeated: boolean;
   bossRushCooldown: number;
+  activeRelics: RelicId[];
+  pendingRelicChoices: RelicId[];
+  pendingRelicDraftTimer: number;
+  vampiricStompCounter: number;
+  runDashes: number;
+  runSlamKos: number;
+  voltArcTimer: number;
+  voltArcTargetX: number;
+  voltArcTargetY: number;
+  activeChallenge?: ChallengeSpec | null;
+  challengeBeaten: boolean;
+  challengeSeed: number | null;
   magnetDurationBonus: number;
   coinBonusPoints: number;
   powerupCooldownReduction: number;

@@ -27,9 +27,11 @@ import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.customview.widget.ExploreByTouchHelper
+import java.time.LocalDate
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback, EngineFeedback {
@@ -105,6 +107,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     private var duckPointerId: Int = MotionEvent.INVALID_POINTER_ID
     private var jumpPointerId: Int = MotionEvent.INVALID_POINTER_ID
     private var swipePointerId: Int = MotionEvent.INVALID_POINTER_ID
+    private var swipeStartX: Float = 0f
     private var swipeStartY: Float = 0f
     private var swipeStartTimeMs: Long = 0L
     private var swipeTriggered: Boolean = false
@@ -216,7 +219,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             }
             engine.bestDistance = prefs.getInt("best_distance", 0)
             engine.totalCoins = prefs.getInt("total_coins", 0)
-            engine.hero = loadEnum("hero_name", "hero_ordinal", HeroId.STRIDE)
+            val savedHero = loadEnum("hero_name", "hero_ordinal", HeroId.STRIDE)
+            engine.hero = if (meta.isHeroOwned(savedHero)) savedHero else HeroId.STRIDE
             engine.pet = loadEnum("pet_name", "pet_ordinal", PetId.NONE)
             engine.mode = loadEnum("mode_name", "mode_ordinal", GameMode.ENDLESS)
             engine.timeOfDayMode = loadEnum("tod_name", "tod_ordinal", TimeOfDayMode.AUTO)
@@ -282,8 +286,9 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             for (m in GameMode.entries) {
                 editor.putInt("best_score_${m.name}", engine.bestScoreForMode(m))
             }
+            val heroToPersist = if (meta.isHeroOwned(engine.hero)) engine.hero else HeroId.STRIDE
             editor
-                .putString("hero_name", engine.hero.name)
+                .putString("hero_name", heroToPersist.name)
                 .putString("pet_name", engine.pet.name)
                 .putString("mode_name", engine.mode.name)
                 .putString("tod_name", engine.timeOfDayMode.name)
@@ -435,6 +440,11 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 GamePhase.PAUSED -> {
                     engine.phase = GamePhase.PLAYING
                     synth.startMusic()
+                    true
+                }
+                GamePhase.PERK_DRAFT -> {
+                    showToastLocked(Strings.pickRelicToContinue(lang))
+                    vibrate(10, 50)
                     true
                 }
                 GamePhase.GAME_OVER -> {
@@ -647,6 +657,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                     renderDirty = true
                 }
                 val isStaticPhase = engine.phase == GamePhase.PAUSED ||
+                    engine.phase == GamePhase.PERK_DRAFT ||
                     engine.phase == GamePhase.RUN_CARD ||
                     (engine.phase == GamePhase.GAME_OVER && engine.screenShake <= 0f && renderer.toastTimer <= 0f)
                 if (isStaticPhase && !renderDirty) {
@@ -803,6 +814,9 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                                     }
                                     engine.setDuck(true)
                                 }
+                                UiAction.DASH_BTN -> {
+                                    engine.tryAirDash()
+                                }
                                 else -> {
                                     // Non-gameplay UI buttons capture on ACTION_DOWN and activate on ACTION_UP inside bounds
                                     if (pressedPointerId == MotionEvent.INVALID_POINTER_ID) {
@@ -823,6 +837,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                     if (!consumedByUi && engine.phase == GamePhase.PLAYING) {
                         if (swipePointerId == MotionEvent.INVALID_POINTER_ID) {
                             swipePointerId = pointerId
+                            swipeStartX = x
                             swipeStartY = y
                             swipeStartTimeMs = System.currentTimeMillis()
                             swipeTriggered = false
@@ -835,12 +850,26 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                     }
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (swipeEnabled && engine.phase == GamePhase.PLAYING && swipePointerId != MotionEvent.INVALID_POINTER_ID && !swipeTriggered) {
+                    if ((swipeEnabled || !showTouchButtons) && engine.phase == GamePhase.PLAYING && swipePointerId != MotionEvent.INVALID_POINTER_ID && !swipeTriggered) {
                         val ptrIdx = event.findPointerIndex(swipePointerId)
                         if (ptrIdx >= 0) {
+                            val dx = event.getX(ptrIdx) - swipeStartX
                             val dy = event.getY(ptrIdx) - swipeStartY
                             val threshold = resources.displayMetrics.density * 24f
-                            if (dy > threshold) {
+                            val dashThreshold = resources.displayMetrics.density * 28f
+                            if (dx > dashThreshold && dx > abs(dy) * 1.4f) {
+                                // Swipe Right -> Air Dash (works even when Touch Buttons are OFF; releases jump/duck cleanly)
+                                swipeTriggered = true
+                                if (jumpPointerId == swipePointerId) {
+                                    jumpPointerId = MotionEvent.INVALID_POINTER_ID
+                                    engine.releaseJump()
+                                }
+                                if (duckPointerId == swipePointerId) {
+                                    duckPointerId = MotionEvent.INVALID_POINTER_ID
+                                    engine.setDuck(false)
+                                }
+                                engine.tryAirDash()
+                            } else if (swipeEnabled && dy > threshold) {
                                 // Swipe Down -> Duck / Fast-Fall / Platform Drop-Through (cancels accidental tap-jump if quick!)
                                 swipeTriggered = true
                                 if (jumpPointerId == swipePointerId) {
@@ -855,7 +884,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                                 } else {
                                     engine.setDuck(true)
                                 }
-                            } else if (dy < -threshold) {
+                            } else if (swipeEnabled && dy < -threshold) {
                                 // Swipe Up -> Extra Jump / Double Jump
                                 swipeTriggered = true
                                 engine.pressJump()
@@ -1069,18 +1098,122 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             }
             UiAction.CREATOR_CYCLE -> {
                 val c = meta.customHero
-                meta.customHero = when (hit.payload) {
-                    "STYLE" -> c.copy(isFemale = !c.isFemale)
-                    "SKIN" -> c.copy(skinIndex = (c.skinIndex + 1) % CustomHeroConfig.SKIN_COLORS.size)
-                    "HAIR" -> c.copy(hairIndex = (c.hairIndex + 1) % CustomHeroConfig.HAIR_COLORS.size)
-                    "TUNIC" -> c.copy(tunicIndex = (c.tunicIndex + 1) % CustomHeroConfig.TUNIC_COLORS.size)
-                    "SCARF" -> c.copy(scarfIndex = (c.scarfIndex + 1) % CustomHeroConfig.SCARF_COLORS.size)
-                    "BOOTS" -> c.copy(bootsIndex = (c.bootsIndex + 1) % CustomHeroConfig.BOOTS_COLORS.size)
+                val payload = hit.payload
+                meta.customHero = when {
+                    payload == "STYLE" -> c.copy(isFemale = !c.isFemale)
+                    payload == "SKIN" -> c.copy(skinIndex = (c.skinIndex + 1) % CustomHeroConfig.SKIN_COLORS.size)
+                    payload == "HAIR" -> {
+                        val size = CustomHeroConfig.HAIR_COLORS.size
+                        var next = (c.hairIndex + 1).mod(size)
+                        if (!meta.isHairColorUnlocked(next)) {
+                            val hint = meta.hairColorUnlockHint(next)
+                            showToastLocked(if (hint != null) Strings.lockedColorHint(lang, hint) else Strings.lockedColor(lang))
+                            for (step in 1 until size) {
+                                val probe = (next + step).mod(size)
+                                if (meta.isHairColorUnlocked(probe)) {
+                                    next = probe
+                                    break
+                                }
+                            }
+                        }
+                        c.copy(hairIndex = next)
+                    }
+                    payload.startsWith("HAIR:") -> {
+                        val idx = payload.substringAfter(':').toIntOrNull()?.mod(CustomHeroConfig.HAIR_COLORS.size)
+                        if (idx != null) {
+                            if (meta.isHairColorUnlocked(idx)) {
+                                c.copy(hairIndex = idx)
+                            } else {
+                                val hint = meta.hairColorUnlockHint(idx)
+                                showToastLocked(if (hint != null) Strings.lockedColorHint(lang, hint) else Strings.lockedColor(lang))
+                                c
+                            }
+                        } else {
+                            c
+                        }
+                    }
+                    payload == "TUNIC" -> {
+                        val size = CustomHeroConfig.TUNIC_COLORS.size
+                        var next = (c.tunicIndex + 1).mod(size)
+                        if (!meta.isTunicColorUnlocked(next)) {
+                            val hint = meta.tunicColorUnlockHint(next)
+                            showToastLocked(if (hint != null) Strings.lockedColorHint(lang, hint) else Strings.lockedColor(lang))
+                            for (step in 1 until size) {
+                                val probe = (next + step).mod(size)
+                                if (meta.isTunicColorUnlocked(probe)) {
+                                    next = probe
+                                    break
+                                }
+                            }
+                        }
+                        c.copy(tunicIndex = next)
+                    }
+                    payload.startsWith("TUNIC:") -> {
+                        val idx = payload.substringAfter(':').toIntOrNull()?.mod(CustomHeroConfig.TUNIC_COLORS.size)
+                        if (idx != null) {
+                            if (meta.isTunicColorUnlocked(idx)) {
+                                c.copy(tunicIndex = idx)
+                            } else {
+                                val hint = meta.tunicColorUnlockHint(idx)
+                                showToastLocked(if (hint != null) Strings.lockedColorHint(lang, hint) else Strings.lockedColor(lang))
+                                c
+                            }
+                        } else {
+                            c
+                        }
+                    }
+                    payload == "SCARF" -> c.copy(scarfIndex = (c.scarfIndex + 1) % CustomHeroConfig.SCARF_COLORS.size)
+                    payload == "BOOTS" -> c.copy(bootsIndex = (c.bootsIndex + 1) % CustomHeroConfig.BOOTS_COLORS.size)
                     else -> c
                 }
                 engine.customHero = meta.customHero
                 persistSave(saveMeta = true)
                 vibrate(10, 50)
+            }
+            UiAction.CREATOR_PERK -> {
+                val delta = hit.payload.toIntOrNull()?.let { if (it < 0) -1 else 1 } ?: 1
+                val unlocked = CustomHeroConfig.PERK_HERO_OPTIONS.filter { meta.isHeroOwned(it) }
+                if (unlocked.isNotEmpty()) {
+                    val curIdx = unlocked.indexOf(meta.customHero.perkHeroId).let { if (it < 0) 0 else it }
+                    val nextHero = unlocked[(curIdx + delta).mod(unlocked.size)]
+                    meta.customHero = meta.customHero.copy(perkHeroId = nextHero)
+                    engine.customHero = meta.customHero
+                    persistSave(saveMeta = true)
+                    vibrate(10, 50)
+                }
+            }
+            UiAction.CREATOR_EMOTE -> {
+                val delta = hit.payload.toIntOrNull()?.let { if (it < 0) -1 else 1 } ?: 1
+                val emotes = EmoteId.entries
+                val curIdx = emotes.indexOf(meta.customHero.emote).let { if (it < 0) 0 else it }
+                val nextEmote = emotes[(curIdx + delta).mod(emotes.size)]
+                meta.customHero = meta.customHero.copy(emote = nextEmote)
+                engine.customHero = meta.customHero
+                engine.triggerEmote(nextEmote)
+                persistSave(saveMeta = true)
+                vibrate(10, 50)
+            }
+            UiAction.BUY_HERO -> {
+                runCatching {
+                    val h = HeroId.valueOf(hit.payload)
+                    if (meta.isHeroOwned(h)) {
+                        engine.hero = h
+                        persistSave(saveMeta = false)
+                        showToastLocked("HERO: ${h.displayName}")
+                        vibrate(10, 50)
+                    } else {
+                        val msg = meta.buyOrEquipHero(h, engine)
+                        persistSave(saveMeta = false)
+                        if (meta.isHeroOwned(h)) {
+                            synth.playPowerUp()
+                            showToastLocked(Strings.heroUnlocked(lang, h.displayName))
+                            vibrate(18, 95)
+                        } else {
+                            showToastLocked(msg)
+                            vibrate(12, 60)
+                        }
+                    }
+                }
             }
             UiAction.CREATOR_USE -> {
                 engine.hero = HeroId.CUSTOM
@@ -1418,7 +1551,115 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                     cardExportBusy = false
                 }
             }
+            UiAction.DASH_BTN -> {
+                engine.tryAirDash()
+            }
+            UiAction.PICK_RELIC -> {
+                val idx = hit.payload.toIntOrNull() ?: return
+                pickRelicLocked(idx)
+            }
+            UiAction.COPY_CHALLENGE -> {
+                val spec = buildShareChallengeSpecLocked()
+                val code = ChallengeCodec.encode(spec)
+                val currentLang = lang
+                mainHandler.post {
+                    if (destroyed) return@post
+                    runCatching {
+                        val cm = context.getSystemService(ClipboardManager::class.java)
+                        if (cm != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText("Pixel Stride Challenge", code))
+                            showToast(Strings.challengeCodeCopied(currentLang))
+                        } else {
+                            showToast(Strings.exportFailed(currentLang))
+                        }
+                    }.onFailure {
+                        showToast(Strings.exportFailed(currentLang))
+                    }
+                }
+                vibrate(12, 65)
+            }
+            UiAction.IMPORT_CHALLENGE -> {
+                mainHandler.post {
+                    if (destroyed) return@post
+                    val currentLang = synchronized(engine) { lang }
+                    val clip = runCatching {
+                        val cm = context.getSystemService(ClipboardManager::class.java)
+                        cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() ?: ""
+                    }.getOrDefault("")
+                    val spec = ChallengeCodec.decode(clip)
+                    if (spec == null) {
+                        showToast(Strings.invalidChallengeCode(currentLang))
+                        return@post
+                    }
+                    var started = false
+                    synchronized(engine) {
+                        if (!destroyed && engine.phase != GamePhase.PLAYING) {
+                            resetTouchPointersLocked()
+                            runCardPreview?.recycle()
+                            runCardPreview = null
+                            val loadout = meta.buildRunLoadout(spec.mode)
+                            engine.startChallengeRun(spec, loadout)
+                            syncPhaseTransitionLocked()
+                            renderDirty = true
+                            persistSave(saveMeta = false)
+                            synth.setBiome(engine.zoneIndex)
+                            synth.setChristmasMode(engine.christmasTheme)
+                            synth.setBossMode(engine.activeBoss != null)
+                            synth.startMusic()
+                            showToastLocked(Strings.challengeStarted(lang))
+                            started = true
+                        }
+                    }
+                    if (started) {
+                        vibrateNow(16, 80)
+                        requestRender()
+                    }
+                }
+                vibrate(10, 50)
+            }
         }
+    }
+
+    private fun pickRelicLocked(index: Int): Boolean {
+        if (engine.phase != GamePhase.PERK_DRAFT || engine.pendingRelicChoices.isEmpty()) return false
+        val clamped = index.coerceIn(0, engine.pendingRelicChoices.lastIndex)
+        if (engine.selectRelic(clamped) != null) {
+            syncPhaseTransitionLocked()
+            renderDirty = true
+            return true
+        }
+        return false
+    }
+
+    private fun buildShareChallengeSpecLocked(): ChallengeSpec {
+        val snap = if (engine.phase == GamePhase.GAME_OVER || engine.phase == GamePhase.RUN_CARD) {
+            engine.lastRun
+        } else {
+            null
+        }
+        val existing = engine.activeChallenge
+        val mode = snap?.mode ?: engine.mode
+        val hero = snap?.hero ?: engine.hero
+        val rawScore = snap?.score ?: maxOf(engine.score.toInt(), engine.bestScoreForMode(mode))
+        val targetScore = rawScore.coerceAtLeast(500)
+        val startLevel = existing?.startLevel?.coerceIn(1, 5) ?: 1
+        val seed = existing?.seed ?: computeDeterministicChallengeSeed(mode, hero, targetScore)
+        return ChallengeSpec(
+            seed = seed,
+            mode = mode,
+            startLevel = startLevel,
+            hero = hero,
+            targetScore = targetScore,
+        )
+    }
+
+    private fun computeDeterministicChallengeSeed(mode: GameMode, hero: HeroId, scoreHint: Int): Int {
+        val dayStr = LocalDate.now().toString()
+        var h = 2166136261L
+        for (ch in "$dayStr:${mode.name}:${hero.name}:$scoreHint") {
+            h = (h xor ch.code.toLong()) * 16777619L
+        }
+        return (h and 0x7FFFFFFFL).toInt().coerceAtLeast(1)
     }
 
     private fun selectHeroLocked(hero: HeroId) {
@@ -1518,6 +1759,31 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         vibrate(65, 220)
     }
 
+    override fun onAirDash() {
+        synth.playDash()
+        vibrate(14, 85)
+    }
+
+    override fun onGroundSlam() {
+        synth.playSlam()
+        vibrate(38, 175)
+    }
+
+    override fun onRelicPicked(relic: RelicId) {
+        synth.playRelic()
+        vibrate(18, 100)
+        showToastLocked(Strings.relicPicked(lang, relic.displayName))
+    }
+
+    override fun onRelicDraftReady() {
+        resetTouchPointersLocked()
+        synth.playRelic()
+        vibrate(22, 110)
+        syncPhaseTransitionLocked()
+        renderDirty = true
+        requestRender()
+    }
+
     override fun onBiomeChanged(zoneIndex: Int) {
         synth.setBiome(zoneIndex)
     }
@@ -1602,11 +1868,66 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                             syncPhaseTransitionLocked()
                             synth.startMusic()
                         }
+                        GamePhase.PERK_DRAFT -> {
+                            if (keyCode == KeyEvent.KEYCODE_BUTTON_A ||
+                                keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                                keyCode == KeyEvent.KEYCODE_ENTER
+                            ) {
+                                pickRelicLocked(if (engine.pendingRelicChoices.size >= 2) 1 else 0)
+                            }
+                        }
                         else -> Unit
                     }
                 }
                 requestRender()
                 true
+            }
+            KeyEvent.KEYCODE_SHIFT_LEFT,
+            KeyEvent.KEYCODE_SHIFT_RIGHT,
+            KeyEvent.KEYCODE_X,
+            KeyEvent.KEYCODE_BUTTON_R1,
+            KeyEvent.KEYCODE_BUTTON_X,
+            -> {
+                val dashed = synchronized(engine) {
+                    if (engine.phase == GamePhase.PLAYING) {
+                        renderDirty = true
+                        engine.tryAirDash()
+                    } else {
+                        false
+                    }
+                }
+                if (dashed) requestRender()
+                true
+            }
+            KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_3 -> {
+                val idx = keyCode - KeyEvent.KEYCODE_1
+                val picked = synchronized(engine) { pickRelicLocked(idx) }
+                if (picked) {
+                    requestRender()
+                    true
+                } else {
+                    super.onKeyDown(keyCode, event)
+                }
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                val picked = synchronized(engine) { pickRelicLocked(0) }
+                if (picked) {
+                    requestRender()
+                    true
+                } else {
+                    super.onKeyDown(keyCode, event)
+                }
+            }
+            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                val picked = synchronized(engine) {
+                    pickRelicLocked((engine.pendingRelicChoices.size - 1).coerceAtLeast(0))
+                }
+                if (picked) {
+                    requestRender()
+                    true
+                } else {
+                    super.onKeyDown(keyCode, event)
+                }
             }
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_S -> {
                 synchronized(engine) {
@@ -1678,7 +1999,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         return action == UiAction.TOGGLE_PAUSE ||
             action == UiAction.TOGGLE_MUTE ||
             action == UiAction.JUMP_BTN ||
-            action == UiAction.DUCK_BTN
+            action == UiAction.DUCK_BTN ||
+            action == UiAction.DASH_BTN
     }
 
     private fun accessibleButtonsLocked(): List<HitButton> {
@@ -1718,7 +2040,10 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             UiAction.SHOP_BOOSTER -> "Booster ${hit.payload}"
             UiAction.SHOP_UPGRADE -> "Upgrade ${hit.payload}"
             UiAction.CREATOR_CYCLE -> "Customize ${hit.payload}"
+            UiAction.CREATOR_PERK -> "${Strings.perk(lang)} ${meta.customHero.perkHeroId.displayName}"
+            UiAction.CREATOR_EMOTE -> "${Strings.emote(lang)} ${meta.customHero.emote.label}"
             UiAction.CREATOR_USE -> Strings.useCustomHero(lang)
+            UiAction.BUY_HERO -> "Hero ${hit.payload}"
             UiAction.CLAIM_DAILY -> "Claim daily quest"
             UiAction.CLAIM_TROPHY -> "Claim trophy ${hit.payload}"
             UiAction.TROPHY_PAGE -> "Trophy page ${hit.payload}"
@@ -1757,11 +2082,23 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             UiAction.TOGGLE_TOUCH_BTNS -> "Toggle on-screen buttons"
             UiAction.EXPORT_SAVE -> Strings.exportSave(lang)
             UiAction.IMPORT_SAVE -> Strings.importSave(lang)
+            UiAction.COPY_CHALLENGE -> Strings.shareCode(lang)
+            UiAction.IMPORT_CHALLENGE -> Strings.challenge(lang)
             UiAction.VIEW_RUN_CARD -> Strings.viewCard(lang)
             UiAction.SHARE_CARD -> Strings.sharePng(lang)
             UiAction.SAVE_CARD -> Strings.savePng(lang)
             UiAction.JUMP_BTN -> Strings.jumpBtn(lang)
             UiAction.DUCK_BTN -> Strings.duckBtn(lang)
+            UiAction.DASH_BTN -> Strings.dashBtn(lang)
+            UiAction.PICK_RELIC -> {
+                val idx = hit.payload.toIntOrNull()
+                val relic = idx?.let { engine.pendingRelicChoices.getOrNull(it) }
+                if (relic != null) {
+                    "Relic ${idx + 1}: ${relic.displayName}, ${relic.shortDesc}"
+                } else {
+                    "${Strings.chooseRelic(lang)} ${hit.payload}"
+                }
+            }
         }
     }
 

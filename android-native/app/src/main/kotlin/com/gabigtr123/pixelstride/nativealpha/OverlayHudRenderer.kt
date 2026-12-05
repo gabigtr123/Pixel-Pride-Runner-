@@ -26,6 +26,8 @@ internal class OverlayHudRenderer(
             HeroId.KNIGHT to UiAction.SELECT_HERO_KNIGHT,
             HeroId.NINJA to UiAction.SELECT_HERO_NINJA,
             HeroId.ASTRO to UiAction.SELECT_HERO_ASTRO,
+            HeroId.VOLT to UiAction.BUY_HERO,
+            HeroId.GOLEM to UiAction.BUY_HERO,
             HeroId.CUSTOM to UiAction.SELECT_HERO_CUSTOM,
         )
         private val MODE_ACTIONS = arrayOf(
@@ -54,6 +56,27 @@ internal class OverlayHudRenderer(
         )
         private val PRESET_CITY_LABELS = Array(WeatherService.PRESET_CITIES.size) { i ->
             WeatherService.PRESET_CITIES[i].name.uppercase(Locale.US)
+        }
+
+        private fun heroShortLabel(hero: HeroId): String = when (hero) {
+            HeroId.VOLT -> "VOLT"
+            HeroId.GOLEM -> "GOLEM"
+            else -> hero.displayName
+        }
+
+        private fun relicShortTag(relic: RelicId): String = when (relic) {
+            RelicId.VAMPIRIC_BOOTS -> "VAMP"
+            RelicId.CHAIN_LIGHTNING -> "ARC"
+            RelicId.ZERO_G_THRUSTERS -> "0-G"
+            RelicId.MIDAS_MAGNET -> "MIDAS"
+            RelicId.GLASS_CANNON -> "GLASS"
+            RelicId.CHRONO_SHIELD -> "CHRON"
+            RelicId.BOUNCY_SOLE -> "BOUNC"
+            RelicId.CLOSE_CALL_KING -> "CLOSE"
+            RelicId.PET_OVERCLOCK -> "PET+"
+            RelicId.SHOCKWAVE_SLAM -> "SLAM"
+            RelicId.COMBO_KEEPER -> "COMBO"
+            RelicId.LUCKY_CLOVER -> "LUCK"
         }
     }
 
@@ -204,17 +227,18 @@ internal class OverlayHudRenderer(
         val bodyTop = topSafe + h + 8f * barDp
         val bodyAvailH = (vh - bodyTop - bottomSafe).coerceAtLeast(140f)
         val startPulseAlpha = (90f + 65f * sin(engine.elapsed * 4.5f)).toInt().coerceIn(30, 170)
+        val challengeLabel = Strings.challenge(lang)
 
         if (isLandscape) {
-            // 2-column Landscape Arcade Deck: Left (Logo + Center-Stage START RUN + Perk) | Right (6 Heroes + 4 Modes)
-            val ldp = minOf(safeW / 560f, bodyAvailH / 186f, ui.safeDensity() * 1.4f)
-            val colGap = 14f * ldp
-            val leftW = (safeW - colGap) * 0.44f
+            // 2-column Landscape Arcade Deck: Left (Logo + START RUN + CHALLENGE + Perk) | Right (8 Heroes + 4 Modes)
+            val ldp = minOf(safeW / 580f, bodyAvailH / 186f, ui.safeDensity() * 1.4f)
+            val colGap = 12f * ldp
+            val leftW = (safeW - colGap) * 0.42f
             val rightW = safeW - colGap - leftW
             val leftCx = leftSafe + leftW / 2f
             val rightLeft = leftSafe + leftW + colGap
 
-            val logoW = minOf(leftW, 218f * ldp)
+            val logoW = minOf(leftW, 214f * ldp)
             val logoH = logoW * (116f / 420f)
             val startH = 44f * ldp
             val perkH = 19f * ldp
@@ -223,13 +247,34 @@ internal class OverlayHudRenderer(
             drawTitleLogo(c, leftCx - logoW / 2f, leftTopY, logoW, logoH)
 
             val startY = leftTopY + logoH + 8f * ldp
-            val startRect = RectF(leftSafe, startY, leftSafe + leftW, startY + startH)
+            val startGap = 6f * ldp
+            val chalW = (leftW * 0.36f).coerceIn(66f * ldp, 96f * ldp)
+            val startW = leftW - chalW - startGap
+            val startRect = RectF(leftSafe, startY, leftSafe + startW, startY + startH)
             strokePaint.color = Color.argb(startPulseAlpha, 255, 224, 92)
             strokePaint.strokeWidth = 2.5f * ldp
             c.drawRect(startRect.left - 3f * ldp, startRect.top - 3f * ldp, startRect.right + 3f * ldp, startRect.bottom + 3f * ldp, strokePaint)
             val startLabel = Strings.startRun(lang)
-            ui.drawPixelButtonPrimary(c, startRect, startLabel, 12f * ldp, ldp, icon = PixelSprites.UiIcon.PLAY_DARK)
+            ui.drawPixelButtonPrimary(c, startRect, startLabel, 11f * ldp, ldp, icon = PixelSprites.UiIcon.PLAY_DARK)
             ui.buttons.add(HitButton(UiAction.START_RUN, startRect, contentDescription = startLabel))
+
+            val chalRect = RectF(startRect.right + startGap, startY, leftSafe + leftW, startY + startH)
+            ui.drawPixelButtonSecondary(
+                c,
+                chalRect,
+                challengeLabel,
+                7.6f * ldp,
+                ldp,
+                textColor = 0xFF78E8FF.toInt(),
+                icon = PixelSprites.UiIcon.CHALLENGE,
+            )
+            ui.buttons.add(
+                HitButton(
+                    action = UiAction.IMPORT_CHALLENGE,
+                    rect = chalRect,
+                    contentDescription = "Import challenge code from clipboard",
+                ),
+            )
 
             val perkY = startY + startH + 6f * ldp
             paint.color = 0xC0111324.toInt()
@@ -242,22 +287,33 @@ internal class OverlayHudRenderer(
             val rightStackH = heroRowH * 2f + heroRowGap + 10f * ldp + modeH
             val rightTopY = bodyTop + (bodyAvailH - rightStackH) / 2f
 
-            val heroGap = 4f * ldp
-            val heroW = (rightW - heroGap * 2f) / 3f
+            val heroGap = 3.5f * ldp
+            val heroW = (rightW - heroGap * 3f) / 4f
             for (i in HERO_ACTIONS.indices) {
-                val (hId, action) = HERO_ACTIONS[i]
-                val col = i % 3
-                val row = i / 3
+                val (hId, defaultAction) = HERO_ACTIONS[i]
+                val col = i % 4
+                val row = i / 4
                 val rx = rightLeft + col * (heroW + heroGap)
                 val ry = rightTopY + row * (heroRowH + heroRowGap)
                 val rect = RectF(rx, ry, rx + heroW, ry + heroRowH)
                 val selected = engine.hero == hId
-                drawHeroPill(c, rect, hId, selected, engine.elapsed, engine.customHero, ldp)
+                val owned = meta.isHeroOwned(hId)
+                val price = meta.heroPrice(hId)
+                val canAfford = engine.totalCoins >= price
+                val resolvedAction = if (!owned) UiAction.BUY_HERO else defaultAction
+                val payload = if (resolvedAction == UiAction.BUY_HERO) hId.name else ""
+                drawHeroPill(c, rect, hId, selected, owned, price, canAfford, engine.elapsed, engine.customHero, ldp)
+                val desc = if (owned) {
+                    "Hero ${hId.displayName}, ${hId.perk}${if (selected) ", selected" else ""}"
+                } else {
+                    "Hero ${hId.displayName}, ${hId.perk}, locked, $price coins"
+                }
                 ui.buttons.add(
                     HitButton(
-                        action = action,
-                        rect = ui.expandHitRect(rect, 40f * ldp, maxPadX = 2f * ldp, maxPadY = 2f * ldp),
-                        contentDescription = "Hero ${hId.displayName}, ${hId.perk}${if (selected) ", selected" else ""}",
+                        action = resolvedAction,
+                        rect = ui.expandHitRect(rect, 40f * ldp, maxPadX = 1.5f * ldp, maxPadY = 2f * ldp),
+                        payload = payload,
+                        contentDescription = desc,
                     ),
                 )
             }
@@ -290,10 +346,9 @@ internal class OverlayHudRenderer(
             drawTitleLogo(c, cx - logoW / 2f, logoY, logoW, logoH)
 
             val stackW = minOf(safeW - 6f * dp, 344f * dp)
-            val startW = minOf(stackW, 296f * dp)
-            val startH = 52f * dp
+            val startH = 50f * dp
             val modeH = 28f * dp
-            val heroRowH = 30f * dp
+            val heroRowH = 31f * dp
             val heroRowGap = 4f * dp
             val perkH = 20f * dp
             val deckH = startH + 12f * dp + modeH + 9f * dp + (heroRowH * 2f + heroRowGap) + 7f * dp + perkH
@@ -305,14 +360,36 @@ internal class OverlayHudRenderer(
             val maxDeckTop = (vh - bottomSafe - deckH - 8f * dp).coerceAtLeast(minDeckTop)
             val startY = (screenGroundY + 10f * dp).coerceIn(minDeckTop, maxDeckTop)
 
-            // Center-stage START RUN button with subtle breathing gold rim
-            val startRect = RectF(cx - startW / 2f, startY, cx + startW / 2f, startY + startH)
+            // Center-stage START RUN button + compact CHALLENGE import button beside it
+            val startGap = 7f * dp
+            val chalW = minOf(104f * dp, stackW * 0.31f)
+            val startW = stackW - chalW - startGap
+            val deckLeft = cx - stackW / 2f
+            val startRect = RectF(deckLeft, startY, deckLeft + startW, startY + startH)
             strokePaint.color = Color.argb(startPulseAlpha, 255, 224, 92)
             strokePaint.strokeWidth = 2.5f * dp
             c.drawRect(startRect.left - 3.5f * dp, startRect.top - 3.5f * dp, startRect.right + 3.5f * dp, startRect.bottom + 3.5f * dp, strokePaint)
             val startLabel = Strings.startRun(lang)
-            ui.drawPixelButtonPrimary(c, startRect, startLabel, 13.5f * dp, dp, icon = PixelSprites.UiIcon.PLAY_DARK)
+            ui.drawPixelButtonPrimary(c, startRect, startLabel, 12.5f * dp, dp, icon = PixelSprites.UiIcon.PLAY_DARK)
             ui.buttons.add(HitButton(UiAction.START_RUN, startRect, contentDescription = startLabel))
+
+            val chalRect = RectF(startRect.right + startGap, startY, deckLeft + stackW, startY + startH)
+            ui.drawPixelButtonSecondary(
+                c,
+                chalRect,
+                challengeLabel,
+                7.8f * dp,
+                dp,
+                textColor = 0xFF78E8FF.toInt(),
+                icon = PixelSprites.UiIcon.CHALLENGE,
+            )
+            ui.buttons.add(
+                HitButton(
+                    action = UiAction.IMPORT_CHALLENGE,
+                    rect = chalRect,
+                    contentDescription = "Import challenge code from clipboard",
+                ),
+            )
 
             // 4 Game Mode pills right below START RUN
             val modeY = startY + startH + 12f * dp
@@ -320,7 +397,7 @@ internal class OverlayHudRenderer(
             val modeW = (stackW - modeGap * 3f) / 4f
             for (i in MODE_ACTIONS.indices) {
                 val (m, action) = MODE_ACTIONS[i]
-                val rx = cx - stackW / 2f + i * (modeW + modeGap)
+                val rx = deckLeft + i * (modeW + modeGap)
                 val rect = RectF(rx, modeY, rx + modeW, modeY + modeH)
                 val modeBest = engine.bestScoreForMode(m)
                 val bestSub = if (modeBest > 0) formatCompactBest(modeBest) else null
@@ -335,31 +412,42 @@ internal class OverlayHudRenderer(
                 )
             }
 
-            // 6-Hero selector grid (2 rows x 3 cols)
+            // 8-Hero selector grid (2 rows x 4 cols)
             val heroTopY = modeY + modeH + 9f * dp
-            val heroGap = 4f * dp
-            val heroW = (stackW - heroGap * 2f) / 3f
+            val heroGap = 3.5f * dp
+            val heroW = (stackW - heroGap * 3f) / 4f
             for (i in HERO_ACTIONS.indices) {
-                val (hId, action) = HERO_ACTIONS[i]
-                val col = i % 3
-                val row = i / 3
-                val rx = cx - stackW / 2f + col * (heroW + heroGap)
+                val (hId, defaultAction) = HERO_ACTIONS[i]
+                val col = i % 4
+                val row = i / 4
+                val rx = deckLeft + col * (heroW + heroGap)
                 val ry = heroTopY + row * (heroRowH + heroRowGap)
                 val rect = RectF(rx, ry, rx + heroW, ry + heroRowH)
                 val selected = engine.hero == hId
-                drawHeroPill(c, rect, hId, selected, engine.elapsed, engine.customHero, dp)
+                val owned = meta.isHeroOwned(hId)
+                val price = meta.heroPrice(hId)
+                val canAfford = engine.totalCoins >= price
+                val resolvedAction = if (!owned) UiAction.BUY_HERO else defaultAction
+                val payload = if (resolvedAction == UiAction.BUY_HERO) hId.name else ""
+                drawHeroPill(c, rect, hId, selected, owned, price, canAfford, engine.elapsed, engine.customHero, dp)
+                val desc = if (owned) {
+                    "Hero ${hId.displayName}, ${hId.perk}${if (selected) ", selected" else ""}"
+                } else {
+                    "Hero ${hId.displayName}, ${hId.perk}, locked, $price coins"
+                }
                 ui.buttons.add(
                     HitButton(
-                        action = action,
-                        rect = ui.expandHitRect(rect, 38f * dp, maxPadX = 2f * dp, maxPadY = 2f * dp),
-                        contentDescription = "Hero ${hId.displayName}, ${hId.perk}${if (selected) ", selected" else ""}",
+                        action = resolvedAction,
+                        rect = ui.expandHitRect(rect, 38f * dp, maxPadX = 1.5f * dp, maxPadY = 2f * dp),
+                        payload = payload,
+                        contentDescription = desc,
                     ),
                 )
             }
 
             // Hero Perk & Best Score strip
             val perkY = heroTopY + heroRowH * 2f + heroRowGap + 7f * dp
-            val perkW = minOf(stackW, 320f * dp)
+            val perkW = minOf(stackW, 336f * dp)
             paint.color = 0xC0111324.toInt()
             c.drawRect(cx - perkW / 2f, perkY, cx + perkW / 2f, perkY + perkH, paint)
             ui.drawFittedText(c, perkText, cx, perkY + 13.5f * dp, 8f * dp, perkW - 10f * dp, 0xFF78F0A8.toInt(), minMaxW = 24f)
@@ -631,12 +719,121 @@ internal class OverlayHudRenderer(
             if (activePillsBuilder.isNotEmpty()) activePillsBuilder.append(" · ")
             activePillsBuilder.append("SLOW")
         }
+
+        // Compact Dash readiness / cooldown pip right below Hearts row
+        val dashRowY = topSafe + 68f * dp
+        val dashPipW = 58f * dp
+        val dashPipH = 14f * dp
+        val dashReady = engine.dashCooldown <= 0f && engine.dashTimer <= 0f
+        val dashFill = if (dashReady) {
+            1f
+        } else {
+            (1f - engine.dashCooldown / engine.dashMaxCooldown.coerceAtLeast(0.1f)).coerceIn(0f, 1f)
+        }
+        val dashRect = RectF(hudLeft, dashRowY, hudLeft + dashPipW, dashRowY + dashPipH)
+        ui.drawBorderedRect(
+            c,
+            dashRect,
+            0xD8121526.toInt(),
+            if (dashReady) 0xFF58E8FF.toInt() else 0xFF3A467A.toInt(),
+            1.5f * dp,
+        )
+        if (dashFill > 0f) {
+            paint.color = if (dashReady) 0x5058E8FF else 0x443A6898
+            c.drawRect(
+                dashRect.left + 1.5f * dp,
+                dashRect.top + 1.5f * dp,
+                dashRect.left + 1.5f * dp + (dashPipW - 3f * dp) * dashFill,
+                dashRect.bottom - 1.5f * dp,
+                paint,
+            )
+        }
+        PixelSprites.drawUiIcon(
+            c,
+            PixelSprites.UiIcon.BOLT,
+            dashRect.left + 3f * dp,
+            dashRect.top + 2f * dp,
+            1.0f * dp,
+            alpha = if (dashReady) 255 else 135,
+        )
+        ui.drawFittedText(
+            c = c,
+            text = Strings.dash(lang),
+            x = dashRect.left + 15f * dp,
+            y = dashRect.centerY(),
+            baseSize = 7.2f * dp,
+            maxW = dashPipW - 18f * dp,
+            color = if (dashReady) 0xFF78F4FF.toInt() else 0xFF8898C0.toInt(),
+            useDisplayFont = false,
+            align = Paint.Align.LEFT,
+            verticalCenter = true,
+            minMaxW = 12f,
+        )
+
         if (activePillsBuilder.isNotEmpty()) {
-            uiPaint.textSize = 10f * dp
+            uiPaint.textAlign = Paint.Align.LEFT
+            uiPaint.textSize = 9.5f * dp
+            val pillX = dashRect.right + 6f * dp
+            val pillBaseY = dashRowY + 10.5f * dp
             uiPaint.color = 0xFF0F1120.toInt()
-            c.drawText(activePillsBuilder, 0, activePillsBuilder.length, hudLeft + 1.5f * dp, topSafe + 81.5f * dp, uiPaint)
+            c.drawText(activePillsBuilder, 0, activePillsBuilder.length, pillX + 1.5f * dp, pillBaseY + 1.5f * dp, uiPaint)
             uiPaint.color = 0xFF78E8FF.toInt()
-            c.drawText(activePillsBuilder, 0, activePillsBuilder.length, hudLeft, topSafe + 80f * dp, uiPaint)
+            c.drawText(activePillsBuilder, 0, activePillsBuilder.length, pillX, pillBaseY, uiPaint)
+        }
+
+        // Compact Active Relics pill tray below Dash row when non-empty
+        var hudBottomLeftY = dashRowY + dashPipH + 5f * dp
+        if (engine.activeRelics.isNotEmpty()) {
+            val maxShown = 5
+            val totalRelics = engine.activeRelics.size
+            val showCount = minOf(totalRelics, maxShown)
+            val pillH = 14f * dp
+            val pillGap = 3f * dp
+            val maxTrayRight = hudRight - 102f * dp
+            var rx = hudLeft
+            for (i in 0 until showCount) {
+                val relic = engine.activeRelics[i]
+                val tag = relicShortTag(relic)
+                val pw = 38f * dp
+                if (rx + pw > maxTrayRight && i > 0) break
+                val rRect = RectF(rx, hudBottomLeftY, rx + pw, hudBottomLeftY + pillH)
+                ui.drawBorderedRect(c, rRect, 0xD812162A.toInt(), relic.accentColor, 1.3f * dp)
+                paint.color = relic.accentColor
+                c.drawRect(rRect.left + 3f * dp, rRect.top + 4f * dp, rRect.left + 7f * dp, rRect.bottom - 4f * dp, paint)
+                ui.drawFittedText(
+                    c = c,
+                    text = tag,
+                    x = rRect.left + 9.5f * dp,
+                    y = rRect.centerY(),
+                    baseSize = 6.6f * dp,
+                    maxW = pw - 11.5f * dp,
+                    color = 0xFFF4F6FF.toInt(),
+                    useDisplayFont = false,
+                    align = Paint.Align.LEFT,
+                    verticalCenter = true,
+                    minMaxW = 10f,
+                )
+                rx += pw + pillGap
+            }
+            if (totalRelics > maxShown) {
+                val extraW = 24f * dp
+                val extraRect = RectF(rx, hudBottomLeftY, rx + extraW, hudBottomLeftY + pillH)
+                ui.drawBorderedRect(c, extraRect, 0xD812162A.toInt(), 0xFFFFE05C.toInt(), 1.3f * dp)
+                ui.drawFittedText(
+                    c = c,
+                    text = "+${totalRelics - maxShown}",
+                    x = extraRect.centerX(),
+                    y = extraRect.centerY(),
+                    baseSize = 6.8f * dp,
+                    maxW = extraW - 4f * dp,
+                    color = 0xFFFFE05C.toInt(),
+                    useDisplayFont = false,
+                    align = Paint.Align.CENTER,
+                    verticalCenter = true,
+                    minMaxW = 10f,
+                )
+            }
+            hudBottomLeftY += pillH + 5f * dp
         }
 
         // Combo Multiplier pill + shrinking timer bar (94dp wide so "x8 COMBO" fits with generous padding!)
@@ -666,8 +863,51 @@ internal class OverlayHudRenderer(
             )
         }
 
+        // Top-center Challenge Target bar (when running a PS5C- Challenge!)
+        var bannerTopY = maxOf(topSafe + 86f * dp, hudBottomLeftY)
+        val challengeInlineTop = isLandscape && (safeW / dp) >= 520f
+        engine.activeChallenge?.let { ch ->
+            val chW = minOf(safeW - 24f * dp, 188f * dp).coerceAtLeast(88f)
+            val chH = 22f * dp
+            val chX = hudCx - chW / 2f
+            val chY = if (challengeInlineTop && engine.activeBoss == null) topSafe + 4f * dp else bannerTopY
+            val beaten = engine.challengeBeaten
+            val chBorder = if (beaten) 0xFF78F0A8.toInt() else 0xFFFFE05C.toInt()
+            val chBg = if (beaten) 0xE6102A20.toInt() else 0xE6141830.toInt()
+            ui.drawBorderedRect(c, RectF(chX, chY, chX + chW, chY + chH), chBg, chBorder, 1.8f * dp)
+            if (!beaten) {
+                val prog = (engine.score / ch.targetScore.coerceAtLeast(1)).coerceIn(0f, 1f)
+                paint.color = 0xFF0A0C18.toInt()
+                c.drawRect(chX + 3f * dp, chY + chH - 4.5f * dp, chX + chW - 3f * dp, chY + chH - 2f * dp, paint)
+                paint.color = 0xFFFFE05C.toInt()
+                c.drawRect(chX + 3f * dp, chY + chH - 4.5f * dp, chX + 3f * dp + (chW - 6f * dp) * prog, chY + chH - 2f * dp, paint)
+            }
+            val chLabel = if (beaten) {
+                "★ ${Strings.challengeBeaten(lang)}"
+            } else {
+                "TARGET: ${formatCompactBest(ch.targetScore)}"
+            }
+            ui.drawFittedText(
+                c = c,
+                text = chLabel,
+                x = hudCx,
+                y = chY + (if (beaten) chH * 0.5f else (chH - 4f * dp) * 0.5f),
+                baseSize = 7.4f * dp,
+                maxW = chW - 10f * dp,
+                color = if (beaten) 0xFF78F0A8.toInt() else 0xFFFFF4A8.toInt(),
+                useDisplayFont = true,
+                align = Paint.Align.CENTER,
+                verticalCenter = true,
+                minMaxW = 20f,
+            )
+            bannerTopY = if (!challengeInlineTop || engine.activeBoss != null) {
+                chY + chH + 5f * dp
+            } else {
+                maxOf(bannerTopY, chY + chH + 6f * dp)
+            }
+        }
+
         // Top-center Boss HUD Bar (drops below top HUD row whenever safeW/dp < 520f so it never collides with score!)
-        var bannerTopY = topSafe + (if (activePillsBuilder.isNotEmpty()) 92f else 78f) * dp
         val bossInlineTop = isLandscape && (safeW / dp) >= 520f
         engine.activeBoss?.let { boss ->
             val bossW = minOf(safeW - 24f * dp, 214f * dp).coerceAtLeast(80f)
@@ -716,7 +956,7 @@ internal class OverlayHudRenderer(
             }
         }
 
-        // Retro Level-Up / Biome / Boss / Daily Seed Banner (shifts cleanly below activePills & Boss HUD!)
+        // Retro Level-Up / Biome / Boss / Daily Seed Banner (shifts cleanly below activePills, Challenge & Boss HUD!)
         engine.bannerText?.let { bTxt ->
             if (engine.bannerTimer > 0f) {
                 val bW = minOf(safeW - 16f * dp, 268f * dp).coerceAtLeast(80f)
@@ -767,7 +1007,7 @@ internal class OverlayHudRenderer(
             ),
         )
 
-        // Bottom touch pads (hidden when user toggles BTNS OFF; compact & translucent in Landscape via direct paint alpha!)
+        // Bottom touch pads (hidden when user toggles BTNS OFF; compact & translucent via direct paint alpha, zero saveLayerAlpha!)
         if (showTouchButtons) {
             val padW = (if (isLandscape) 88f else 108f) * dp
             val padH = (if (isLandscape) 46f else 56f) * dp
@@ -787,6 +1027,328 @@ internal class OverlayHudRenderer(
             ui.drawPixelButtonPrimary(c, jumpRect, jumpLabel, btnTextSz + 0.5f * dp, dp, alpha = padAlpha)
             ui.buttons.add(HitButton(UiAction.DUCK_BTN, duckRect, contentDescription = duckLabel))
             ui.buttons.add(HitButton(UiAction.JUMP_BTN, jumpRect, contentDescription = jumpLabel))
+
+            // Compact translucent DASH button above JUMP (obeying leftHanded & clear of bottom system gestures!)
+            val dashBtnW = (if (isLandscape) 80f else 94f) * dp
+            val dashBtnH = (if (isLandscape) 34f else 40f) * dp
+            val dashBtnX = if (leftHanded) jumpRect.left else jumpRect.right - dashBtnW
+            val dashBtnY = (jumpRect.top - dashBtnH - (if (isLandscape) 8f else 10f) * dp)
+                .coerceAtLeast(topSafe + 48f * dp)
+            val dashBtnRect = RectF(dashBtnX, dashBtnY, dashBtnX + dashBtnW, dashBtnY + dashBtnH)
+            val dashBtnAlpha = if (dashReady) (if (isLandscape) 185 else 230) else (if (isLandscape) 125 else 155)
+            val dashBtnLabel = Strings.dashBtn(lang)
+            ui.drawPixelButtonSecondary(
+                c = c,
+                rect = dashBtnRect,
+                label = dashBtnLabel,
+                textSize = (if (isLandscape) 8.4f else 9.4f) * dp,
+                dp = dp,
+                textColor = if (dashReady) 0xFF78F4FF.toInt() else 0xFF8898C0.toInt(),
+                icon = PixelSprites.UiIcon.BOLT,
+                alpha = dashBtnAlpha,
+            )
+            if (!dashReady && dashFill > 0f) {
+                val barL = dashBtnRect.left + 6f * dp
+                val barR = dashBtnRect.right - 6f * dp
+                val barT = dashBtnRect.bottom - 5.5f * dp
+                val barB = dashBtnRect.bottom - 3f * dp
+                paint.color = ui.withAlpha(0xFF0A0C18.toInt(), dashBtnAlpha)
+                c.drawRect(barL, barT, barR, barB, paint)
+                paint.color = ui.withAlpha(0xFF58E8FF.toInt(), dashBtnAlpha)
+                c.drawRect(barL, barT, barL + (barR - barL) * dashFill, barB, paint)
+            }
+            ui.buttons.add(
+                HitButton(
+                    action = UiAction.DASH_BTN,
+                    rect = ui.expandHitRect(dashBtnRect, 44f * dp, maxPadX = 2f * dp, maxPadY = 3f * dp),
+                    contentDescription = if (dashReady) "Air dash, ready" else "Air dash, recharging",
+                ),
+            )
+        }
+    }
+
+    fun drawRelicDraftOverlay(
+        c: Canvas,
+        vw: Float,
+        vh: Float,
+        topSafe: Float,
+        bottomSafe: Float,
+        leftSafe: Float,
+        rightSafe: Float,
+        engine: GameEngine,
+        lang: AppLang,
+    ) {
+        val isLandscape = vw > vh
+        val choices = engine.pendingRelicChoices
+        val frame = ui.drawModalFrame(
+            c = c,
+            vw = vw,
+            vh = vh,
+            topSafe = topSafe,
+            bottomSafe = bottomSafe,
+            leftSafe = leftSafe,
+            rightSafe = rightSafe,
+            designW = if (isLandscape) 510f else 336f,
+            designH = if (isLandscape) 248f else 386f,
+            scrimColor = 0xCC0B0D1A.toInt(),
+            innerPadH = 16f,
+            registerModalRect = true,
+            title = Strings.chooseRelic(lang),
+            titleSize = if (isLandscape) 13.5f else 12.5f,
+            titleColor = 0xFFFFE05C.toInt(),
+            titleYOffset = 32f,
+            titleAlign = Paint.Align.LEFT,
+            titleIcon = PixelSprites.UiIcon.RELIC,
+            titleMaxW = if (isLandscape) 470f else 284f,
+        )
+        val dp = frame.dp
+        val cx = frame.cx
+        val topY = frame.topY
+        val innerW = frame.innerW
+        val leftX = frame.leftX
+        val paint = ui.paint
+
+        val subTitle = if (lang == AppLang.RO) {
+            "BONUS PERMANENT PT ACEASTA RUNDA · RELICVE: ${engine.activeRelics.size}"
+        } else {
+            "PERMANENT RUN RELIC · OWNED: ${engine.activeRelics.size}"
+        }
+        ui.drawFittedText(
+            c = c,
+            text = subTitle,
+            x = cx,
+            y = topY + 51f * dp,
+            baseSize = 8.4f * dp,
+            maxW = innerW,
+            color = 0xFF78E8FF.toInt(),
+            useDisplayFont = false,
+            align = Paint.Align.CENTER,
+            minMaxW = 24f,
+        )
+
+        if (choices.isEmpty()) return
+
+        val pickPrompt = if (lang == AppLang.RO) "ALEGE" else "PICK"
+        val cardsTop = topY + 62f * dp
+        val cardsBottom = frame.panelRect.bottom - 14f * dp
+        val availH = (cardsBottom - cardsTop).coerceAtLeast(80f * dp)
+
+        if (isLandscape) {
+            // 3 crisp vertical cards side-by-side in Landscape
+            val gap = 10f * dp
+            val count = choices.size.coerceAtMost(3)
+            val cardW = (innerW - gap * (count - 1)) / count.toFloat()
+            for (i in 0 until count) {
+                val relic = choices[i]
+                val rx = leftX + i * (cardW + gap)
+                val rect = RectF(rx, cardsTop, rx + cardW, cardsBottom)
+                paint.color = 0xFF0A0C18.toInt()
+                c.drawRect(rect.left, rect.top + 4f * dp, rect.right, rect.bottom + 4f * dp, paint)
+                ui.drawBorderedRect(c, rect, 0xFF141A36.toInt(), relic.accentColor, 2.5f * dp)
+
+                // Accent header strip
+                paint.color = ui.withAlpha(relic.accentColor, 48)
+                c.drawRect(rect.left + 2.5f * dp, rect.top + 2.5f * dp, rect.right - 2.5f * dp, rect.top + 30f * dp, paint)
+
+                // Number badge [1] / [2] / [3]
+                val badgeRect = RectF(rect.left + 8f * dp, rect.top + 7f * dp, rect.left + 32f * dp, rect.top + 25f * dp)
+                ui.drawBorderedRect(c, badgeRect, 0xFF0D1022.toInt(), relic.accentColor, 1.5f * dp)
+                ui.drawFittedText(
+                    c = c,
+                    text = "[${i + 1}]",
+                    x = badgeRect.centerX(),
+                    y = badgeRect.centerY(),
+                    baseSize = 8f * dp,
+                    maxW = badgeRect.width() - 4f * dp,
+                    color = relic.accentColor,
+                    useDisplayFont = true,
+                    align = Paint.Align.CENTER,
+                    verticalCenter = true,
+                    minMaxW = 10f,
+                )
+
+                // Relic pixel icon
+                PixelSprites.drawUiIcon(
+                    c,
+                    PixelSprites.UiIcon.RELIC,
+                    rect.right - 26f * dp,
+                    rect.top + 7f * dp,
+                    1.8f * dp,
+                )
+
+                // Relic Name
+                ui.drawFittedText(
+                    c = c,
+                    text = relic.displayName,
+                    x = rect.centerX(),
+                    y = rect.top + 52f * dp,
+                    baseSize = 9.2f * dp,
+                    maxW = cardW - 14f * dp,
+                    color = relic.accentColor,
+                    useDisplayFont = true,
+                    align = Paint.Align.CENTER,
+                    minMaxW = 24f,
+                )
+
+                // Short description (split into 2 balanced lines if long for crisp readability)
+                drawWrappedRelicDesc(
+                    c = c,
+                    text = relic.shortDesc,
+                    cx = rect.centerX(),
+                    startY = rect.top + 78f * dp,
+                    lineStep = 15f * dp,
+                    baseSize = 9.2f * dp,
+                    maxW = cardW - 14f * dp,
+                    color = 0xFFE8F0FF.toInt(),
+                )
+
+                // Bottom PICK pill
+                val btnRect = RectF(rect.left + 10f * dp, rect.bottom - 34f * dp, rect.right - 10f * dp, rect.bottom - 9f * dp)
+                ui.drawBorderedRect(c, btnRect, 0xFF222C58.toInt(), relic.accentColor, 1.8f * dp)
+                ui.drawFittedText(
+                    c = c,
+                    text = "$pickPrompt [${i + 1}]",
+                    x = btnRect.centerX(),
+                    y = btnRect.centerY(),
+                    baseSize = 8.4f * dp,
+                    maxW = btnRect.width() - 8f * dp,
+                    color = 0xFFFFF4A8.toInt(),
+                    useDisplayFont = true,
+                    align = Paint.Align.CENTER,
+                    verticalCenter = true,
+                    minMaxW = 16f,
+                )
+
+                ui.buttons.add(
+                    HitButton(
+                        action = UiAction.PICK_RELIC,
+                        rect = rect,
+                        payload = i.toString(),
+                        contentDescription = "Relic ${i + 1}: ${relic.displayName}, ${relic.shortDesc}",
+                    ),
+                )
+            }
+        } else {
+            // 3 stacked horizontal cards in Portrait
+            val count = choices.size.coerceAtMost(3)
+            val gap = 10f * dp
+            val cardH = ((availH - gap * (count - 1)) / count.toFloat()).coerceAtLeast(62f * dp)
+            for (i in 0 until count) {
+                val relic = choices[i]
+                val ry = cardsTop + i * (cardH + gap)
+                val rect = RectF(leftX, ry, leftX + innerW, ry + cardH)
+                paint.color = 0xFF0A0C18.toInt()
+                c.drawRect(rect.left, rect.top + 4f * dp, rect.right, rect.bottom + 4f * dp, paint)
+                ui.drawBorderedRect(c, rect, 0xFF141A36.toInt(), relic.accentColor, 2.5f * dp)
+
+                // Left accent stripe + badge column
+                val leftColW = 54f * dp
+                paint.color = ui.withAlpha(relic.accentColor, 42)
+                c.drawRect(rect.left + 2.5f * dp, rect.top + 2.5f * dp, rect.left + leftColW, rect.bottom - 2.5f * dp, paint)
+
+                PixelSprites.drawUiIcon(
+                    c,
+                    PixelSprites.UiIcon.RELIC,
+                    rect.left + (leftColW - 22f * dp) / 2f,
+                    rect.top + 12f * dp,
+                    2.2f * dp,
+                )
+                val numRect = RectF(rect.left + 10f * dp, rect.bottom - 28f * dp, rect.left + leftColW - 10f * dp, rect.bottom - 9f * dp)
+                ui.drawBorderedRect(c, numRect, 0xFF0D1022.toInt(), relic.accentColor, 1.5f * dp)
+                ui.drawFittedText(
+                    c = c,
+                    text = "[${i + 1}]",
+                    x = numRect.centerX(),
+                    y = numRect.centerY(),
+                    baseSize = 8f * dp,
+                    maxW = numRect.width() - 4f * dp,
+                    color = relic.accentColor,
+                    useDisplayFont = true,
+                    align = Paint.Align.CENTER,
+                    verticalCenter = true,
+                    minMaxW = 10f,
+                )
+
+                val textLeft = rect.left + leftColW + 10f * dp
+                val textMaxW = rect.right - textLeft - 10f * dp
+                ui.drawFittedText(
+                    c = c,
+                    text = relic.displayName,
+                    x = textLeft,
+                    y = rect.top + 26f * dp,
+                    baseSize = 10f * dp,
+                    maxW = textMaxW,
+                    color = relic.accentColor,
+                    useDisplayFont = true,
+                    align = Paint.Align.LEFT,
+                    minMaxW = 24f,
+                )
+                ui.drawFittedText(
+                    c = c,
+                    text = relic.shortDesc,
+                    x = textLeft,
+                    y = rect.top + 50f * dp,
+                    baseSize = 9.6f * dp,
+                    maxW = textMaxW,
+                    color = 0xFFE8F0FF.toInt(),
+                    useDisplayFont = false,
+                    align = Paint.Align.LEFT,
+                    minMaxW = 24f,
+                )
+                ui.drawFittedText(
+                    c = c,
+                    text = "$pickPrompt ▶",
+                    x = rect.right - 10f * dp,
+                    y = rect.bottom - 12f * dp,
+                    baseSize = 7.6f * dp,
+                    maxW = textMaxW,
+                    color = 0xFFFFE05C.toInt(),
+                    useDisplayFont = true,
+                    align = Paint.Align.RIGHT,
+                    minMaxW = 20f,
+                )
+
+                ui.buttons.add(
+                    HitButton(
+                        action = UiAction.PICK_RELIC,
+                        rect = rect,
+                        payload = i.toString(),
+                        contentDescription = "Relic ${i + 1}: ${relic.displayName}, ${relic.shortDesc}",
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun drawWrappedRelicDesc(
+        c: Canvas,
+        text: String,
+        cx: Float,
+        startY: Float,
+        lineStep: Float,
+        baseSize: Float,
+        maxW: Float,
+        color: Int,
+    ) {
+        val mid = text.length / 2
+        var splitAt = -1
+        var bestDist = Int.MAX_VALUE
+        for (i in text.indices) {
+            if (text[i] == ' ') {
+                val d = kotlin.math.abs(i - mid)
+                if (d < bestDist) {
+                    bestDist = d
+                    splitAt = i
+                }
+            }
+        }
+        if (splitAt > 0 && text.length > 14) {
+            val line1 = text.substring(0, splitAt)
+            val line2 = text.substring(splitAt + 1)
+            ui.drawFittedText(c, line1, cx, startY, baseSize, maxW, color, useDisplayFont = false, align = Paint.Align.CENTER, minMaxW = 20f)
+            ui.drawFittedText(c, line2, cx, startY + lineStep, baseSize, maxW, color, useDisplayFont = false, align = Paint.Align.CENTER, minMaxW = 20f)
+        } else {
+            ui.drawFittedText(c, text, cx, startY + lineStep * 0.4f, baseSize, maxW, color, useDisplayFont = false, align = Paint.Align.CENTER, minMaxW = 20f)
         }
     }
 
@@ -815,7 +1377,7 @@ internal class OverlayHudRenderer(
             leftSafe = leftSafe,
             rightSafe = rightSafe,
             designW = 308f,
-            designH = 332f,
+            designH = 374f,
             scrimColor = 0xB80B0D1A.toInt(),
             innerPadH = 16f,
             registerModalRect = true,
@@ -932,6 +1494,27 @@ internal class OverlayHudRenderer(
                 contentDescription = importLabel,
             ),
         )
+
+        // Row 4: Share PS5C- Challenge Code
+        val row4Y = topY + 320f * dp
+        val shareCodeRect = RectF(leftX, row4Y, leftX + innerW, row4Y + 34f * dp)
+        val shareCodeLabel = Strings.shareCode(lang)
+        ui.drawPixelButtonSecondary(
+            c,
+            shareCodeRect,
+            shareCodeLabel,
+            8.4f * dp,
+            dp,
+            textColor = 0xFFFFE05C.toInt(),
+            icon = PixelSprites.UiIcon.CHALLENGE,
+        )
+        ui.buttons.add(
+            HitButton(
+                action = UiAction.COPY_CHALLENGE,
+                rect = ui.expandHitRect(shareCodeRect, 42f * dp, maxPadX = 2.5f * dp, maxPadY = 3.5f * dp),
+                contentDescription = "Copy challenge code to clipboard",
+            ),
+        )
     }
 
     fun drawGameOverOverlay(
@@ -949,7 +1532,13 @@ internal class OverlayHudRenderer(
         val snap = engine.lastRun
         val hasTrophy = meta.newlyUnlockedTrophies.isNotEmpty()
         val hasNewBest = snap?.isNewBest == true
-        val basePanelH = if (hasTrophy && hasNewBest) 368f else 352f
+        val hasChalBeaten = snap?.challengeBeaten == true
+        val badgeCount = (if (hasNewBest) 1 else 0) + (if (hasTrophy) 1 else 0) + (if (hasChalBeaten) 1 else 0)
+        val basePanelH = when {
+            badgeCount >= 3 -> 384f
+            badgeCount == 2 -> 370f
+            else -> 354f
+        }
         val frame = ui.drawModalFrame(
             c = c,
             vw = vw,
@@ -978,6 +1567,19 @@ internal class OverlayHudRenderer(
         val uiPaint = ui.uiPaint
 
         var badgeY = topY + 60f * dp
+        if (hasChalBeaten) {
+            ui.drawFittedText(
+                c = c,
+                text = "★ ${Strings.challengeBeaten(lang)} ★",
+                x = cx,
+                y = badgeY,
+                baseSize = 8.4f * dp,
+                maxW = innerW,
+                color = 0xFF78F0A8.toInt(),
+                useDisplayFont = true,
+            )
+            badgeY += 15f * dp
+        }
         if (hasNewBest) {
             ui.drawFittedText(
                 c = c,
@@ -1047,26 +1649,51 @@ internal class OverlayHudRenderer(
             )
         }
 
+        val baseSummary = Strings.runStatsSummary(lang, snap?.coins ?: 0, snap?.stomps ?: 0, snap?.bossesDefeated ?: 0)
+        val relicCount = snap?.activeRelics?.size ?: 0
+        val fullSummary = if (relicCount > 0) {
+            val rWord = if (lang == AppLang.RO) "RELICVE" else if (relicCount == 1) "RELIC" else "RELICS"
+            "$baseSummary  ·  $relicCount $rWord"
+        } else {
+            baseSummary
+        }
         ui.drawFittedText(
             c = c,
-            text = Strings.runStatsSummary(lang, snap?.coins ?: 0, snap?.stomps ?: 0, snap?.bossesDefeated ?: 0),
+            text = fullSummary,
             x = cx,
             y = statY + 65f * dp,
-            baseSize = 10.8f * dp,
+            baseSize = 10.4f * dp,
             maxW = innerW,
             color = 0xFFE4EAF8.toInt(),
             minMaxW = 24f,
         )
 
-        val cardLabel = Strings.viewCard(lang)
+        val cardLabel = if (lang == AppLang.RO) "RUN CARD" else "RUN CARD"
+        val shareCodeLabel = Strings.shareCode(lang)
         val retryLabel = Strings.tryAgain(lang)
         val titleLabel = Strings.title(lang)
-        val cardBtnRect = RectF(cx - innerW / 2f, statY + 80f * dp, cx + innerW / 2f, statY + 124f * dp)
-        ui.drawPixelButtonSecondary(c, cardBtnRect, cardLabel, 9f * dp, dp, textColor = 0xFFFFE05C.toInt())
-        ui.buttons.add(HitButton(UiAction.VIEW_RUN_CARD, cardBtnRect, contentDescription = cardLabel))
 
-        val retryRect = RectF(cx - innerW / 2f, statY + 136f * dp, cx + innerW / 2f, statY + 184f * dp)
-        val titleRect = RectF(cx - innerW / 2f, statY + 196f * dp, cx + innerW / 2f, statY + 236f * dp)
+        // Paired RUN CARD + SHARE CODE row
+        val btnGap = 7f * dp
+        val cardW = (innerW - btnGap) * 0.52f
+        val leftX = cx - innerW / 2f
+        val cardBtnRect = RectF(leftX, statY + 80f * dp, leftX + cardW, statY + 124f * dp)
+        val shareCodeRect = RectF(cardBtnRect.right + btnGap, statY + 80f * dp, leftX + innerW, statY + 124f * dp)
+        ui.drawPixelButtonSecondary(c, cardBtnRect, cardLabel, 8.6f * dp, dp, textColor = 0xFFFFE05C.toInt())
+        ui.drawPixelButtonSecondary(
+            c,
+            shareCodeRect,
+            shareCodeLabel,
+            8.0f * dp,
+            dp,
+            textColor = 0xFF78E8FF.toInt(),
+            icon = PixelSprites.UiIcon.CHALLENGE,
+        )
+        ui.buttons.add(HitButton(UiAction.VIEW_RUN_CARD, cardBtnRect, contentDescription = Strings.viewCard(lang)))
+        ui.buttons.add(HitButton(UiAction.COPY_CHALLENGE, shareCodeRect, contentDescription = "Copy challenge code to clipboard"))
+
+        val retryRect = RectF(leftX, statY + 136f * dp, leftX + innerW, statY + 184f * dp)
+        val titleRect = RectF(leftX, statY + 196f * dp, leftX + innerW, statY + 236f * dp)
         ui.drawPixelButtonPrimary(c, retryRect, retryLabel, 12.5f * dp, dp, icon = PixelSprites.UiIcon.PLAY_DARK)
         ui.drawPixelButtonSecondary(c, titleRect, titleLabel, 11f * dp, dp, icon = PixelSprites.UiIcon.HOME)
         ui.buttons.add(HitButton(UiAction.RESTART, retryRect, contentDescription = retryLabel))
@@ -1088,6 +1715,7 @@ internal class OverlayHudRenderer(
         val aspect = 640f / 900f
         val shareLabel = Strings.sharePng(lang)
         val saveLabel = Strings.savePng(lang)
+        val shareCodeLabel = Strings.shareCode(lang)
         val backLabel = Strings.backToSummary(lang)
         val strokePaint = ui.strokePaint
 
@@ -1143,15 +1771,26 @@ internal class OverlayHudRenderer(
                 maxW = rightW - 42f * dp,
             )
 
-            val btnTop = topY + 70f * dp
-            val shareRect = RectF(rightX, btnTop, rightX + rightW, btnTop + 50f * dp)
-            val saveRect = RectF(rightX, btnTop + 64f * dp, rightX + rightW, btnTop + 114f * dp)
-            val backRect = RectF(rightX, btnTop + 132f * dp, rightX + rightW, btnTop + 178f * dp)
-            ui.drawPixelButtonPrimary(c, shareRect, shareLabel, 10.5f * dp, dp)
-            ui.drawPixelButtonSecondary(c, saveRect, saveLabel, 10.5f * dp, dp, textColor = 0xFFFFE05C.toInt())
-            ui.drawPixelButtonSecondary(c, backRect, backLabel, 8.5f * dp, dp, textColor = 0xFFD0DCFA.toInt())
+            val btnTop = topY + 62f * dp
+            val shareRect = RectF(rightX, btnTop, rightX + rightW, btnTop + 46f * dp)
+            val saveRect = RectF(rightX, btnTop + 56f * dp, rightX + rightW, btnTop + 102f * dp)
+            val codeRect = RectF(rightX, btnTop + 112f * dp, rightX + rightW, btnTop + 154f * dp)
+            val backRect = RectF(rightX, btnTop + 164f * dp, rightX + rightW, btnTop + 206f * dp)
+            ui.drawPixelButtonPrimary(c, shareRect, shareLabel, 10f * dp, dp)
+            ui.drawPixelButtonSecondary(c, saveRect, saveLabel, 10f * dp, dp, textColor = 0xFFFFE05C.toInt())
+            ui.drawPixelButtonSecondary(
+                c,
+                codeRect,
+                shareCodeLabel,
+                8.5f * dp,
+                dp,
+                textColor = 0xFF78E8FF.toInt(),
+                icon = PixelSprites.UiIcon.CHALLENGE,
+            )
+            ui.drawPixelButtonSecondary(c, backRect, backLabel, 8.2f * dp, dp, textColor = 0xFFD0DCFA.toInt())
             ui.buttons.add(HitButton(UiAction.SHARE_CARD, shareRect, contentDescription = shareLabel))
             ui.buttons.add(HitButton(UiAction.SAVE_CARD, saveRect, contentDescription = saveLabel))
+            ui.buttons.add(HitButton(UiAction.COPY_CHALLENGE, codeRect, contentDescription = "Copy challenge code to clipboard"))
             ui.buttons.add(HitButton(UiAction.CLOSE_RUN_CARD, backRect, contentDescription = backLabel))
         } else {
             val frame = ui.drawModalFrame(
@@ -1163,7 +1802,7 @@ internal class OverlayHudRenderer(
                 leftSafe = leftSafe,
                 rightSafe = rightSafe,
                 designW = 330f,
-                designH = 512f,
+                designH = 516f,
                 scrimColor = 0xDC0B0D1A.toInt(),
                 innerPadH = 14f,
                 registerModalRect = true,
@@ -1178,7 +1817,7 @@ internal class OverlayHudRenderer(
             val innerW = frame.innerW
 
             // Preview bitmap inside modal (preserving 640:900 aspect ratio with clearance above bottom button shadow)
-            val imgAvailH = panelH - 160f * dp
+            val imgAvailH = panelH - 162f * dp
             val imgAvailW = panelW - 28f * dp
             val drawH = minOf(imgAvailH, imgAvailW / aspect)
             val drawW = drawH * aspect
@@ -1191,18 +1830,31 @@ internal class OverlayHudRenderer(
             }
 
             // SHARE PNG + SAVE PNG row
-            val btnRowY = imgRect.bottom + 12f * dp
-            val halfW = (innerW - 10f * dp) / 2f
-            val shareRect = RectF(cx - innerW / 2f, btnRowY, cx - innerW / 2f + halfW, btnRowY + 42f * dp)
-            val saveRect = RectF(cx + 5f * dp, btnRowY, cx + innerW / 2f, btnRowY + 42f * dp)
-            ui.drawPixelButtonPrimary(c, shareRect, shareLabel, 9.5f * dp, dp)
-            ui.drawPixelButtonSecondary(c, saveRect, saveLabel, 9.5f * dp, dp, textColor = 0xFFFFE05C.toInt())
+            val btnRowY = imgRect.bottom + 10f * dp
+            val halfW = (innerW - 8f * dp) / 2f
+            val leftX = cx - innerW / 2f
+            val shareRect = RectF(leftX, btnRowY, leftX + halfW, btnRowY + 40f * dp)
+            val saveRect = RectF(leftX + halfW + 8f * dp, btnRowY, leftX + innerW, btnRowY + 40f * dp)
+            ui.drawPixelButtonPrimary(c, shareRect, shareLabel, 9.2f * dp, dp)
+            ui.drawPixelButtonSecondary(c, saveRect, saveLabel, 9.2f * dp, dp, textColor = 0xFFFFE05C.toInt())
             ui.buttons.add(HitButton(UiAction.SHARE_CARD, shareRect, contentDescription = shareLabel))
             ui.buttons.add(HitButton(UiAction.SAVE_CARD, saveRect, contentDescription = saveLabel))
 
-            // Back button rendered with Press Start 2P (where '←' is natively supported!)
-            val backRect = RectF(cx - innerW / 2f, btnRowY + 50f * dp, cx + innerW / 2f, btnRowY + 84f * dp)
-            ui.drawPixelButtonSecondary(c, backRect, backLabel, 8f * dp, dp, textColor = 0xFFD0DCFA.toInt())
+            // SHARE CODE + BACK row
+            val row2Y = btnRowY + 48f * dp
+            val codeRect = RectF(leftX, row2Y, leftX + halfW, row2Y + 38f * dp)
+            val backRect = RectF(leftX + halfW + 8f * dp, row2Y, leftX + innerW, row2Y + 38f * dp)
+            ui.drawPixelButtonSecondary(
+                c,
+                codeRect,
+                shareCodeLabel,
+                7.6f * dp,
+                dp,
+                textColor = 0xFF78E8FF.toInt(),
+                icon = PixelSprites.UiIcon.CHALLENGE,
+            )
+            ui.drawPixelButtonSecondary(c, backRect, backLabel, 7.6f * dp, dp, textColor = 0xFFD0DCFA.toInt())
+            ui.buttons.add(HitButton(UiAction.COPY_CHALLENGE, codeRect, contentDescription = "Copy challenge code to clipboard"))
             ui.buttons.add(HitButton(UiAction.CLOSE_RUN_CARD, backRect, contentDescription = backLabel))
         }
     }
@@ -1314,6 +1966,9 @@ internal class OverlayHudRenderer(
         rect: RectF,
         hero: HeroId,
         selected: Boolean,
+        owned: Boolean,
+        price: Int,
+        canAfford: Boolean,
         animTime: Float,
         customHero: CustomHeroConfig,
         dp: Float,
@@ -1321,16 +1976,27 @@ internal class OverlayHudRenderer(
         val paint = ui.paint
         paint.color = 0xFF0A0C18.toInt()
         c.drawRect(rect.left, rect.top + 3.5f * dp, rect.right, rect.bottom + 3.5f * dp, paint)
+        val bgColor = when {
+            selected -> 0xFF1F2952.toInt()
+            !owned -> 0xD8101326.toInt()
+            else -> 0xE6141830.toInt()
+        }
+        val borderColor = when {
+            selected -> 0xFFFFE05C.toInt()
+            !owned && canAfford -> 0xFFFFC848.toInt()
+            !owned -> 0xFF445078.toInt()
+            else -> 0xFF6B79A8.toInt()
+        }
         ui.drawBorderedRect(
             c,
             rect,
-            if (selected) 0xFF1F2952.toInt() else 0xE6141830.toInt(),
-            if (selected) 0xFFFFE05C.toInt() else 0xFF6B79A8.toInt(),
+            bgColor,
+            borderColor,
             (if (selected) 3f else 2f) * dp,
         )
 
-        val spScale = 1.25f * dp
-        val spX = rect.left + 5f * dp
+        val spScale = 1.12f * dp
+        val spX = rect.left + 4f * dp
         val spY = rect.centerY() - (19f * spScale) / 2f
         PixelSprites.drawHero(
             c,
@@ -1342,21 +2008,54 @@ internal class OverlayHudRenderer(
             ducking = false,
             animTime = if (selected) animTime else 0f,
             custom = customHero,
+            alpha = if (owned) 255 else 155,
         )
 
-        ui.drawFittedText(
-            c = c,
-            text = hero.displayName,
-            x = spX + 21f * dp,
-            y = rect.centerY(),
-            baseSize = 7f * dp,
-            maxW = rect.right - (spX + 21f * dp) - 4f * dp,
-            color = if (selected) 0xFFFFF4A8.toInt() else 0xFFC8D2EE.toInt(),
-            useDisplayFont = true,
-            align = Paint.Align.LEFT,
-            verticalCenter = true,
-            minMaxW = 14f,
-        )
+        val textX = spX + 18.5f * dp
+        val textMaxW = (rect.right - textX - 3f * dp).coerceAtLeast(14f)
+        val label = heroShortLabel(hero)
+        if (!owned && price > 0) {
+            ui.drawFittedText(
+                c = c,
+                text = label,
+                x = textX,
+                y = rect.top + rect.height() * 0.34f,
+                baseSize = 6.2f * dp,
+                maxW = textMaxW,
+                color = if (canAfford) 0xFFE8F0FF.toInt() else 0xFF98A4C8.toInt(),
+                useDisplayFont = true,
+                align = Paint.Align.LEFT,
+                verticalCenter = true,
+                minMaxW = 12f,
+            )
+            ui.drawFittedText(
+                c = c,
+                text = "${price}C",
+                x = textX,
+                y = rect.top + rect.height() * 0.74f,
+                baseSize = 6.8f * dp,
+                maxW = textMaxW,
+                color = if (canAfford) 0xFFFFE05C.toInt() else 0xFFB89048.toInt(),
+                useDisplayFont = false,
+                align = Paint.Align.LEFT,
+                verticalCenter = true,
+                minMaxW = 12f,
+            )
+        } else {
+            ui.drawFittedText(
+                c = c,
+                text = label,
+                x = textX,
+                y = rect.centerY(),
+                baseSize = 6.6f * dp,
+                maxW = textMaxW,
+                color = if (selected) 0xFFFFF4A8.toInt() else 0xFFC8D2EE.toInt(),
+                useDisplayFont = true,
+                align = Paint.Align.LEFT,
+                verticalCenter = true,
+                minMaxW = 12f,
+            )
+        }
     }
 
     private fun formatCompactBest(score: Int): String = when {

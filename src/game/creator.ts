@@ -1,5 +1,5 @@
 import { LILY_FRAMES, RUNNER_FRAMES, type CharacterSpriteSet } from './sprites';
-import type { CharacterGender, CustomCharacterConfig } from './types';
+import type { CharacterGender, CustomCharacterConfig, EmoteId, PlayableHeroId } from './types';
 
 export interface CareerStats {
   totalRuns: number;
@@ -7,7 +7,7 @@ export interface CareerStats {
   totalDistance: number;
   totalStomps: number;
   bestScore: number;
-  maxZoneReached: number; // 1-based (1..6)
+  maxZoneReached: number; // 1-based (1..7)
   dailyMissionsCompleted: number;
 }
 
@@ -32,6 +32,23 @@ export interface CreatorStorageState {
 }
 
 export const CREATOR_STORAGE_KEY = 'pixel_stride_creator_v1';
+
+export const EMOTE_OPTIONS: { id: EmoteId; name: string; icon: string }[] = [
+  { id: 'salute', name: 'SALUTE', icon: '🫡' },
+  { id: 'backflip', name: 'BACKFLIP', icon: '🤸' },
+  { id: 'sparkle', name: 'SPARKLE', icon: '✨' },
+  { id: 'crownFlash', name: 'CROWN FLASH', icon: '👑' },
+];
+
+export const HERO_PERK_OPTIONS: { id: PlayableHeroId; name: string; perk: string }[] = [
+  { id: 'stride', name: 'STRIDE', perk: '+25% STOMP' },
+  { id: 'lily', name: 'LILY', perk: 'COIN AURA' },
+  { id: 'knight', name: 'SIR PIXEL', perk: '4 MAX HP' },
+  { id: 'ninja', name: 'SHADOW NINJA', perk: 'SMOKE DASH' },
+  { id: 'astro', name: 'ASTRO BOT', perk: 'LOW-G GLIDE' },
+  { id: 'volt', name: 'VOLT SPARK', perk: 'SHOCK DASH' },
+  { id: 'golem', name: 'TERRA GOLEM', perk: 'HEAVY SLAM' },
+];
 
 export const PRESET_NAMES: Record<CharacterGender, string[]> = {
   male: ['ALEX', 'JACK', 'MAX', 'FINN', 'COLE', 'LEO'],
@@ -80,6 +97,22 @@ export const HAIR_OPTIONS: ColorOption[] = [
     accent: '#FF70D8',
     unlock: { stat: 'maxZoneReached', target: 3, label: 'Reach Zone 3' },
   },
+  {
+    id: 'volt-plasma',
+    name: 'VOLT PLASMA',
+    primary: '#1C88D8',
+    secondary: '#78F8FF',
+    accent: '#FFE848',
+    unlock: { stat: 'totalRuns', target: 5, label: 'Complete 5 runs total' },
+  },
+  {
+    id: 'solar-phoenix',
+    name: 'PHOENIX',
+    primary: '#D83820',
+    secondary: '#FF9828',
+    accent: '#FFF4A8',
+    unlock: { stat: 'totalStomps', target: 25, label: 'Stomp 25 enemies total' },
+  },
 ];
 
 export const SCARF_OPTIONS: ColorOption[] = [
@@ -125,6 +158,22 @@ export const OUTFIT_OPTIONS: ColorOption[] = [
     accent: '#FFE05C',
     unlock: { stat: 'dailyMissionsCompleted', target: 3, label: 'Complete 3 Daily Missions' },
   },
+  {
+    id: 'neon-runner',
+    name: 'CYBER NEON',
+    primary: '#241848',
+    secondary: '#140C2C',
+    accent: '#58F0FF',
+    unlock: { stat: 'maxZoneReached', target: 5, label: 'Reach Zone 5' },
+  },
+  {
+    id: 'terra-armor',
+    name: 'TERRA ARMOR',
+    primary: '#C87838',
+    secondary: '#7C441C',
+    accent: '#FFE05C',
+    unlock: { stat: 'bestScore', target: 5000, label: 'Score 5000+ in 1 run' },
+  },
 ];
 
 export function createDefaultCustomConfig(): CustomCharacterConfig {
@@ -135,6 +184,8 @@ export function createDefaultCustomConfig(): CustomCharacterConfig {
     hairId: 'navy',
     scarfId: 'crimson',
     outfitId: 'snow',
+    perkHeroId: 'stride',
+    emote: 'salute',
   };
 }
 
@@ -193,6 +244,7 @@ export function buildCustomSpriteSet(config: CustomCharacterConfig): CharacterSp
   const hair = HAIR_OPTIONS.find((o) => o.id === config.hairId) ?? HAIR_OPTIONS[0];
   const scarf = SCARF_OPTIONS.find((o) => o.id === config.scarfId) ?? SCARF_OPTIONS[0];
   const outfit = OUTFIT_OPTIONS.find((o) => o.id === config.outfitId) ?? OUTFIT_OPTIONS[0];
+  const perkOption = HERO_PERK_OPTIONS.find((o) => o.id === config.perkHeroId);
 
   const palette: Record<string, string> = {
     K: '#121324',
@@ -215,7 +267,7 @@ export function buildCustomSpriteSet(config: CustomCharacterConfig): CharacterSp
   const result: CharacterSpriteSet = {
     id: 'custom',
     name: (config.name.trim() || 'HERO').slice(0, 12).toUpperCase(),
-    perk: '+15% COIN & STOMP',
+    perk: perkOption ? perkOption.perk : '+15% COIN & STOMP',
     palette,
     frames: config.gender === 'female' ? LILY_FRAMES : RUNNER_FRAMES,
   };
@@ -226,6 +278,9 @@ export function buildCustomSpriteSet(config: CustomCharacterConfig): CharacterSp
 function safeInt(value: unknown, min = 0): number {
   return typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.floor(value)) : min;
 }
+
+const VALID_PERK_HERO_IDS = new Set<PlayableHeroId>(HERO_PERK_OPTIONS.map((o) => o.id));
+const VALID_EMOTE_IDS = new Set<EmoteId>(EMOTE_OPTIONS.map((o) => o.id));
 
 export function loadCreatorState(): CreatorStorageState {
   try {
@@ -241,6 +296,12 @@ export function loadCreatorState(): CreatorStorageState {
     const migratedName = LEGACY_ROMANIAN_NAMES.has(rawName)
       ? PRESET_NAMES[gender][0]
       : rawName;
+    const parsedPerk = parsed.config?.perkHeroId;
+    const perkHeroId: PlayableHeroId =
+      parsedPerk && VALID_PERK_HERO_IDS.has(parsedPerk) ? parsedPerk : 'stride';
+    const parsedEmote = parsed.config?.emote;
+    const emote: EmoteId =
+      parsedEmote && VALID_EMOTE_IDS.has(parsedEmote) ? parsedEmote : 'salute';
     return {
       config: {
         name: migratedName,
@@ -257,6 +318,8 @@ export function loadCreatorState(): CreatorStorageState {
         outfitId: OUTFIT_OPTIONS.some((o) => o.id === parsed.config?.outfitId)
           ? (parsed.config!.outfitId as string)
           : def.config.outfitId,
+        perkHeroId,
+        emote,
       },
       stats: {
         totalRuns: safeInt(parsed.stats?.totalRuns, 0),

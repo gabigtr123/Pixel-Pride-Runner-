@@ -6,22 +6,26 @@ import {
   GADGET_CATALOG,
   getMaxGadgetSlots,
   HAT_CATALOG,
-  KNIGHT_PRICE,
+  HERO_CATALOG,
+  isHeroUnlocked,
   PET_CATALOG,
   TRAIL_CATALOG,
   UPGRADE_COSTS,
   type ShopState,
 } from '../game/shop';
+import { CHARACTER_SPRITES } from '../game/sprites';
 import type {
   BoosterId,
   CapeId,
+  CharacterId,
   CustomCharacterConfig,
   GadgetId,
   HatId,
   PetId,
+  PlayableHeroId,
   TrailId,
 } from '../game/types';
-import { CharacterPreviewIcon, CoinIcon } from './PixelIcons';
+import { CharacterPreviewIcon, CoinIcon, PetPreviewIcon } from './PixelIcons';
 
 export type ShopTab = 'gear' | 'wardrobe' | 'gadgets' | 'scores';
 
@@ -30,9 +34,9 @@ interface ShopModalProps {
   initialTab?: ShopTab;
   shop: ShopState;
   customCharacter: CustomCharacterConfig;
-  isKnightEquipped: boolean;
-  onBuyKnight: () => void;
-  onEquipKnight: () => void;
+  activeCharacterId: CharacterId;
+  onBuyHero: (id: PlayableHeroId) => void;
+  onEquipHero: (id: PlayableHeroId) => void;
   onBuyUpgrade: (key: keyof ShopState['upgrades']) => void;
   onSelectTrail: (id: TrailId) => void;
   onSelectHat: (id: HatId) => void;
@@ -60,9 +64,9 @@ export function ShopModal({
   initialTab = 'gear',
   shop,
   customCharacter,
-  isKnightEquipped,
-  onBuyKnight,
-  onEquipKnight,
+  activeCharacterId,
+  onBuyHero,
+  onEquipHero,
   onBuyUpgrade,
   onSelectTrail,
   onSelectHat,
@@ -84,7 +88,7 @@ export function ShopModal({
 
   if (!open) return null;
 
-  const knightUnlocked = shop.unlockedCharacters.includes('knight');
+  const unlockableHeroes = HERO_CATALOG.filter((hero) => hero.price > 0);
   const maxGadgetSlots = getMaxGadgetSlots(shop);
   const gadgetSlotsFull = shop.equippedGadgets.length >= maxGadgetSlots;
 
@@ -156,49 +160,66 @@ export function ShopModal({
         <div className="flex-1 min-h-0 overflow-y-auto pr-0.5">
           {tab === 'gear' && (
             <div className="flex flex-col gap-3">
-              {/* Unlockable Character: Pixel Knight */}
-              <div className="bg-[#12162D] border-2 border-[#3A467A] p-3 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <CharacterPreviewIcon characterId="knight" className="w-8 h-9 shrink-0" />
-                  <div className="flex flex-col min-w-0">
-                    <span className="font-pixel-display text-[10px] sm:text-[11px] text-[#78E8FF] truncate">
-                      PIXEL KNIGHT
-                    </span>
-                    <span className="font-pixel-ui text-[10px] text-[#B8C4E4]">
-                      Starts with 4 Hearts!
-                    </span>
-                  </div>
-                </div>
-
-                {knightUnlocked ? (
-                  isKnightEquipped ? (
-                    <span className="font-pixel-display text-[9px] text-[#78F0A8] px-2.5 py-1.5 bg-[#142A26] border border-[#48C878] shrink-0 whitespace-nowrap">
-                      EQUIPPED ✓
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={onEquipKnight}
-                      className="pixel-btn-secondary px-3 py-2 font-pixel-display text-[9px] cursor-pointer shrink-0 whitespace-nowrap"
+              {/* Unlockable Heroes: Sir Pixel, Volt Spark, Terra Golem */}
+              <div className="flex flex-col gap-2">
+                <span className="font-pixel-display text-[10px] text-[#78E8FF]">UNLOCKABLE HEROES</span>
+                {unlockableHeroes.map((hero) => {
+                  const unlocked = isHeroUnlocked(shop, hero.id);
+                  const equipped = activeCharacterId === hero.id;
+                  const canAfford = shop.coinsBank >= hero.price;
+                  return (
+                    <div
+                      key={hero.id}
+                      data-testid={`shop-hero-${hero.id}`}
+                      className="bg-[#12162D] border-2 border-[#3A467A] p-2.5 flex items-center justify-between gap-2.5"
                     >
-                      EQUIP
-                    </button>
-                  )
-                ) : (
-                  <button
-                    type="button"
-                    disabled={shop.coinsBank < KNIGHT_PRICE}
-                    onClick={onBuyKnight}
-                    className={`px-3 py-2 font-pixel-display text-[10px] inline-flex items-center gap-1 shrink-0 ${
-                      shop.coinsBank >= KNIGHT_PRICE
-                        ? 'pixel-btn-primary cursor-pointer'
-                        : 'bg-[#1C213D] border-2 border-[#38426E] text-[#8E9CC6] cursor-not-allowed'
-                    }`}
-                  >
-                    <CoinIcon className="w-3.5 h-3.5" />
-                    {KNIGHT_PRICE}
-                  </button>
-                )}
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <CharacterPreviewIcon characterId={hero.id} className="w-8 h-9 shrink-0" />
+                        <div className="flex flex-col min-w-0">
+                          <span
+                            className="font-pixel-display text-[10px] sm:text-[11px] truncate"
+                            style={{ color: hero.accentColor }}
+                          >
+                            {hero.name}
+                          </span>
+                          <span className="font-pixel-ui text-[10px] text-[#B8C4E4]">
+                            {hero.perk} · {hero.maxHp} HP
+                          </span>
+                        </div>
+                      </div>
+
+                      {unlocked ? (
+                        equipped ? (
+                          <span className="font-pixel-display text-[9px] text-[#78F0A8] px-2.5 py-1.5 bg-[#142A26] border border-[#48C878] shrink-0 whitespace-nowrap">
+                            EQUIPPED ✓
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onEquipHero(hero.id)}
+                            className="pixel-btn-secondary px-3 py-2 font-pixel-display text-[9px] cursor-pointer shrink-0 whitespace-nowrap"
+                          >
+                            EQUIP
+                          </button>
+                        )
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!canAfford}
+                          onClick={() => onBuyHero(hero.id)}
+                          className={`px-3 py-2 font-pixel-display text-[10px] inline-flex items-center gap-1 shrink-0 ${
+                            canAfford
+                              ? 'pixel-btn-primary cursor-pointer'
+                              : 'bg-[#1C213D] border-2 border-[#38426E] text-[#8E9CC6] cursor-not-allowed'
+                          }`}
+                        >
+                          <CoinIcon className="w-3.5 h-3.5" />
+                          {hero.price}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
 
               {/* Permanent Upgrades */}
@@ -297,7 +318,7 @@ export function ShopModal({
           {tab === 'wardrobe' && (
             <div className="flex flex-col gap-3">
               <p className="font-pixel-ui text-[10px] text-[#B8C4E4]">
-                Equips onto ANY hero (Stride, Lily, Knight, or Custom) live in-game!
+                Equips onto ANY of the 8 heroes live in-game!
               </p>
 
               {/* Hats / Headgear */}
@@ -372,7 +393,7 @@ export function ShopModal({
                 </div>
               </div>
 
-              {/* Pet Companions */}
+              {/* Pet Companions (all 6 pets + solo) */}
               <div className="flex flex-col gap-2">
                 <span className="font-pixel-display text-[10px] text-[#78F0A8]">PET COMPANIONS</span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -384,6 +405,7 @@ export function ShopModal({
                       <button
                         key={pet.id}
                         type="button"
+                        data-testid={`shop-pet-${pet.id}`}
                         disabled={!unlocked && !canAfford}
                         onClick={() => onSelectPet(pet.id)}
                         className={`p-2.5 border-2 flex items-center justify-between gap-2 text-left ${
@@ -396,12 +418,21 @@ export function ShopModal({
                                 : 'bg-[#12162D] border-[#262E52] text-[#8E9CC6] cursor-not-allowed'
                         }`}
                       >
-                        <div className="min-w-0">
-                          <div className="font-pixel-display text-[9px] truncate">
-                            {pet.icon} {pet.name}
-                          </div>
-                          <div className="font-pixel-ui text-[9px] text-[#B4C2E8] truncate">
-                            {pet.desc}
+                        <div className="flex items-center gap-2 min-w-0">
+                          {pet.id !== 'none' ? (
+                            <PetPreviewIcon petId={pet.id} className="w-6 h-6 shrink-0" />
+                          ) : (
+                            <span className="w-6 text-center text-xs shrink-0" aria-hidden="true">
+                              {pet.icon}
+                            </span>
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-pixel-display text-[9px] truncate">
+                              {pet.name}
+                            </div>
+                            <div className="font-pixel-ui text-[9px] text-[#B4C2E8] truncate">
+                              {pet.desc}
+                            </div>
                           </div>
                         </div>
                         <span className="font-pixel-ui text-[10px] shrink-0 whitespace-nowrap">
@@ -581,7 +612,8 @@ export function ShopModal({
                           {Math.round(entry.distance).toLocaleString()}M ·{' '}
                           {entry.characterId === 'custom'
                             ? customCharacter.name
-                            : entry.characterId.toUpperCase()}
+                            : (CHARACTER_SPRITES[entry.characterId]?.name ??
+                              entry.characterId.toUpperCase())}
                         </span>
                       </div>
                     </div>

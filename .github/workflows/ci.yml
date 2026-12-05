@@ -71,6 +71,26 @@ jobs:
           cd android-native
           gradle testDebugUnitTest lintDebug assembleDebug assembleRelease
 
+      - name: Verify Release APK Size Budget (<= 650 KB)
+        run: |
+          APK=""
+          if [ -f "android-native/app/build/outputs/apk/release/app-release.apk" ]; then
+            APK="android-native/app/build/outputs/apk/release/app-release.apk"
+          elif [ -f "android-native/app/build/outputs/apk/release/app-release-unsigned.apk" ]; then
+            APK="android-native/app/build/outputs/apk/release/app-release-unsigned.apk"
+          else
+            echo "::error::Release APK not found under android-native/app/build/outputs/apk/release/"
+            exit 1
+          fi
+          SIZE_BYTES=$(stat -c%s "$APK")
+          MAX_BYTES=665600
+          SIZE_KB=$(awk -v b="$SIZE_BYTES" 'BEGIN { printf "%.2f", b / 1024 }')
+          echo "Release APK ($APK): ${SIZE_KB} KB (${SIZE_BYTES} bytes) / budget 650.00 KB (${MAX_BYTES} bytes)"
+          if [ "$SIZE_BYTES" -gt "$MAX_BYTES" ]; then
+            echo "::error::Release APK exceeds 650 KB budget: ${SIZE_KB} KB (${SIZE_BYTES} bytes > ${MAX_BYTES} bytes)"
+            exit 1
+          fi
+
       - name: Upload Preview Debug APK
         uses: actions/upload-artifact@v7
         with:

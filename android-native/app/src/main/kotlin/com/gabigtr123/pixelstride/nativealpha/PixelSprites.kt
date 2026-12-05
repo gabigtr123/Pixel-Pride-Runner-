@@ -65,6 +65,10 @@ object PixelSprites {
         HOME(10, 10),
         CHECK(9, 9),
         HEART_EMPTY(10, 8),
+        BOLT(10, 10),
+        RELIC(10, 10),
+        CHALLENGE(10, 10),
+        LOCK(10, 10),
     }
 
     // -------------------------------------------------------------------------
@@ -77,6 +81,8 @@ object PixelSprites {
         HeroId.KNIGHT -> SpriteMatrices.KNIGHT_PALETTE
         HeroId.NINJA -> SpriteMatrices.NINJA_PALETTE
         HeroId.ASTRO -> SpriteMatrices.ASTRO_PALETTE
+        HeroId.VOLT -> SpriteMatrices.VOLT_PALETTE
+        HeroId.GOLEM -> SpriteMatrices.GOLEM_PALETTE
         HeroId.CUSTOM -> custom.toPalette()
     }
 
@@ -319,6 +325,8 @@ object PixelSprites {
             PetId.OWL -> drawPixelGrid(canvas, SpriteMatrices.PET_OWL_SPRITE, SpriteMatrices.PET_OWL_PALETTE, x, y, scale)
             PetId.DRAGON -> drawPixelGrid(canvas, SpriteMatrices.PET_DRAGON_SPRITE, SpriteMatrices.PET_DRAGON_PALETTE, x, y, scale)
             PetId.REINDEER -> drawPixelGrid(canvas, SpriteMatrices.PET_REINDEER_SPRITE, SpriteMatrices.PET_REINDEER_PALETTE, x, y, scale)
+            PetId.CYBER_CAT -> drawPixelGrid(canvas, SpriteMatrices.PET_CYBER_CAT_SPRITE, SpriteMatrices.PET_CYBER_CAT_PALETTE, x, y, scale)
+            PetId.PHOENIX -> drawPixelGrid(canvas, SpriteMatrices.PET_PHOENIX_SPRITE, SpriteMatrices.PET_PHOENIX_PALETTE, x, y, scale)
             PetId.NONE -> Unit
         }
     }
@@ -372,6 +380,10 @@ object PixelSprites {
             UiIcon.HOME -> SpriteMatrices.ICON_HOME
             UiIcon.CHECK -> SpriteMatrices.ICON_CHECK
             UiIcon.HEART_EMPTY -> SpriteMatrices.ICON_HEART_EMPTY
+            UiIcon.BOLT -> SpriteMatrices.ICON_BOLT
+            UiIcon.RELIC -> SpriteMatrices.ICON_RELIC
+            UiIcon.CHALLENGE -> SpriteMatrices.ICON_CHALLENGE
+            UiIcon.LOCK -> SpriteMatrices.ICON_LOCK
         }
         drawPixelGrid(canvas, grid, SpriteMatrices.UI_ICON_PALETTE, x, y, scale, alpha = alpha)
     }

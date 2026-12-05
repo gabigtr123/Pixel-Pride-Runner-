@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CreatorModal } from './components/CreatorModal';
 import { DailyModal } from './components/DailyModal';
 import { GameHud } from './components/GameHud';
+import { PerkDraftModal } from './components/PerkDraftModal';
 import { ShopModal, type ShopTab } from './components/ShopModal';
 import { StatusModal } from './components/StatusModal';
 import { TitleOverlay } from './components/TitleOverlay';
@@ -17,6 +18,7 @@ import {
   type AchievementsStorageState,
 } from './game/achievements';
 import { ChiptuneAudio } from './game/audio';
+import { makeSeededRng, type ChallengeSpec } from './game/challenge';
 import {
   computeNightFactor,
   createDefaultWeatherSettings,
@@ -59,6 +61,8 @@ import {
   extractHudSnapshot,
   makeDateSeededRng,
   returnToTitle,
+  selectRelic,
+  startChallengeRun,
   startNewRun,
   stepSimulation,
 } from './game/engine';
@@ -68,7 +72,7 @@ import {
   addCoinsToBank,
   buyBooster,
   buyExtraGadgetSlot,
-  buyKnightCharacter,
+  buyHeroCharacter,
   buyOrEquipCape,
   buyOrEquipHat,
   buyOrEquipPet,
@@ -77,6 +81,7 @@ import {
   buyUpgrade,
   consumeArmedBoosters,
   createDefaultShopState,
+  isHeroUnlocked,
   loadShopState,
   recordLeaderboardRun,
   saveShopState,
@@ -194,7 +199,16 @@ function loadCharacter(): CharacterId {
   try {
     const raw = window.localStorage.getItem(CHARACTER_STORAGE_KEY);
     if (raw === 'lily' || raw === 'lacramioara') return 'lily';
-    if (raw === 'knight' || raw === 'custom') return raw;
+    if (
+      raw === 'knight' ||
+      raw === 'ninja' ||
+      raw === 'astro' ||
+      raw === 'volt' ||
+      raw === 'golem' ||
+      raw === 'custom'
+    ) {
+      return raw;
+    }
     return 'stride';
   } catch {
     return 'stride';
@@ -233,6 +247,12 @@ function hudDiscreteChanged(a: HudSnapshot, b: HudSnapshot): boolean {
     a.doubleScoreSeconds !== b.doubleScoreSeconds ||
     a.slowMoSeconds !== b.slowMoSeconds ||
     a.turboDashSeconds !== b.turboDashSeconds ||
+    a.dashReady !== b.dashReady ||
+    Math.ceil(a.dashCooldown * 10) !== Math.ceil(b.dashCooldown * 10) ||
+    a.activeRelics.length !== b.activeRelics.length ||
+    a.pendingRelicChoices.length !== b.pendingRelicChoices.length ||
+    a.activeChallenge !== b.activeChallenge ||
+    a.challengeBeaten !== b.challengeBeaten ||
     a.zoneIndex !== b.zoneIndex ||
     (a.zoneBannerTimer > 0) !== (b.zoneBannerTimer > 0) ||
     a.level !== b.level ||
@@ -262,6 +282,7 @@ export default function App() {
     jumpReleaseQueued: boolean;
     duckHeld: boolean;
     duckQueued: boolean;
+    dashQueued: boolean;
     keysHeld: Set<string>;
     jumpPointerIds: Set<number>;
     duckPointerIds: Set<number>;
@@ -271,9 +292,28 @@ export default function App() {
     jumpReleaseQueued: false,
     duckHeld: false,
     duckQueued: false,
+    dashQueued: false,
     keysHeld: new Set<string>(),
     jumpPointerIds: new Set<number>(),
     duckPointerIds: new Set<number>(),
+  });
+
+  // Tracks touch swipe-right (Air Dash) and swipe-down (Duck/Ground Slam) gestures on canvas
+  const canvasSwipeRef = useRef<
+    Map<number, { startX: number; startY: number; swipedRight: boolean; swipedDown: boolean }>
+  >(new Map());
+
+  // Tracks previous Gamepad button states for clean rising/falling edge detection
+  const gamepadPrevRef = useRef<{
+    jump: boolean;
+    duck: boolean;
+    dash: boolean;
+    pause: boolean;
+  }>({
+    jump: false,
+    duck: false,
+    dash: false,
+    pause: false,
   });
 
   const [muted, setMuted] = useState<boolean>(() => (typeof window !== 'undefined' ? loadMuted() : false));
@@ -410,7 +450,7 @@ export default function App() {
       setShop(nextShop);
       saveShopState(nextShop);
 
-      // Evaluate v3 Trophy Room achievements
+      // Evaluate v5 Trophy Room achievements (16 total)
       const effWeather = getEffectiveWeather(weatherRef.current);
       const { next: nextAch, newlyUnlocked: unlockedTrophies } = evaluateAchievements(
         achievementsRef.current,
@@ -427,6 +467,10 @@ export default function App() {
           isWinter: weatherRef.current.theme === 'winter',
           isChristmas: nextState.finalRun.christmasTheme || weatherRef.current.theme === 'christmas',
           krampusDefeated: nextState.finalRun.krampusDefeated,
+          relicsCollected:
+            nextState.finalRun.activeRelics?.length ?? nextState.activeRelics.length,
+          dashes: nextState.finalRun.dashes ?? nextState.runDashes,
+          slamKos: nextState.finalRun.slamKos ?? nextState.runSlamKos,
         },
       );
       achievementsRef.current = nextAch;
@@ -474,11 +518,13 @@ export default function App() {
     inp.keysHeld.clear();
     inp.jumpPointerIds.clear();
     inp.duckPointerIds.clear();
+    canvasSwipeRef.current.clear();
     inp.jumpHeld = false;
     inp.jumpQueued = false;
     inp.jumpReleaseQueued = false;
     inp.duckHeld = false;
     inp.duckQueued = false;
+    inp.dashQueued = false;
   }, []);
 
   const handleToggleTouchControls = useCallback(() => {
@@ -498,65 +544,106 @@ export default function App() {
     setShopOpen(true);
   }, []);
 
+  const launchRunWithChallenge = useCallback(
+    (challengeSpec: ChallengeSpec | null) => {
+      const curr = stateRef.current;
+      if (!curr) return;
+      clearHeldInputs();
+      setDailyOpen(false);
+      setShopOpen(false);
+      setTrophyOpen(false);
+      setCreatorOpen(false);
+      setWeatherOpen(false);
+      setRunCardOpen(false);
+      setNewlyCompletedMissions([]);
+      setNewlyUnlockedCosmetics([]);
+      setNewlyUnlockedTrophies([]);
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      const todayKey = getLocalDateKey();
+      const syncedDaily = syncDailyStateForDate(dailyRef.current, todayKey);
+      if (syncedDaily !== dailyRef.current) {
+        dailyRef.current = syncedDaily;
+        setDaily(syncedDaily);
+        saveDailyProgress(syncedDaily);
+      }
+      const dailyBonus = computeActiveRunBonus(syncedDaily);
+      const { nextShop: postBoosterShop, consumed } = consumeArmedBoosters(shopRef.current);
+      if (postBoosterShop !== shopRef.current) {
+        shopRef.current = postBoosterShop;
+        setShop(postBoosterShop);
+        saveShopState(postBoosterShop);
+      }
+      const currentShop = shopRef.current;
+      const mode = challengeSpec ? challengeSpec.mode : gameModeRef.current;
+      if (challengeSpec) {
+        gameModeRef.current = challengeSpec.mode;
+        setGameMode(challengeSpec.mode);
+        curr.characterId = challengeSpec.hero;
+        runRngRef.current = makeSeededRng(challengeSpec.seed);
+      } else {
+        runRngRef.current = mode === 'daily' ? makeDateSeededRng(todayKey) : Math.random;
+      }
+      curr.customCharacter = creatorRef.current.config;
+      const commonModifiers = {
+        ...dailyBonus,
+        startWithShield: dailyBonus.startWithShield || consumed.includes('shieldPack'),
+        startDoubleScoreSeconds: consumed.includes('doublePotion') ? 15 : 0,
+        startTurboDashSeconds: consumed.includes('headStart') ? 5 : 0,
+        magnetDurationBonus: currentShop.upgrades.magnetLevel * 1.5,
+        coinBonusPoints: currentShop.upgrades.coinValueLevel * 15,
+        powerupCooldownReduction: currentShop.upgrades.powerupFreqLevel * 1.8,
+        trailId: currentShop.activeTrail,
+        hatId: currentShop.activeHat,
+        capeId: currentShop.activeCape,
+        petId: currentShop.activePet,
+        gameMode: mode,
+        gadgets: currentShop.equippedGadgets,
+        christmasTheme: weatherRef.current.theme === 'christmas',
+      };
+      const next = challengeSpec
+        ? startChallengeRun(curr, challengeSpec, commonModifiers)
+        : startNewRun(curr, { ...commonModifiers, activeChallenge: null });
+      stateRef.current = next;
+      saveBestScore(next.bestScore);
+      audioRef.current?.setBossMode(false);
+      audioRef.current?.setChristmasMode(weatherRef.current.theme === 'christmas');
+      audioRef.current?.setBiome(next.zoneIndex);
+      audioRef.current?.playEvents(next.audioQueue);
+      audioRef.current?.startMusic();
+      syncDomAndHud(next, true);
+    },
+    [clearHeldInputs, syncDomAndHud],
+  );
+
   const handleStartOrRestart = useCallback(() => {
     const curr = stateRef.current;
-    if (!curr) return;
-    clearHeldInputs();
-    setDailyOpen(false);
-    setShopOpen(false);
-    setTrophyOpen(false);
-    setCreatorOpen(false);
-    setWeatherOpen(false);
-    setRunCardOpen(false);
-    setNewlyCompletedMissions([]);
-    setNewlyUnlockedCosmetics([]);
-    setNewlyUnlockedTrophies([]);
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    const todayKey = getLocalDateKey();
-    const syncedDaily = syncDailyStateForDate(dailyRef.current, todayKey);
-    if (syncedDaily !== dailyRef.current) {
-      dailyRef.current = syncedDaily;
-      setDaily(syncedDaily);
-      saveDailyProgress(syncedDaily);
-    }
-    const dailyBonus = computeActiveRunBonus(syncedDaily);
-    const { nextShop: postBoosterShop, consumed } = consumeArmedBoosters(shopRef.current);
-    if (postBoosterShop !== shopRef.current) {
-      shopRef.current = postBoosterShop;
-      setShop(postBoosterShop);
-      saveShopState(postBoosterShop);
-    }
-    const currentShop = shopRef.current;
-    const mode = gameModeRef.current;
-    runRngRef.current = mode === 'daily' ? makeDateSeededRng(todayKey) : Math.random;
-    curr.customCharacter = creatorRef.current.config;
-    const next = startNewRun(curr, {
-      ...dailyBonus,
-      startWithShield: dailyBonus.startWithShield || consumed.includes('shieldPack'),
-      startDoubleScoreSeconds: consumed.includes('doublePotion') ? 15 : 0,
-      startTurboDashSeconds: consumed.includes('headStart') ? 5 : 0,
-      magnetDurationBonus: currentShop.upgrades.magnetLevel * 1.5,
-      coinBonusPoints: currentShop.upgrades.coinValueLevel * 15,
-      powerupCooldownReduction: currentShop.upgrades.powerupFreqLevel * 1.8,
-      trailId: currentShop.activeTrail,
-      hatId: currentShop.activeHat,
-      capeId: currentShop.activeCape,
-      petId: currentShop.activePet,
-      gameMode: mode,
-      gadgets: currentShop.equippedGadgets,
-      christmasTheme: weatherRef.current.theme === 'christmas',
-    });
-    stateRef.current = next;
-    saveBestScore(next.bestScore);
-    audioRef.current?.setBossMode(false);
-    audioRef.current?.setChristmasMode(weatherRef.current.theme === 'christmas');
-    audioRef.current?.setBiome(next.zoneIndex);
-    audioRef.current?.playEvents(next.audioQueue);
-    audioRef.current?.startMusic();
-    syncDomAndHud(next, true);
-  }, [clearHeldInputs, syncDomAndHud]);
+    const retryChallenge =
+      curr && curr.phase !== 'title' && curr.activeChallenge ? curr.activeChallenge : null;
+    launchRunWithChallenge(retryChallenge);
+  }, [launchRunWithChallenge]);
+
+  const handleStartChallenge = useCallback(
+    (spec: ChallengeSpec) => {
+      launchRunWithChallenge(spec);
+    },
+    [launchRunWithChallenge],
+  );
+
+  const handleSelectRelic = useCallback(
+    (index: number) => {
+      const curr = stateRef.current;
+      if (!curr || curr.phase !== 'perkDraft') return;
+      const picked = selectRelic(curr, index, runRngRef.current);
+      if (!picked) return;
+      clearHeldInputs();
+      audioRef.current?.playEvents(curr.audioQueue);
+      triggerHaptic('powerup');
+      syncDomAndHud(curr, true);
+    },
+    [clearHeldInputs, syncDomAndHud],
+  );
 
   const handleCreatorChange = useCallback((nextConfig: CustomCharacterConfig) => {
     const nextCreator: CreatorStorageState = {
@@ -608,16 +695,25 @@ export default function App() {
     }
   }, []);
 
-  const handleBuyKnight = useCallback(() => {
-    const next = buyKnightCharacter(shopRef.current);
-    if (next !== shopRef.current) {
-      shopRef.current = next;
-      setShop(next);
-      saveShopState(next);
-      audioRef.current?.playEvents([{ type: 'powerup', kind: 'shield' }]);
-      triggerHaptic('powerup');
-    }
-  }, []);
+  const handleBuyHero = useCallback(
+    (heroId: CharacterId) => {
+      const next = buyHeroCharacter(shopRef.current, heroId);
+      if (next !== shopRef.current) {
+        shopRef.current = next;
+        setShop(next);
+        saveShopState(next);
+        saveCharacter(heroId);
+        const curr = stateRef.current;
+        if (curr) {
+          curr.characterId = heroId;
+          syncDomAndHud(curr, true);
+        }
+        audioRef.current?.playEvents([{ type: 'powerup', kind: 'shield' }]);
+        triggerHaptic('powerup');
+      }
+    },
+    [syncDomAndHud],
+  );
 
   const handleBuyUpgrade = useCallback((key: keyof ShopState['upgrades']) => {
     const next = buyUpgrade(shopRef.current, key);
@@ -825,10 +921,9 @@ export default function App() {
     const initialBestDist = loadBestDistance();
     const initialModeBests = loadModeBestScores(initialBest);
     const rawCharacter = loadCharacter();
-    const initialCharacter: CharacterId =
-      rawCharacter === 'knight' && !shopRef.current.unlockedCharacters.includes('knight')
-        ? 'stride'
-        : rawCharacter;
+    const initialCharacter: CharacterId = isHeroUnlocked(shopRef.current, rawCharacter)
+      ? rawCharacter
+      : 'stride';
     if (initialCharacter !== rawCharacter) {
       saveCharacter(initialCharacter);
     }
@@ -863,6 +958,8 @@ export default function App() {
     const isJumpCode = (code: string) =>
       code === 'Space' || code === 'ArrowUp' || code === 'KeyW';
     const isDuckCode = (code: string) => code === 'ArrowDown' || code === 'KeyS';
+    const isDashCode = (code: string) =>
+      code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyX';
 
     const onKeyDown = (e: KeyboardEvent) => {
       const st = stateRef.current;
@@ -893,6 +990,11 @@ export default function App() {
       if (e.code === 'KeyM') {
         e.preventDefault();
         handlersRef.current.handleToggleMute();
+        return;
+      }
+
+      // Relic Draft modal handles [1]/[2]/[3] exclusively
+      if (st.phase === 'perkDraft') {
         return;
       }
 
@@ -946,6 +1048,12 @@ export default function App() {
           inp.duckHeld = true;
           inp.duckQueued = true;
         }
+      } else if (isDashCode(e.code)) {
+        e.preventDefault();
+        if (!inp.keysHeld.has(e.code)) {
+          inp.keysHeld.add(e.code);
+          inp.dashQueued = true;
+        }
       }
     };
 
@@ -957,7 +1065,8 @@ export default function App() {
           inp.keysHeld.has('Space') ||
           inp.keysHeld.has('ArrowUp') ||
           inp.keysHeld.has('KeyW') ||
-          inp.jumpPointerIds.size > 0;
+          inp.jumpPointerIds.size > 0 ||
+          gamepadPrevRef.current.jump;
         if (!stillHoldingJump && inp.jumpHeld) {
           inp.jumpHeld = false;
           inp.jumpReleaseQueued = true;
@@ -966,7 +1075,8 @@ export default function App() {
         inp.duckHeld =
           inp.keysHeld.has('ArrowDown') ||
           inp.keysHeld.has('KeyS') ||
-          inp.duckPointerIds.size > 0;
+          inp.duckPointerIds.size > 0 ||
+          gamepadPrevRef.current.duck;
       }
     };
 
@@ -1024,14 +1134,82 @@ export default function App() {
     const persistedModeBests: Record<GameMode, number> = { ...initialModeBests };
     let lastRenderedPhase = '';
 
+    const pollGamepad = (st: GameState) => {
+      if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
+      let pads: (Gamepad | null)[] = [];
+      try {
+        pads = Array.from(navigator.getGamepads() ?? []);
+      } catch {
+        return;
+      }
+      const gp = pads.find((p): p is Gamepad => Boolean(p && p.connected));
+      const prev = gamepadPrevRef.current;
+      if (!gp) {
+        prev.jump = false;
+        prev.duck = false;
+        prev.dash = false;
+        prev.pause = false;
+        return;
+      }
+      const jumpNow = Boolean(gp.buttons[0]?.pressed || gp.buttons[12]?.pressed);
+      const duckNow = Boolean(gp.buttons[1]?.pressed || gp.buttons[13]?.pressed);
+      const dashNow = Boolean(gp.buttons[5]?.pressed || gp.buttons[2]?.pressed);
+      const pauseNow = Boolean(gp.buttons[9]?.pressed);
+
+      if (pauseNow && !prev.pause && !modalOpenRef.current) {
+        if (st.phase === 'playing' || st.phase === 'paused') {
+          handlersRef.current.handleTogglePause();
+        } else if (st.phase === 'title' || st.phase === 'gameover') {
+          handlersRef.current.handleStartOrRestart();
+        }
+      }
+
+      if (st.phase === 'playing') {
+        const inp = inputRef.current;
+        if (jumpNow && !prev.jump) {
+          inp.jumpHeld = true;
+          inp.jumpQueued = true;
+        } else if (!jumpNow && prev.jump) {
+          const stillHeld =
+            inp.keysHeld.has('Space') ||
+            inp.keysHeld.has('ArrowUp') ||
+            inp.keysHeld.has('KeyW') ||
+            inp.jumpPointerIds.size > 0;
+          if (!stillHeld && inp.jumpHeld) {
+            inp.jumpHeld = false;
+            inp.jumpReleaseQueued = true;
+          }
+        }
+        if (duckNow && !prev.duck) {
+          inp.duckHeld = true;
+          inp.duckQueued = true;
+        } else if (!duckNow && prev.duck) {
+          inp.duckHeld =
+            inp.keysHeld.has('ArrowDown') ||
+            inp.keysHeld.has('KeyS') ||
+            inp.duckPointerIds.size > 0;
+        }
+        if (dashNow && !prev.dash) {
+          inp.dashQueued = true;
+        }
+      }
+
+      prev.jump = jumpNow;
+      prev.duck = duckNow;
+      prev.dash = dashNow;
+      prev.pause = pauseNow;
+    };
+
     const frame = (now: number) => {
       const rawDt = (now - lastTime) / 1000;
       lastTime = now;
 
       const st = stateRef.current;
       if (st) {
+        pollGamepad(st);
         const mode = orientationRef.current;
-        const isFrozen = st.phase === 'paused' || st.phase === 'gameover';
+        const isFrozen =
+          st.phase === 'paused' || st.phase === 'gameover' || st.phase === 'perkDraft';
         const viewportKey = syncCanvasSize(mode);
         if (!isFrozen) {
           const inp = inputRef.current;
@@ -1041,20 +1219,27 @@ export default function App() {
             jumpJustReleased: inp.jumpReleaseQueued,
             duckHeld: inp.duckHeld,
             duckJustPressed: inp.duckQueued,
+            dashJustPressed: inp.dashQueued,
           };
           inp.jumpQueued = false;
           inp.jumpReleaseQueued = false;
           inp.duckQueued = false;
+          inp.dashQueued = false;
 
           stepSimulation(st, rawDt, inputFrame, runRngRef.current);
           audio.setBossMode(Boolean(st.boss));
           audio.setChristmasMode(weatherRef.current.theme === 'christmas');
           for (let i = 0; i < st.audioQueue.length; i++) {
             const ev = st.audioQueue[i];
-            if (ev.type === 'stomp') triggerHaptic('stomp');
-            else if (ev.type === 'powerup') triggerHaptic('powerup');
-            else if (ev.type === 'hurt' || ev.type === 'shieldBreak') triggerHaptic('hurt');
-            else if (ev.type === 'zoneUp') audio.setBiome(st.zoneIndex);
+            if (ev.type === 'stomp' || ev.type === 'dash' || ev.type === 'slam') {
+              triggerHaptic('stomp');
+            } else if (ev.type === 'powerup' || ev.type === 'relic') {
+              triggerHaptic('powerup');
+            } else if (ev.type === 'hurt' || ev.type === 'shieldBreak') {
+              triggerHaptic('hurt');
+            } else if (ev.type === 'zoneUp') {
+              audio.setBiome(st.zoneIndex);
+            }
           }
           audio.playEvents(st.audioQueue);
 
@@ -1140,7 +1325,8 @@ export default function App() {
       inp.jumpPointerIds.size > 0 ||
       inp.keysHeld.has('Space') ||
       inp.keysHeld.has('ArrowUp') ||
-      inp.keysHeld.has('KeyW');
+      inp.keysHeld.has('KeyW') ||
+      gamepadPrevRef.current.jump;
     if (!stillHeld && inp.jumpHeld) {
       inp.jumpHeld = false;
       inp.jumpReleaseQueued = true;
@@ -1162,7 +1348,14 @@ export default function App() {
     inp.duckHeld =
       inp.duckPointerIds.size > 0 ||
       inp.keysHeld.has('ArrowDown') ||
-      inp.keysHeld.has('KeyS');
+      inp.keysHeld.has('KeyS') ||
+      gamepadPrevRef.current.duck;
+  }, []);
+
+  const handleTouchDash = useCallback(() => {
+    const st = stateRef.current;
+    if (!st || st.phase !== 'playing') return;
+    inputRef.current.dashQueued = true;
   }, []);
 
   const handleCanvasPointerDown = useCallback(
@@ -1170,16 +1363,45 @@ export default function App() {
       if (e.button !== 0) return;
       const st = stateRef.current;
       if (!st || st.phase !== 'playing') return;
+      canvasSwipeRef.current.set(e.pointerId, {
+        startX: e.clientX,
+        startY: e.clientY,
+        swipedRight: false,
+        swipedDown: false,
+      });
       handleTouchJumpStart(e.pointerId);
     },
     [handleTouchJumpStart],
   );
 
+  const handleCanvasPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLCanvasElement>) => {
+      const entry = canvasSwipeRef.current.get(e.pointerId);
+      if (!entry) return;
+      const st = stateRef.current;
+      if (!st || st.phase !== 'playing') return;
+      const dx = e.clientX - entry.startX;
+      const dy = e.clientY - entry.startY;
+      // Swipe-Right -> Air Dash (works even when touch buttons are hidden!)
+      if (!entry.swipedRight && dx > 36 && dx > Math.abs(dy) * 1.4) {
+        entry.swipedRight = true;
+        handleTouchDash();
+      } else if (!entry.swipedDown && dy > 36 && dy > Math.abs(dx) * 1.4) {
+        entry.swipedDown = true;
+        handleTouchJumpEnd(e.pointerId);
+        handleTouchDuckStart(e.pointerId);
+      }
+    },
+    [handleTouchDash, handleTouchDuckStart, handleTouchJumpEnd],
+  );
+
   const handleCanvasPointerUp = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
+      canvasSwipeRef.current.delete(e.pointerId);
       handleTouchJumpEnd(e.pointerId);
+      handleTouchDuckEnd(e.pointerId);
     },
-    [handleTouchJumpEnd],
+    [handleTouchDuckEnd, handleTouchJumpEnd],
   );
 
   const handleWeatherChange = useCallback((next: WeatherSettings) => {
@@ -1258,6 +1480,7 @@ export default function App() {
           ref={canvasRef}
           data-testid="game-canvas"
           onPointerDown={handleCanvasPointerDown}
+          onPointerMove={handleCanvasPointerMove}
           onPointerUp={handleCanvasPointerUp}
           onPointerCancel={handleCanvasPointerUp}
           className="pixel-canvas w-full h-full object-fill touch-none select-none"
@@ -1283,7 +1506,9 @@ export default function App() {
           weatherLabel={weatherLabel}
           gameMode={gameMode}
           onSelectCharacter={handleSelectCharacter}
+          onBuyHero={handleBuyHero}
           onSelectGameMode={handleSelectGameMode}
+          onStartChallenge={handleStartChallenge}
           onOpenDaily={() => setDailyOpen(true)}
           onOpenShop={handleOpenShop}
           onOpenTrophy={() => setTrophyOpen(true)}
@@ -1307,11 +1532,21 @@ export default function App() {
           onTouchJumpEnd={handleTouchJumpEnd}
           onTouchDuckStart={handleTouchDuckStart}
           onTouchDuckEnd={handleTouchDuckEnd}
+          onTouchDash={handleTouchDash}
+        />
+      )}
+
+      {hud.phase === 'perkDraft' && (
+        <PerkDraftModal
+          choices={hud.pendingRelicChoices}
+          activeRelics={hud.activeRelics}
+          onSelect={handleSelectRelic}
         />
       )}
 
       <StatusModal
         hud={hud}
+        challengeSeed={stateRef.current?.challengeSeed ?? null}
         customCharacter={creator.config}
         hatId={shop.activeHat}
         capeId={shop.activeCape}
@@ -1345,9 +1580,9 @@ export default function App() {
         initialTab={shopInitialTab}
         shop={shop}
         customCharacter={creator.config}
-        isKnightEquipped={hud.characterId === 'knight'}
-        onBuyKnight={handleBuyKnight}
-        onEquipKnight={() => handleSelectCharacter('knight')}
+        activeCharacterId={hud.characterId}
+        onBuyHero={handleBuyHero}
+        onEquipHero={handleSelectCharacter}
         onBuyUpgrade={handleBuyUpgrade}
         onSelectTrail={handleSelectTrail}
         onSelectHat={handleSelectHat}
@@ -1373,6 +1608,7 @@ export default function App() {
         open={creatorOpen}
         config={creator.config}
         stats={creator.stats}
+        shop={shop}
         onChange={handleCreatorChange}
         onSaveAndUse={handleSaveCustomHero}
         onClose={() => setCreatorOpen(false)}

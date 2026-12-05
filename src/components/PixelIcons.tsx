@@ -1,6 +1,21 @@
 import { buildCustomSpriteSet, createDefaultCustomConfig } from '../game/creator';
-import { CHARACTER_SPRITES } from '../game/sprites';
-import type { CharacterId, CustomCharacterConfig } from '../game/types';
+import {
+  CHARACTER_SPRITES,
+  PET_CYBER_CAT_PALETTE,
+  PET_CYBER_CAT_SPRITE,
+  PET_DRAGON_PALETTE,
+  PET_DRAGON_SPRITE,
+  PET_FOX_PALETTE,
+  PET_FOX_SPRITE,
+  PET_OWL_PALETTE,
+  PET_OWL_SPRITE,
+  PET_PHOENIX_PALETTE,
+  PET_PHOENIX_SPRITE,
+  PET_REINDEER_PALETTE,
+  PET_REINDEER_SPRITE,
+  type PixelGrid,
+} from '../game/sprites';
+import type { CharacterId, CustomCharacterConfig, PetId } from '../game/types';
 
 export function CharacterPreviewIcon({
   characterId,
@@ -34,6 +49,58 @@ export function CharacterPreviewIcon({
           return <rect key={`${r}-${c}`} x={c} y={r} width="1" height="1" fill={fill} />;
         }),
       )}
+    </svg>
+  );
+}
+
+const PET_SPRITE_MAP: Record<Exclude<PetId, 'none'>, { grid: PixelGrid; palette: Record<string, string> }> = {
+  fox: { grid: PET_FOX_SPRITE, palette: PET_FOX_PALETTE },
+  owl: { grid: PET_OWL_SPRITE, palette: PET_OWL_PALETTE },
+  dragon: { grid: PET_DRAGON_SPRITE, palette: PET_DRAGON_PALETTE },
+  reindeer: { grid: PET_REINDEER_SPRITE, palette: PET_REINDEER_PALETTE },
+  cyberCat: { grid: PET_CYBER_CAT_SPRITE, palette: PET_CYBER_CAT_PALETTE },
+  phoenix: { grid: PET_PHOENIX_SPRITE, palette: PET_PHOENIX_PALETTE },
+};
+
+export function PetPreviewIcon({
+  petId,
+  className = 'w-6 h-6',
+}: {
+  petId: PetId;
+  className?: string;
+}) {
+  if (petId === 'none') return null;
+  const entry = PET_SPRITE_MAP[petId];
+  const rows = entry.grid.length;
+  const cols = entry.grid[0].length;
+
+  return (
+    <svg
+      viewBox={`0 0 ${cols} ${rows}`}
+      className={className}
+      shapeRendering="crispEdges"
+      aria-hidden="true"
+    >
+      {entry.grid.map((line, r) =>
+        Array.from(line).map((ch, c) => {
+          if (ch === '.' || ch === ' ') return null;
+          const fill = entry.palette[ch];
+          if (!fill) return null;
+          return <rect key={`${r}-${c}`} x={c} y={r} width="1" height="1" fill={fill} />;
+        }),
+      )}
+    </svg>
+  );
+}
+
+export function DashIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 12 12" className={className} shapeRendering="crispEdges" aria-hidden="true">
+      <path d="M5 1h4v2H7v2h3v2H8v2H6v2H3V9h2V7H2V5h2V3h1V1z" fill="#101830" />
+      <rect x="6" y="2" width="2" height="2" fill="#FFFFFF" />
+      <rect x="4" y="4" width="4" height="2" fill="#78F0FF" />
+      <rect x="5" y="6" width="3" height="2" fill="#58C8FF" />
+      <rect x="4" y="8" width="2" height="2" fill="#FFE848" />
     </svg>
   );
 }

@@ -49,6 +49,8 @@ object Strings {
                 HeroId.KNIGHT -> "4 INIMI MAX"
                 HeroId.NINJA -> "DASH FUM"
                 HeroId.ASTRO -> "PLANARE LOW-G"
+                HeroId.VOLT -> "DASH ELECTRIC"
+                HeroId.GOLEM -> "IZBIRE GREA"
                 HeroId.CUSTOM -> "CREATOR EROU"
             }
         } else {
@@ -118,4 +120,23 @@ object Strings {
     fun savingPng(l: AppLang) = if (l == AppLang.RO) "SE SALVEAZA PNG..." else "SAVING PNG..."
     fun savedToGallery(l: AppLang) = if (l == AppLang.RO) "SALVAT IN GALERIE (PICTURES/PIXELSTRIDE)!" else "SAVED TO GALLERY (PICTURES/PIXELSTRIDE)!"
     fun saveFailed(l: AppLang) = if (l == AppLang.RO) "SALVARE ESUATA" else "SAVE FAILED"
+
+    // v5.0 ("Relic Rush") localized labels & toasts
+    fun dashBtn(l: AppLang) = if (l == AppLang.RO) "» DASH" else "» DASH"
+    fun dash(l: AppLang) = if (l == AppLang.RO) "DASH" else "DASH"
+    fun chooseRelic(l: AppLang) = if (l == AppLang.RO) "ALEGE O RELICVA" else "CHOOSE A RELIC"
+    fun pickRelicToContinue(l: AppLang) = if (l == AppLang.RO) "ALEGE O RELICVA PT A CONTINUA" else "PICK A RELIC TO CONTINUE"
+    fun relicPicked(l: AppLang, relicName: String) = if (l == AppLang.RO) "RELICVA: $relicName" else "RELIC: $relicName"
+    fun challengeCodeCopied(l: AppLang) = if (l == AppLang.RO) "COD PROVOCARE COPIAT!" else "CHALLENGE CODE COPIED!"
+    fun invalidChallengeCode(l: AppLang) = if (l == AppLang.RO) "COD PROVOCARE INVALID" else "INVALID CHALLENGE CODE"
+    fun challengeStarted(l: AppLang) = if (l == AppLang.RO) "PROVOCARE PORNITA!" else "CHALLENGE STARTED!"
+    fun challengeBeaten(l: AppLang) = if (l == AppLang.RO) "PROVOCARE INVINSA!" else "CHALLENGE BEATEN!"
+    fun heroUnlocked(l: AppLang) = if (l == AppLang.RO) "EROU DEBLOCAT!" else "HERO UNLOCKED!"
+    fun heroUnlocked(l: AppLang, heroName: String) = if (l == AppLang.RO) "EROU DEBLOCAT: $heroName!" else "HERO UNLOCKED: $heroName!"
+    fun lockedColor(l: AppLang) = if (l == AppLang.RO) "CULOARE BLOCATA" else "LOCKED COLOR"
+    fun lockedColorHint(l: AppLang, hint: String) = if (l == AppLang.RO) "CULOARE BLOCATA · $hint" else "LOCKED COLOR · $hint"
+    fun perk(l: AppLang) = if (l == AppLang.RO) "ABIL" else "PERK"
+    fun emote(l: AppLang) = if (l == AppLang.RO) "EMOTE" else "EMOTE"
+    fun shareCode(l: AppLang) = if (l == AppLang.RO) "COD PROVOCARE" else "SHARE CODE"
+    fun challenge(l: AppLang) = if (l == AppLang.RO) "PROVOCARE" else "CHALLENGE"
 }

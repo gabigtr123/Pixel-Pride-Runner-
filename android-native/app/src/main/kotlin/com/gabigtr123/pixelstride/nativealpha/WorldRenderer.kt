@@ -635,12 +635,42 @@ internal class WorldRenderer(
                 c.drawRect(petX + 1f, groundY - 1f, petX + 11f, groundY + 1f, paint)
                 (groundY - 11.5f - abs(sin(engine.elapsed * 11f)) * 4f).roundToInt().toFloat()
             }
+            PetId.CYBER_CAT -> {
+                paint.color = Color.argb(80, 16, 40, 56)
+                c.drawRect(petX + 1f, groundY - 1f, petX + 12f, groundY + 1f, paint)
+                (engine.playerY + 4f + sin(engine.elapsed * 9.5f) * 2.5f).roundToInt().toFloat()
+                    .coerceAtMost(groundY - 12f)
+            }
             PetId.OWL -> (engine.playerY - 13f + sin(engine.elapsed * 6.5f) * 3.5f).roundToInt().toFloat()
             PetId.DRAGON -> (engine.playerY - 11f + sin(engine.elapsed * 7.5f) * 4f).roundToInt().toFloat()
             PetId.REINDEER -> (engine.playerY - 12f + sin(engine.elapsed * 7.2f) * 3.5f).roundToInt().toFloat()
+            PetId.PHOENIX -> (engine.playerY - 14f + sin(engine.elapsed * 8.2f) * 3.5f).roundToInt().toFloat()
             PetId.NONE -> groundY
         }
+
+        // Phoenix solar orb aura pulsing behind/around pet when triggered
+        if (engine.pet == PetId.PHOENIX && engine.phoenixOrbFxTimer > 0f) {
+            val frac = (engine.phoenixOrbFxTimer / 0.65f).coerceIn(0f, 1f)
+            val rad = 8f + (1f - frac) * 10f
+            val cx = petX + 6f
+            val cy = petY + 5f
+            paint.color = Color.argb((110 * frac).toInt().coerceIn(0, 255), 255, 136, 40)
+            c.drawRect(cx - rad, cy - rad, cx + rad, cy + rad, paint)
+            val inner = (rad * 0.6f).coerceAtLeast(3f)
+            paint.color = Color.argb((185 * frac).toInt().coerceIn(0, 255), 255, 232, 92)
+            c.drawRect(cx - inner, cy - inner, cx + inner, cy + inner, paint)
+            // Golden orbiting spark pixels
+            for (k in 0 until 4) {
+                val a = engine.elapsed * 10f + k * (PI.toFloat() * 0.5f)
+                val sx = (cx + cos(a) * (rad + 2f)).roundToInt().toFloat()
+                val sy = (cy + sin(a) * (rad + 2f)).roundToInt().toFloat()
+                paint.color = Color.argb((220 * frac).toInt().coerceIn(0, 255), 255, 248, 192)
+                c.drawRect(sx - 1f, sy - 1f, sx + 2f, sy + 2f, paint)
+            }
+        }
+
         PixelSprites.drawPet(c, engine.pet, petX, petY, petScale)
+
         if (engine.pet == PetId.REINDEER) {
             val glowA = (130f + 95f * sin(engine.elapsed * 9f)).toInt().coerceIn(60, 235)
             paint.color = Color.argb(glowA, 255, 48, 64)
@@ -654,10 +684,26 @@ internal class WorldRenderer(
             strokePaint.strokeWidth = 1.5f
             c.drawLine(petX + 11f, petY + 5f, engine.dragonBeamTargetX, engine.dragonBeamTargetY, strokePaint)
         }
+        if (engine.pet == PetId.CYBER_CAT && engine.cyberCatParryFxTimer > 0f) {
+            val fxFrac = (engine.cyberCatParryFxTimer / 0.35f).coerceIn(0f, 1f)
+            val tx = engine.cyberCatParryTargetX
+            val ty = engine.cyberCatParryTargetY
+            strokePaint.color = Color.argb((235 * fxFrac).toInt().coerceIn(0, 255), 104, 240, 216)
+            strokePaint.strokeWidth = 3.2f
+            c.drawLine(petX + 10f, petY + 5f, tx, ty, strokePaint)
+            strokePaint.color = Color.argb((255 * fxFrac).toInt().coerceIn(0, 255), 255, 255, 255)
+            strokePaint.strokeWidth = 1.3f
+            c.drawLine(petX + 10f, petY + 5f, tx, ty, strokePaint)
+            // Pixel parry impact cross
+            paint.color = Color.argb((220 * fxFrac).toInt().coerceIn(0, 255), 104, 240, 216)
+            c.drawRect(tx - 5f, ty - 1.5f, tx + 5f, ty + 1.5f, paint)
+            c.drawRect(tx - 1.5f, ty - 5f, tx + 1.5f, ty + 5f, paint)
+        }
     }
 
     private fun drawHero(c: Canvas, engine: GameEngine) {
         val paint = ui.paint
+        val strokePaint = ui.strokePaint
         val groundY = engine.groundY
         val pH = engine.currentPlayerHeight()
         val shadowY = if (engine.onPlatform) engine.playerY + pH else groundY
@@ -669,6 +715,33 @@ internal class WorldRenderer(
 
         val pCx = (engine.playerX + engine.playerWidth * 0.5f).roundToInt().toFloat()
         val pCy = (engine.playerY + pH * 0.5f).roundToInt().toFloat()
+
+        // Expanding Ground Slam pixel shockwave ring at impact point
+        if (engine.slamShockwaveTimer > 0f) {
+            val prog = (1f - engine.slamShockwaveTimer / GameEngine.GROUND_SLAM_SHOCKWAVE_DURATION).coerceIn(0f, 1f)
+            val curR = 8f + engine.slamShockwaveRadius * prog
+            val waveAlpha = ((1f - prog) * 235f).toInt().coerceIn(0, 255)
+            val sx = engine.slamShockwaveX.roundToInt().toFloat()
+            val sy = engine.slamShockwaveY.roundToInt().toFloat()
+            val accentCol = if (engine.effectiveHeroPerk() == HeroId.GOLEM) 0xFFE89848.toInt() else 0xFFFFB848.toInt()
+            // Horizontal ground shock band
+            paint.color = ui.withAlpha(accentCol, (waveAlpha * 0.65f).toInt())
+            c.drawRect(sx - curR, sy - 4f, sx + curR, sy + 2f, paint)
+            // Expanding stepped pixel ring brackets (left & right shock crests)
+            val crestH = (7f + (1f - prog) * 6f).roundToInt().toFloat()
+            paint.color = ui.withAlpha(accentCol, waveAlpha)
+            c.drawRect(sx - curR - 2f, sy - crestH, sx - curR + 2f, sy + 1f, paint)
+            c.drawRect(sx + curR - 2f, sy - crestH, sx + curR + 2f, sy + 1f, paint)
+            // Crisp white inner energy rim
+            paint.color = Color.argb(waveAlpha, 255, 248, 208)
+            c.drawRect(sx - curR + 2f, sy - 3f, sx - curR + 5f, sy - 1f, paint)
+            c.drawRect(sx + curR - 5f, sy - 3f, sx + curR - 2f, sy - 1f, paint)
+            // Upper stepped arc pixels to suggest 8-bit shockwave ring
+            val arcR = curR * 0.72f
+            val arcH = (curR * 0.24f).coerceAtMost(14f)
+            paint.color = ui.withAlpha(accentCol, (waveAlpha * 0.75f).toInt())
+            c.drawRect(sx - arcR, sy - arcH - 2f, sx + arcR, sy - arcH, paint)
+        }
 
         // Shadow Ninja Smoke Dash visual aura + trailing shadow streaks (never blinks/hides hero!)
         if (engine.smokeDashTimer > 0f) {
@@ -687,13 +760,83 @@ internal class WorldRenderer(
         val hurtDimFrame = engine.hurtBlinkTimer > 0f && ((engine.elapsed * 16f).toInt() % 2 == 0)
         val heroAlpha = if (hurtDimFrame) 110 else 255
         val heroX = (engine.playerX - 1f).roundToInt().toFloat()
-        if (engine.playerScaleX != 1f || engine.playerScaleY != 1f) {
+
+        // Air Dash cyan/accent speed-streak afterimages
+        if (engine.dashTimer > 0f) {
+            val dashFrac = (engine.dashTimer / GameEngine.AIR_DASH_DURATION).coerceIn(0f, 1f)
+            val dashColor = if (engine.hero == HeroId.VOLT) 0xFF58E8FF.toInt() else engine.hero.accentColor
+            // Two crisp trailing pixel hero afterimages (direct bitmap alpha, zero saveLayerAlpha!)
+            PixelSprites.drawHero(
+                canvas = c,
+                hero = engine.hero,
+                x = heroX - 16f,
+                y = spriteY,
+                scale = spriteScale,
+                onGround = engine.onGround,
+                ducking = isDuck,
+                animTime = engine.elapsed,
+                custom = engine.customHero,
+                hat = engine.hat,
+                cape = engine.cape,
+                alpha = (74 * dashFrac).toInt().coerceIn(20, 90),
+            )
+            PixelSprites.drawHero(
+                canvas = c,
+                hero = engine.hero,
+                x = heroX - 8f,
+                y = spriteY,
+                scale = spriteScale,
+                onGround = engine.onGround,
+                ducking = isDuck,
+                animTime = engine.elapsed,
+                custom = engine.customHero,
+                hat = engine.hat,
+                cape = engine.cape,
+                alpha = (135 * dashFrac).toInt().coerceIn(35, 150),
+            )
+            // Horizontal cyan + accent pixel speed streaks
+            paint.color = ui.withAlpha(0xFF58E8FF.toInt(), (220 * dashFrac).toInt().coerceIn(0, 255))
+            c.drawRect(pCx - 30f, pCy - 8f, pCx - 8f, pCy - 6f, paint)
+            c.drawRect(pCx - 24f, pCy + 6f, pCx - 6f, pCy + 8f, paint)
+            paint.color = ui.withAlpha(dashColor, (200 * dashFrac).toInt().coerceIn(0, 255))
+            c.drawRect(pCx - 34f, pCy - 1f, pCx - 10f, pCy + 1.5f, paint)
+            paint.color = Color.argb((235 * dashFrac).toInt().coerceIn(0, 255), 255, 255, 255)
+            c.drawRect(pCx - 20f, pCy - 1f, pCx - 8f, pCy + 1f, paint)
+        }
+
+        // Ground Slam falling dive streaks while slam is armed mid-air
+        if (engine.slamArmed && !engine.onGround) {
+            paint.color = Color.argb(190, 255, 184, 72)
+            c.drawRect(pCx - 7f, spriteY - 11f, pCx - 5f, spriteY - 1f, paint)
+            c.drawRect(pCx + 5f, spriteY - 11f, pCx + 7f, spriteY - 1f, paint)
+            paint.color = Color.argb(220, 255, 248, 200)
+            c.drawRect(pCx - 1f, spriteY - 15f, pCx + 1f, spriteY - 2f, paint)
+        }
+
+        // Compute Backflip emote rotation & hop if active
+        val emoteActive = engine.emoteTimer > 0f && engine.activeEmote != null
+        val emoteProg = if (emoteActive) {
+            (1f - engine.emoteTimer / GameEngine.EMOTE_DURATION).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        val isBackflip = emoteActive && engine.activeEmote == EmoteId.BACKFLIP
+        val needsTransform = engine.playerScaleX != 1f || engine.playerScaleY != 1f || isBackflip
+        if (needsTransform) {
             c.save()
             val footX = engine.playerX + engine.playerWidth * 0.5f
             val footY = engine.playerY + pH
-            c.translate(footX, footY)
-            c.scale(engine.playerScaleX, engine.playerScaleY)
-            c.translate(-footX, -footY)
+            if (isBackflip) {
+                val hopY = -sin(emoteProg * PI.toFloat()) * 9f
+                c.translate(pCx, pCy + hopY)
+                c.rotate(-360f * emoteProg)
+                c.translate(-pCx, -pCy)
+            }
+            if (engine.playerScaleX != 1f || engine.playerScaleY != 1f) {
+                c.translate(footX, footY)
+                c.scale(engine.playerScaleX, engine.playerScaleY)
+                c.translate(-footX, -footY)
+            }
             PixelSprites.drawHero(
                 canvas = c,
                 hero = engine.hero,
@@ -724,6 +867,95 @@ internal class WorldRenderer(
                 cape = engine.cape,
                 alpha = heroAlpha,
             )
+        }
+
+        // Volt Spark / Chain Lightning electric arc from hero to target
+        if (engine.voltArcTimer > 0f) {
+            val arcFrac = (engine.voltArcTimer / GameEngine.VOLT_ARC_DURATION).coerceIn(0f, 1f)
+            val startX = pCx + 4f
+            val startY = pCy - 2f
+            val endX = engine.voltArcTargetX
+            val endY = engine.voltArcTargetY
+            val dx = endX - startX
+            val dy = endY - startY
+            val segs = 5
+            val jitterFlip = if (((engine.elapsed * 45f).toInt() % 2) == 0) 1f else -1f
+            var prevX = startX
+            var prevY = startY
+            for (s in 1..segs) {
+                val t = s.toFloat() / segs.toFloat()
+                val jitter = if (s == segs) 0f else (if (s % 2 == 0) 4.5f else -4.5f) * jitterFlip
+                val nx = startX + dx * t
+                val ny = startY + dy * t + jitter
+                strokePaint.color = Color.argb((235 * arcFrac).toInt().coerceIn(0, 255), 88, 232, 255)
+                strokePaint.strokeWidth = 3f
+                c.drawLine(prevX, prevY, nx, ny, strokePaint)
+                strokePaint.color = Color.argb((255 * arcFrac).toInt().coerceIn(0, 255), 255, 255, 208)
+                strokePaint.strokeWidth = 1.2f
+                c.drawLine(prevX, prevY, nx, ny, strokePaint)
+                prevX = nx
+                prevY = ny
+            }
+            paint.color = Color.argb((230 * arcFrac).toInt().coerceIn(0, 255), 88, 232, 255)
+            c.drawRect(endX - 4f, endY - 4f, endX + 4f, endY + 4f, paint)
+            paint.color = Color.argb((255 * arcFrac).toInt().coerceIn(0, 255), 255, 255, 255)
+            c.drawRect(endX - 2f, endY - 2f, endX + 2f, endY + 2f, paint)
+        }
+
+        // Hero Emote flair above/around hero (SALUTE, SPARKLE, CROWN_FLASH; BACKFLIP handled via transform above)
+        if (emoteActive) {
+            val eAlpha = (sin(emoteProg * PI.toFloat()).coerceIn(0.25f, 1f) * 255f).toInt().coerceIn(0, 255)
+            when (engine.activeEmote) {
+                EmoteId.SALUTE -> {
+                    val sy = (spriteY - 12f - emoteProg * 4f).roundToInt().toFloat()
+                    paint.color = Color.argb(eAlpha, 18, 20, 38)
+                    c.drawRect(pCx - 7f, sy - 1f, pCx + 7f, sy + 9f, paint)
+                    paint.color = Color.argb(eAlpha, 255, 224, 92)
+                    c.drawRect(pCx - 6f, sy, pCx + 6f, sy + 8f, paint)
+                    paint.color = Color.argb(eAlpha, 20, 24, 48)
+                    c.drawRect(pCx - 4f, sy + 2f, pCx - 1f, sy + 6f, paint)
+                    c.drawRect(pCx + 1f, sy + 1f, pCx + 4f, sy + 3f, paint)
+                    c.drawRect(pCx + 2f, sy + 3f, pCx + 4f, sy + 7f, paint)
+                }
+                EmoteId.SPARKLE -> {
+                    for (k in 0 until 4) {
+                        val a = engine.elapsed * 7f + k * (PI.toFloat() * 0.5f)
+                        val r = 13f + sin(engine.elapsed * 12f + k) * 3f
+                        val sx = (pCx + cos(a) * r).roundToInt().toFloat()
+                        val sy = (pCy - 3f + sin(a) * r * 0.8f).roundToInt().toFloat()
+                        val col = when (k) {
+                            0 -> 0xFFFFE05C.toInt()
+                            1 -> 0xFF58E8FF.toInt()
+                            2 -> 0xFFFF78D8.toInt()
+                            else -> 0xFF78F0A8.toInt()
+                        }
+                        paint.color = ui.withAlpha(col, eAlpha)
+                        c.drawRect(sx - 3f, sy, sx + 4f, sy + 1.5f, paint)
+                        c.drawRect(sx, sy - 3f, sx + 1.5f, sy + 4f, paint)
+                        paint.color = Color.argb(eAlpha, 255, 255, 255)
+                        c.drawRect(sx, sy, sx + 1.5f, sy + 1.5f, paint)
+                    }
+                }
+                EmoteId.CROWN_FLASH -> {
+                    val cy = (spriteY - 12f - sin(emoteProg * PI.toFloat()) * 4f).roundToInt().toFloat()
+                    paint.color = Color.argb(eAlpha, 18, 20, 38)
+                    c.drawRect(pCx - 7f, cy - 1f, pCx + 7f, cy + 8f, paint)
+                    paint.color = Color.argb(eAlpha, 255, 224, 72)
+                    c.drawRect(pCx - 6f, cy + 1f, pCx - 4f, cy + 7f, paint)
+                    c.drawRect(pCx - 1f, cy, pCx + 1f, cy + 7f, paint)
+                    c.drawRect(pCx + 4f, cy + 1f, pCx + 6f, cy + 7f, paint)
+                    c.drawRect(pCx - 6f, cy + 4f, pCx + 6f, cy + 7f, paint)
+                    paint.color = Color.argb(eAlpha, 255, 255, 255)
+                    c.drawRect(pCx - 1f, cy + 1f, pCx + 1f, cy + 3f, paint)
+                    // Flash rays
+                    if (((engine.elapsed * 18f).toInt() % 2) == 0) {
+                        c.drawRect(pCx - 10f, cy + 2f, pCx - 8f, cy + 4f, paint)
+                        c.drawRect(pCx + 8f, cy + 2f, pCx + 10f, cy + 4f, paint)
+                        c.drawRect(pCx - 1f, cy - 4f, pCx + 1f, cy - 2f, paint)
+                    }
+                }
+                EmoteId.BACKFLIP, null -> Unit
+            }
         }
 
         // Golden electric aura + speed streaks when Turbo Dash is active

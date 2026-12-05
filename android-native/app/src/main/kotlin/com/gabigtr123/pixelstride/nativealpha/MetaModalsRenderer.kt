@@ -1,8 +1,12 @@
 package com.gabigtr123.pixelstride.nativealpha
 
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Renders the 4 Meta Progression modals (Shop, Custom Hero Creator, Daily Missions, Trophy Room),
@@ -73,7 +77,7 @@ internal class MetaModalsRenderer(
             leftSafe = leftSafe,
             rightSafe = rightSafe,
             designW = 344f,
-            designH = 462f,
+            designH = 486f,
             scrimColor = 0xCC0B0D1A.toInt(),
             innerPadH = 14f,
             registerModalRect = true,
@@ -120,7 +124,7 @@ internal class MetaModalsRenderer(
             )
         }
 
-        val bodyY = tabY + 40f * dp
+        val bodyY = tabY + 38f * dp
         when (activeTab) {
             ShopTab.WARDROBE -> drawShopWardrobe(c, leftX, bodyY, innerW, dp, engine, meta)
             ShopTab.GADGETS -> drawShopGadgets(c, leftX, bodyY, innerW, dp, engine, meta)
@@ -139,15 +143,104 @@ internal class MetaModalsRenderer(
         meta: MetaProgressionManager,
     ) {
         var y = startY
-        // Hats (3x2)
-        drawFittedLeftDisplay(c, "HATS (TAP TO BUY / EQUIP)", leftX, y, 7.5f * dp, innerW, 0xFF78E8FF.toInt())
-        y += 5f * dp
+        val halfW = (innerW - 6f * dp) / 2f
         val colW = (innerW - 10f * dp) / 3f
+
+        // Unlockable v5.0 Heroes (VOLT 350C, GOLEM 400C)
+        drawFittedLeftDisplay(c, "SPECIAL HEROES", leftX, y, 7.3f * dp, innerW, 0xFFFFE05C.toInt())
+        y += 5f * dp
+        val shopHeroes = arrayOf(HeroId.VOLT, HeroId.GOLEM)
+        for (i in shopHeroes.indices) {
+            val hero = shopHeroes[i]
+            val rx = leftX + i * (halfW + 6f * dp)
+            val r = RectF(rx, y, rx + halfW, y + 34f * dp)
+            val owned = meta.isHeroOwned(hero)
+            val eq = engine.hero == hero
+            val price = meta.heroPrice(hero)
+            val dimmed = !owned && engine.totalCoins < price
+            val bgColor = when {
+                eq -> 0xFF293568.toInt()
+                owned -> 0xFF16203D.toInt()
+                dimmed -> 0xFF0F1222.toInt()
+                else -> 0xFF12162D.toInt()
+            }
+            val borderColor = when {
+                eq -> 0xFFFFE05C.toInt()
+                owned -> 0xFF56C4A4.toInt()
+                dimmed -> 0xFF283050.toInt()
+                else -> hero.accentColor
+            }
+            ui.drawBorderedRect(c, r, bgColor, borderColor, 2f * dp)
+
+            val spScale = 1.25f * dp
+            val spX = r.left + 5f * dp
+            val spY = r.centerY() - (19f * spScale) / 2f
+            PixelSprites.drawHero(
+                c,
+                hero,
+                spX,
+                spY,
+                spScale,
+                onGround = true,
+                ducking = false,
+                animTime = if (eq) engine.elapsed else 0f,
+                alpha = if (owned) 255 else 175,
+            )
+
+            val textX = spX + 23f * dp
+            val titleLabel = if (owned) hero.displayName else "${hero.displayName} · ${price}C"
+            val nameX = if (eq) {
+                PixelSprites.drawUiIcon(c, PixelSprites.UiIcon.CHECK, textX, r.top + 5f * dp, 0.85f * dp)
+                textX + 10f * dp
+            } else {
+                textX
+            }
+            drawFittedLeftUi(
+                c,
+                titleLabel,
+                nameX,
+                r.top + 14f * dp,
+                8.2f * dp,
+                r.right - nameX - 5f * dp,
+                when {
+                    eq -> 0xFFFFF4A8.toInt()
+                    dimmed -> 0xFF667298.toInt()
+                    else -> 0xFFE8F0FF.toInt()
+                },
+            )
+            drawFittedLeftUi(
+                c,
+                hero.perk,
+                textX,
+                r.bottom - 5.5f * dp,
+                7.2f * dp,
+                r.right - textX - 5f * dp,
+                if (dimmed) 0xFF546082.toInt() else hero.accentColor,
+            )
+            val heroStatus = when {
+                eq -> "equipped"
+                owned -> "owned"
+                else -> "$price coins"
+            }
+            ui.buttons.add(
+                HitButton(
+                    action = UiAction.BUY_HERO,
+                    rect = ui.expandHitRect(r, 38f * dp, maxPadX = 2.5f * dp, maxPadY = 1.5f * dp),
+                    payload = hero.name,
+                    contentDescription = "Hero ${hero.displayName}, ${hero.perk}, $heroStatus",
+                ),
+            )
+        }
+
+        // Hats (3x2)
+        y += 45f * dp
+        drawFittedLeftDisplay(c, "HATS (TAP TO BUY / EQUIP)", leftX, y, 7.3f * dp, innerW, 0xFF78E8FF.toInt())
+        y += 5f * dp
         for (i in HatId.entries.indices) {
             val hat = HatId.entries[i]
             val col = i % 3
             val row = i / 3
-            val r = RectF(leftX + col * (colW + 5f * dp), y + row * 29f * dp, leftX + col * (colW + 5f * dp) + colW, y + row * 29f * dp + 26f * dp)
+            val r = RectF(leftX + col * (colW + 5f * dp), y + row * 25f * dp, leftX + col * (colW + 5f * dp) + colW, y + row * 25f * dp + 22f * dp)
             val owned = meta.ownedHats.contains(hat)
             val eq = meta.equippedHat == hat
             val label = if (owned) hat.label else "${hat.label} ${hat.price}C"
@@ -169,7 +262,7 @@ internal class MetaModalsRenderer(
             ui.buttons.add(
                 HitButton(
                     action = UiAction.SHOP_HAT,
-                    rect = ui.expandHitRect(r, 36f * dp, maxPadX = 2f * dp, maxPadY = 1.5f * dp),
+                    rect = ui.expandHitRect(r, 34f * dp, maxPadX = 2f * dp, maxPadY = 1.5f * dp),
                     payload = hat.name,
                     contentDescription = "Hat ${hat.label}, $statusDesc",
                 ),
@@ -177,15 +270,14 @@ internal class MetaModalsRenderer(
         }
 
         // Capes / Back gear (2x2)
-        y += 66f * dp
-        drawFittedLeftDisplay(c, "CAPES & WINGS", leftX, y, 7.5f * dp, innerW, 0xFF78E8FF.toInt())
+        y += 59f * dp
+        drawFittedLeftDisplay(c, "CAPES & WINGS", leftX, y, 7.3f * dp, innerW, 0xFF78E8FF.toInt())
         y += 5f * dp
-        val capeW = (innerW - 6f * dp) / 2f
         for (i in CapeId.entries.indices) {
             val cape = CapeId.entries[i]
             val col = i % 2
             val row = i / 2
-            val r = RectF(leftX + col * (capeW + 6f * dp), y + row * 29f * dp, leftX + col * (capeW + 6f * dp) + capeW, y + row * 29f * dp + 26f * dp)
+            val r = RectF(leftX + col * (halfW + 6f * dp), y + row * 25f * dp, leftX + col * (halfW + 6f * dp) + halfW, y + row * 25f * dp + 22f * dp)
             val owned = meta.ownedCapes.contains(cape)
             val eq = meta.equippedCape == cape
             val label = if (owned) cape.label else "${cape.label} ${cape.price}C"
@@ -207,26 +299,51 @@ internal class MetaModalsRenderer(
             ui.buttons.add(
                 HitButton(
                     action = UiAction.SHOP_CAPE,
-                    rect = ui.expandHitRect(r, 36f * dp, maxPadX = 2.5f * dp, maxPadY = 1.5f * dp),
+                    rect = ui.expandHitRect(r, 34f * dp, maxPadX = 2.5f * dp, maxPadY = 1.5f * dp),
                     payload = cape.name,
                     contentDescription = "Cape ${cape.label}, $statusDesc",
                 ),
             )
         }
 
-        // Pet Companions (5 cards: 2+2 + 1 centered/full-width festive card, showing perk!)
-        y += 66f * dp
-        drawFittedLeftDisplay(c, "PET COMPANIONS", leftX, y, 7.5f * dp, innerW, 0xFF78E8FF.toInt())
-        y += 5f * dp
-        val petCount = PetId.entries.size
-        for (i in PetId.entries.indices) {
-            val pet = PetId.entries[i]
-            val isOddLast = (petCount % 2 == 1) && (i == petCount - 1)
+        // Pet Companions (NO PET inline toggle on header + symmetrical 2x3 grid for all 6 pets!)
+        y += 59f * dp
+        drawFittedLeftDisplay(c, "PET COMPANIONS", leftX, y, 7.3f * dp, innerW - 76f * dp, 0xFF78E8FF.toInt())
+        val noPetEq = engine.pet == PetId.NONE
+        val noPetRect = RectF(leftX + innerW - 72f * dp, y - 10f * dp, leftX + innerW, y + 7f * dp)
+        ui.drawModePill(
+            c = c,
+            rect = noPetRect,
+            label = "NO PET",
+            selected = noPetEq,
+            dp = dp,
+            icon = if (noPetEq) PixelSprites.UiIcon.CHECK else null,
+            owned = !noPetEq,
+        )
+        ui.buttons.add(
+            HitButton(
+                action = UiAction.SHOP_PET,
+                rect = ui.expandHitRect(noPetRect, 34f * dp, maxPadX = 2f * dp, maxPadY = 3f * dp),
+                payload = PetId.NONE.name,
+                contentDescription = "No pet companion${if (noPetEq) ", selected" else ""}",
+            ),
+        )
+
+        y += 11f * dp
+        val realPets = arrayOf(
+            PetId.FOX,
+            PetId.OWL,
+            PetId.REINDEER,
+            PetId.DRAGON,
+            PetId.CYBER_CAT,
+            PetId.PHOENIX,
+        )
+        for (i in realPets.indices) {
+            val pet = realPets[i]
             val col = i % 2
             val row = i / 2
-            val rx = if (isOddLast) leftX else leftX + col * (capeW + 6f * dp)
-            val rw = if (isOddLast) innerW else capeW
-            val r = RectF(rx, y + row * 35f * dp, rx + rw, y + row * 35f * dp + 32f * dp)
+            val rx = leftX + col * (halfW + 6f * dp)
+            val r = RectF(rx, y + row * 31f * dp, rx + halfW, y + row * 31f * dp + 28f * dp)
             val owned = meta.ownedPets.contains(pet)
             val eq = engine.pet == pet
             val price = meta.petPrice(pet)
@@ -245,36 +362,40 @@ internal class MetaModalsRenderer(
             }
             ui.drawBorderedRect(c, r, bgColor, borderColor, 2f * dp)
 
+            // Crisp mini pet sprite on the left of each card
+            val petSpScale = if (pet == PetId.REINDEER) 1.35f * dp else 1.65f * dp
+            PixelSprites.drawPet(c, pet, r.left + 4f * dp, r.centerY() - 7.5f * dp, petSpScale)
+
             val priceStr = if (price == 0) "FREE" else "${price}C"
             val titleLabel = if (owned) pet.displayName else "${pet.displayName} · $priceStr"
+            val textBaseX = r.left + 23f * dp
             val titleX = if (eq) {
-                PixelSprites.drawUiIcon(c, PixelSprites.UiIcon.CHECK, r.left + 6f * dp, r.top + 5f * dp, 0.85f * dp)
-                r.left + 18f * dp
+                PixelSprites.drawUiIcon(c, PixelSprites.UiIcon.CHECK, textBaseX, r.top + 4f * dp, 0.8f * dp)
+                textBaseX + 10f * dp
             } else {
-                r.left + 7f * dp
+                textBaseX
             }
             drawFittedLeftUi(
                 c,
                 titleLabel,
                 titleX,
-                r.top + 13.5f * dp,
-                8.4f * dp,
-                r.right - titleX - 6f * dp,
+                r.top + 12.5f * dp,
+                8.0f * dp,
+                r.right - titleX - 4f * dp,
                 when {
                     eq -> 0xFFFFF4A8.toInt()
                     dimmed -> 0xFF667298.toInt()
                     else -> 0xFFE8F0FF.toInt()
                 },
             )
-            val perkStr = if (pet == PetId.NONE) "NO COMPANION" else pet.perk
             drawFittedLeftUi(
                 c,
-                perkStr,
-                r.left + 7f * dp,
-                r.bottom - 5.5f * dp,
-                7.2f * dp,
-                r.width() - 14f * dp,
-                if (dimmed) 0xFF546082.toInt() else 0xFF78E8FF.toInt(),
+                pet.perk,
+                textBaseX,
+                r.bottom - 4.5f * dp,
+                6.9f * dp,
+                r.right - textBaseX - 4f * dp,
+                if (dimmed) 0xFF546082.toInt() else pet.accentColor,
             )
             val petStatus = when {
                 eq -> "equipped"
@@ -285,23 +406,22 @@ internal class MetaModalsRenderer(
             ui.buttons.add(
                 HitButton(
                     action = UiAction.SHOP_PET,
-                    rect = ui.expandHitRect(r, 38f * dp, maxPadX = 2.5f * dp, maxPadY = 1.5f * dp),
+                    rect = ui.expandHitRect(r, 36f * dp, maxPadX = 2.5f * dp, maxPadY = 1.5f * dp),
                     payload = pet.name,
-                    contentDescription = "Pet ${pet.displayName}, $perkStr, $petStatus",
+                    contentDescription = "Pet ${pet.displayName}, ${pet.perk}, $petStatus",
                 ),
             )
         }
 
         // Runner Trails (3-col 2-row grid fits 5 trails cleanly)
-        val petRows = (petCount + 1) / 2
-        y += petRows * 35f * dp + 9f * dp
-        drawFittedLeftDisplay(c, "RUNNER TRAILS", leftX, y, 7.5f * dp, innerW, 0xFFFFE05C.toInt())
+        y += 3 * 31f * dp + 8f * dp
+        drawFittedLeftDisplay(c, "RUNNER TRAILS", leftX, y, 7.3f * dp, innerW, 0xFFFFE05C.toInt())
         y += 5f * dp
         for (i in TrailId.entries.indices) {
             val trail = TrailId.entries[i]
             val col = i % 3
             val row = i / 3
-            val r = RectF(leftX + col * (colW + 5f * dp), y + row * 29f * dp, leftX + col * (colW + 5f * dp) + colW, y + row * 29f * dp + 26f * dp)
+            val r = RectF(leftX + col * (colW + 5f * dp), y + row * 25f * dp, leftX + col * (colW + 5f * dp) + colW, y + row * 25f * dp + 22f * dp)
             val owned = meta.ownedTrails.contains(trail)
             val eq = meta.equippedTrail == trail
             val label = if (owned) trail.label else "${trail.label} ${trail.price}C"
@@ -323,7 +443,7 @@ internal class MetaModalsRenderer(
             ui.buttons.add(
                 HitButton(
                     action = UiAction.SHOP_TRAIL,
-                    rect = ui.expandHitRect(r, 36f * dp, maxPadX = 2f * dp, maxPadY = 1.5f * dp),
+                    rect = ui.expandHitRect(r, 34f * dp, maxPadX = 2f * dp, maxPadY = 1.5f * dp),
                     payload = trail.name,
                     contentDescription = "Trail ${trail.label}, $trailStatus",
                 ),
@@ -604,15 +724,15 @@ internal class MetaModalsRenderer(
             bottomSafe = bottomSafe,
             leftSafe = leftSafe,
             rightSafe = rightSafe,
-            designW = 336f,
-            designH = 426f,
+            designW = 342f,
+            designH = 480f,
             scrimColor = 0xCC0B0D1A.toInt(),
-            innerPadH = 16f,
+            innerPadH = 15f,
             registerModalRect = true,
             title = Strings.creatorTitle(lang),
-            titleSize = 12.5f,
+            titleSize = 12.2f,
             titleColor = 0xFF78F0A8.toInt(),
-            titleYOffset = 34f,
+            titleYOffset = 32f,
             closeAction = UiAction.CLOSE_MODAL,
             closeDescription = "Close hero creator",
         )
@@ -625,19 +745,34 @@ internal class MetaModalsRenderer(
         val paint = ui.paint
         val strokePaint = ui.strokePaint
 
-        // Live animated Custom Hero preview window (widened + clipped so WIZARD hat & WINGS cape never overflow!)
-        val prevRect = RectF(cx - 84f * dp, topY + 50f * dp, cx + 84f * dp, topY + 174f * dp)
+        // Live animated Custom Hero preview window (clipped so WIZARD hat & WINGS cape never overflow!)
+        val prevRect = RectF(cx - 82f * dp, topY + 46f * dp, cx + 82f * dp, topY + 138f * dp)
         paint.color = 0xFF10142A.toInt()
         c.drawRect(prevRect, paint)
 
         c.save()
         c.clipRect(prevRect)
-        val spScale = 3.6f * dp
+        val spScale = 2.95f * dp
+        val heroDrawX = cx - (16f * spScale) / 2f
+        val heroDrawY = prevRect.top + 26f * dp
+        val emoteActive = engine.emoteTimer > 0f && engine.activeEmote != null
+        val emoteProg = if (emoteActive) {
+            (1f - engine.emoteTimer / GameEngine.EMOTE_DURATION).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        if (emoteActive && engine.activeEmote == EmoteId.BACKFLIP) {
+            val hCx = cx
+            val hCy = heroDrawY + 9.5f * spScale
+            c.translate(hCx, hCy - sin(emoteProg * PI.toFloat()) * 10f * dp)
+            c.rotate(-360f * emoteProg)
+            c.translate(-hCx, -hCy)
+        }
         PixelSprites.drawHero(
             canvas = c,
             hero = HeroId.CUSTOM,
-            x = cx - (16f * spScale) / 2f,
-            y = prevRect.top + 38f * dp,
+            x = heroDrawX,
+            y = heroDrawY,
             scale = spScale,
             onGround = true,
             ducking = false,
@@ -646,6 +781,36 @@ internal class MetaModalsRenderer(
             hat = meta.equippedHat,
             cape = meta.equippedCape,
         )
+        if (emoteActive && engine.activeEmote != EmoteId.BACKFLIP) {
+            val eAlpha = (sin(emoteProg * PI.toFloat()).coerceIn(0.35f, 1f) * 255f).toInt().coerceIn(0, 255)
+            when (engine.activeEmote) {
+                EmoteId.SALUTE -> {
+                    val sy = prevRect.top + 8f * dp
+                    paint.color = Color.argb(eAlpha, 255, 224, 92)
+                    c.drawRect(cx - 10f * dp, sy, cx + 10f * dp, sy + 12f * dp, paint)
+                    ui.drawFittedText(c, "o7", cx, sy + 6f * dp, 7.5f * dp, 18f * dp, Color.argb(eAlpha, 18, 22, 42), useDisplayFont = true, verticalCenter = true, minMaxW = 10f)
+                }
+                EmoteId.SPARKLE -> {
+                    for (k in 0 until 4) {
+                        val a = engine.elapsed * 6f + k * (PI.toFloat() * 0.5f)
+                        val sx = cx + cos(a) * 34f * dp
+                        val sy = prevRect.centerY() + sin(a) * 24f * dp
+                        paint.color = ui.withAlpha(if (k % 2 == 0) 0xFFFFE05C.toInt() else 0xFF58E8FF.toInt(), eAlpha)
+                        c.drawRect(sx - 4f * dp, sy - 1f * dp, sx + 4f * dp, sy + 1f * dp, paint)
+                        c.drawRect(sx - 1f * dp, sy - 4f * dp, sx + 1f * dp, sy + 4f * dp, paint)
+                    }
+                }
+                EmoteId.CROWN_FLASH -> {
+                    val cy = prevRect.top + 7f * dp
+                    paint.color = Color.argb(eAlpha, 255, 224, 72)
+                    c.drawRect(cx - 12f * dp, cy + 4f * dp, cx + 12f * dp, cy + 12f * dp, paint)
+                    c.drawRect(cx - 12f * dp, cy + 1f * dp, cx - 7f * dp, cy + 6f * dp, paint)
+                    c.drawRect(cx - 2.5f * dp, cy, cx + 2.5f * dp, cy + 6f * dp, paint)
+                    c.drawRect(cx + 7f * dp, cy + 1f * dp, cx + 12f * dp, cy + 6f * dp, paint)
+                }
+                else -> Unit
+            }
+        }
         c.restore()
 
         strokePaint.color = 0xFFFFE05C.toInt()
@@ -658,51 +823,314 @@ internal class MetaModalsRenderer(
         val tunicIdx = cfg.tunicIndex.mod(CustomHeroConfig.TUNIC_COLORS.size)
         val scarfIdx = cfg.scarfIndex.mod(CustomHeroConfig.SCARF_COLORS.size)
         val bootsIdx = cfg.bootsIndex.mod(CustomHeroConfig.BOOTS_COLORS.size)
-        val cells = listOf(
-            Triple(if (cfg.isFemale) "STYLE: F" else "STYLE: M", if (cfg.isFemale) 0xFFFF78B4.toInt() else 0xFF58A8FF.toInt(), "STYLE"),
-            Triple("SKIN ${skinIdx + 1}/${CustomHeroConfig.SKIN_COLORS.size}", CustomHeroConfig.SKIN_COLORS[skinIdx], "SKIN"),
-            Triple("HAIR ${hairIdx + 1}/${CustomHeroConfig.HAIR_COLORS.size}", CustomHeroConfig.HAIR_COLORS[hairIdx].second, "HAIR"),
-            Triple("TUNIC ${tunicIdx + 1}/${CustomHeroConfig.TUNIC_COLORS.size}", CustomHeroConfig.TUNIC_COLORS[tunicIdx].first, "TUNIC"),
-            Triple("SCARF ${scarfIdx + 1}/${CustomHeroConfig.SCARF_COLORS.size}", CustomHeroConfig.SCARF_COLORS[scarfIdx].first, "SCARF"),
-            Triple("BOOTS ${bootsIdx + 1}/${CustomHeroConfig.BOOTS_COLORS.size}", CustomHeroConfig.BOOTS_COLORS[bootsIdx].first, "BOOTS"),
-        )
+
         val colW = (innerW - 8f * dp) / 2f
-        val gridY = topY + 186f * dp
-        for (i in cells.indices) {
-            val (label, swatchColor, key) = cells[i]
-            val col = i % 2
-            val row = i / 2
-            val rx = leftX + col * (colW + 8f * dp)
-            val ry = gridY + row * 47f * dp
-            val r = RectF(rx, ry, rx + colW, ry + 39f * dp)
-            ui.drawBorderedRect(c, r, 0xFF12162D.toInt(), 0xFF3A467A.toInt(), 2f * dp)
+        var y = topY + 146f * dp
 
-            paint.color = swatchColor
-            c.drawRect(r.left + 8f * dp, r.top + 8f * dp, r.left + 26f * dp, r.bottom - 8f * dp, paint)
+        // Row 1: STYLE & SKIN (2 columns)
+        drawCreatorMiniCell(
+            c = c,
+            rect = RectF(leftX, y, leftX + colW, y + 32f * dp),
+            label = if (cfg.isFemale) "STYLE: F" else "STYLE: M",
+            swatchColor = if (cfg.isFemale) 0xFFFF78B4.toInt() else 0xFF58A8FF.toInt(),
+            payload = "STYLE",
+            dp = dp,
+        )
+        drawCreatorMiniCell(
+            c = c,
+            rect = RectF(leftX + colW + 8f * dp, y, leftX + innerW, y + 32f * dp),
+            label = "SKIN ${skinIdx + 1}/${CustomHeroConfig.SKIN_COLORS.size}",
+            swatchColor = CustomHeroConfig.SKIN_COLORS[skinIdx],
+            payload = "SKIN",
+            dp = dp,
+        )
+        y += 38f * dp
 
-            drawFittedLeftDisplay(
-                c,
-                label,
-                r.left + 33f * dp,
-                r.centerY() + 3.5f * dp,
-                7.8f * dp,
-                r.width() - 40f * dp,
-                0xFFFFFFFF.toInt(),
-            )
-            ui.buttons.add(
-                HitButton(
-                    action = UiAction.CREATOR_CYCLE,
-                    rect = ui.expandHitRect(r, 44f * dp, maxPadX = 3f * dp, maxPadY = 3f * dp),
-                    payload = key,
-                    contentDescription = "Cycle $label",
-                ),
-            )
-        }
+        // Row 2: HAIR (full-width row displaying all 8 hair swatches + lock icons/unlock hints!)
+        val hairHint = meta.hairColorUnlockHint(hairIdx)
+            ?: meta.hairColorUnlockHint(6)
+            ?: meta.hairColorUnlockHint(7)
+        drawCreatorSwatchStripRow(
+            c = c,
+            rect = RectF(leftX, y, leftX + innerW, y + 42f * dp),
+            title = "HAIR ${hairIdx + 1}/${CustomHeroConfig.HAIR_COLORS.size}",
+            selectedIdx = hairIdx,
+            swatchColors = CustomHeroConfig.HAIR_COLORS.map { it.second },
+            isUnlocked = { idx -> meta.isHairColorUnlocked(idx) },
+            unlockHint = hairHint,
+            payload = "HAIR",
+            dp = dp,
+        )
+        y += 48f * dp
 
-        val doneRect = RectF(leftX, panelRect.bottom - 52f * dp, leftX + innerW, panelRect.bottom - 14f * dp)
+        // Row 3: TUNIC (full-width row displaying all 8 tunic swatches + lock icons/unlock hints!)
+        val tunicHint = meta.tunicColorUnlockHint(tunicIdx)
+            ?: meta.tunicColorUnlockHint(6)
+            ?: meta.tunicColorUnlockHint(7)
+        drawCreatorSwatchStripRow(
+            c = c,
+            rect = RectF(leftX, y, leftX + innerW, y + 42f * dp),
+            title = "TUNIC ${tunicIdx + 1}/${CustomHeroConfig.TUNIC_COLORS.size}",
+            selectedIdx = tunicIdx,
+            swatchColors = CustomHeroConfig.TUNIC_COLORS.map { it.first },
+            isUnlocked = { idx -> meta.isTunicColorUnlocked(idx) },
+            unlockHint = tunicHint,
+            payload = "TUNIC",
+            dp = dp,
+        )
+        y += 48f * dp
+
+        // Row 4: SCARF & BOOTS (2 columns)
+        drawCreatorMiniCell(
+            c = c,
+            rect = RectF(leftX, y, leftX + colW, y + 32f * dp),
+            label = "SCARF ${scarfIdx + 1}/${CustomHeroConfig.SCARF_COLORS.size}",
+            swatchColor = CustomHeroConfig.SCARF_COLORS[scarfIdx].first,
+            payload = "SCARF",
+            dp = dp,
+        )
+        drawCreatorMiniCell(
+            c = c,
+            rect = RectF(leftX + colW + 8f * dp, y, leftX + innerW, y + 32f * dp),
+            label = "BOOTS ${bootsIdx + 1}/${CustomHeroConfig.BOOTS_COLORS.size}",
+            swatchColor = CustomHeroConfig.BOOTS_COLORS[bootsIdx].first,
+            payload = "BOOTS",
+            dp = dp,
+        )
+        y += 38f * dp
+
+        // Row 5: PASSIVE PERK selector (<  HERO · PERK  >)
+        val perkRowRect = RectF(leftX, y, leftX + innerW, y + 38f * dp)
+        drawCreatorStepperRow(
+            c = c,
+            rect = perkRowRect,
+            action = UiAction.CREATOR_PERK,
+            topLabel = "${Strings.perk(lang)}: ${cfg.perkHeroId.displayName}",
+            subLabel = cfg.perkHeroId.perk,
+            accentColor = cfg.perkHeroId.accentColor,
+            descPrefix = "Passive perk ${cfg.perkHeroId.displayName}, ${cfg.perkHeroId.perk}",
+            dp = dp,
+        )
+        y += 44f * dp
+
+        // Row 6: EMOTE selector (<  EMOTE: LABEL  >)
+        val emoteRowRect = RectF(leftX, y, leftX + innerW, y + 36f * dp)
+        drawCreatorStepperRow(
+            c = c,
+            rect = emoteRowRect,
+            action = UiAction.CREATOR_EMOTE,
+            topLabel = "${Strings.emote(lang)}: ${cfg.emote.label}",
+            subLabel = if (lang == AppLang.RO) "APASA PT PREVIEW" else "TAP TO PREVIEW EMOTE",
+            accentColor = 0xFFFFE05C.toInt(),
+            descPrefix = "Emote ${cfg.emote.label}",
+            dp = dp,
+        )
+
+        val doneRect = RectF(leftX, panelRect.bottom - 50f * dp, leftX + innerW, panelRect.bottom - 12f * dp)
         val useLabel = Strings.useCustomHero(lang)
         ui.drawPixelButtonPrimary(c, doneRect, useLabel, 10f * dp, dp)
         ui.buttons.add(HitButton(UiAction.CREATOR_USE, doneRect, contentDescription = useLabel))
+    }
+
+    private fun drawCreatorMiniCell(
+        c: Canvas,
+        rect: RectF,
+        label: String,
+        swatchColor: Int,
+        payload: String,
+        dp: Float,
+    ) {
+        val paint = ui.paint
+        ui.drawBorderedRect(c, rect, 0xFF12162D.toInt(), 0xFF3A467A.toInt(), 2f * dp)
+        paint.color = swatchColor
+        c.drawRect(rect.left + 7f * dp, rect.top + 7f * dp, rect.left + 23f * dp, rect.bottom - 7f * dp, paint)
+        drawFittedLeftDisplay(
+            c,
+            label,
+            rect.left + 29f * dp,
+            rect.centerY() + 3f * dp,
+            7.4f * dp,
+            rect.width() - 34f * dp,
+            0xFFFFFFFF.toInt(),
+        )
+        ui.buttons.add(
+            HitButton(
+                action = UiAction.CREATOR_CYCLE,
+                rect = ui.expandHitRect(rect, 38f * dp, maxPadX = 2.5f * dp, maxPadY = 2.5f * dp),
+                payload = payload,
+                contentDescription = "Cycle $label",
+            ),
+        )
+    }
+
+    private fun drawCreatorSwatchStripRow(
+        c: Canvas,
+        rect: RectF,
+        title: String,
+        selectedIdx: Int,
+        swatchColors: List<Int>,
+        isUnlocked: (Int) -> Boolean,
+        unlockHint: String?,
+        payload: String,
+        dp: Float,
+    ) {
+        val paint = ui.paint
+        val strokePaint = ui.strokePaint
+        ui.drawBorderedRect(c, rect, 0xFF12162D.toInt(), 0xFF3A467A.toInt(), 2f * dp)
+
+        // Left column: Title + optional career unlock hint with mini lock icon
+        val leftColW = 104f * dp
+        drawFittedLeftDisplay(
+            c,
+            title,
+            rect.left + 8f * dp,
+            rect.top + 16f * dp,
+            7.6f * dp,
+            leftColW - 10f * dp,
+            0xFFFFFFFF.toInt(),
+        )
+        if (unlockHint != null) {
+            PixelSprites.drawUiIcon(c, PixelSprites.UiIcon.LOCK, rect.left + 8f * dp, rect.bottom - 15f * dp, 0.9f * dp)
+            drawFittedLeftUi(
+                c,
+                unlockHint,
+                rect.left + 20f * dp,
+                rect.bottom - 7f * dp,
+                6.8f * dp,
+                leftColW - 22f * dp,
+                0xFFFFD068.toInt(),
+            )
+        } else {
+            drawFittedLeftUi(
+                c,
+                "ALL UNLOCKED",
+                rect.left + 8f * dp,
+                rect.bottom - 7f * dp,
+                6.8f * dp,
+                leftColW - 10f * dp,
+                0xFF78F0A8.toInt(),
+            )
+        }
+
+        // Right column: All 8 color swatches rendered cleanly with gold active frame & lock badge on locked indices
+        val stripLeft = rect.left + leftColW + 4f * dp
+        val stripRight = rect.right - 8f * dp
+        val count = swatchColors.size.coerceAtLeast(1)
+        val gap = 3.5f * dp
+        val swSize = minOf((stripRight - stripLeft - gap * (count - 1)) / count.toFloat(), 22f * dp)
+        val swTop = rect.centerY() - swSize / 2f
+        for (i in 0 until count) {
+            val sx = stripLeft + i * (swSize + gap)
+            val swRect = RectF(sx, swTop, sx + swSize, swTop + swSize)
+            val unlocked = isUnlocked(i)
+            val active = i == selectedIdx
+            paint.color = if (unlocked) swatchColors[i] else ui.withAlpha(swatchColors[i], 115)
+            c.drawRect(swRect, paint)
+            strokePaint.color = when {
+                active -> 0xFFFFE05C.toInt()
+                !unlocked -> 0xFF5A6588.toInt()
+                else -> 0xFF141830.toInt()
+            }
+            strokePaint.strokeWidth = (if (active) 2.2f else 1.2f) * dp
+            c.drawRect(swRect, strokePaint)
+            if (!unlocked) {
+                val lockScale = (swSize * 0.62f) / 10f
+                PixelSprites.drawUiIcon(
+                    c,
+                    PixelSprites.UiIcon.LOCK,
+                    swRect.centerX() - 5f * lockScale,
+                    swRect.centerY() - 5f * lockScale,
+                    lockScale,
+                )
+            }
+        }
+
+        val lockedCount = (0 until count).count { !isUnlocked(it) }
+        val desc = if (lockedCount > 0) {
+            "Cycle $title, $lockedCount career colors locked"
+        } else {
+            "Cycle $title, all $count colors unlocked"
+        }
+        ui.buttons.add(
+            HitButton(
+                action = UiAction.CREATOR_CYCLE,
+                rect = rect,
+                payload = payload,
+                contentDescription = desc,
+            ),
+        )
+    }
+
+    private fun drawCreatorStepperRow(
+        c: Canvas,
+        rect: RectF,
+        action: UiAction,
+        topLabel: String,
+        subLabel: String,
+        accentColor: Int,
+        descPrefix: String,
+        dp: Float,
+    ) {
+        val btnW = 34f * dp
+        val prevRect = RectF(rect.left, rect.top, rect.left + btnW, rect.bottom)
+        val nextRect = RectF(rect.right - btnW, rect.top, rect.right, rect.bottom)
+        val midRect = RectF(prevRect.right + 4f * dp, rect.top, nextRect.left - 4f * dp, rect.bottom)
+
+        ui.drawPixelButtonSecondary(c, prevRect, "<", 9.5f * dp, dp, textColor = 0xFFFFE05C.toInt())
+        ui.drawPixelButtonSecondary(c, nextRect, ">", 9.5f * dp, dp, textColor = 0xFFFFE05C.toInt())
+        ui.drawBorderedRect(c, midRect, 0xFF151C3A.toInt(), accentColor, 1.8f * dp)
+
+        ui.drawFittedText(
+            c = c,
+            text = topLabel,
+            x = midRect.centerX(),
+            y = midRect.top + midRect.height() * 0.36f,
+            baseSize = 7.6f * dp,
+            maxW = midRect.width() - 10f * dp,
+            color = 0xFFFFFFFF.toInt(),
+            useDisplayFont = true,
+            align = Paint.Align.CENTER,
+            verticalCenter = true,
+            minMaxW = 20f,
+        )
+        ui.drawFittedText(
+            c = c,
+            text = subLabel,
+            x = midRect.centerX(),
+            y = midRect.top + midRect.height() * 0.74f,
+            baseSize = 7.6f * dp,
+            maxW = midRect.width() - 10f * dp,
+            color = accentColor,
+            useDisplayFont = false,
+            align = Paint.Align.CENTER,
+            verticalCenter = true,
+            minMaxW = 20f,
+        )
+
+        ui.buttons.add(
+            HitButton(
+                action = action,
+                rect = ui.expandHitRect(prevRect, 40f * dp, maxPadX = 2f * dp, maxPadY = 2f * dp),
+                payload = "-1",
+                contentDescription = "Previous $descPrefix",
+            ),
+        )
+        ui.buttons.add(
+            HitButton(
+                action = action,
+                rect = midRect,
+                payload = "1",
+                contentDescription = "Cycle $descPrefix",
+            ),
+        )
+        ui.buttons.add(
+            HitButton(
+                action = action,
+                rect = ui.expandHitRect(nextRect, 40f * dp, maxPadX = 2f * dp, maxPadY = 2f * dp),
+                payload = "1",
+                contentDescription = "Next $descPrefix",
+            ),
+        )
     }
 
     fun drawDailyModal(
@@ -874,10 +1302,10 @@ internal class MetaModalsRenderer(
         val panelRect = frame.panelRect
 
         // Career Stats Strip (auto-fitted so large lifetime numbers never overflow)
-        val careerText = "RUNS:${meta.careerRuns} · ${meta.careerDistance}M · ${meta.careerStomps} STOMP · ${meta.careerBosses} BOSS"
+        val careerText = "RUNS:${meta.careerRuns} · ${meta.careerDistance}M · ${meta.careerStomps} STMP · ${meta.careerDashes} DASH · ${meta.careerBosses} BOSS"
         drawFittedLeftUi(c, careerText, leftX, topY + 51f * dp, 8.5f * dp, innerW, 0xFF78E8FF.toInt())
 
-        // Dynamic pagination: 6 achievements per page across all achievements (supports 13+ trophies)
+        // Dynamic pagination: 6 achievements per page across all 16 achievements -> P1 (1-6), P2 (7-12), P3 (13-16)
         val perPage = 6
         val totalAchievements = ALL_ACHIEVEMENTS.size
         val pageCount = ((totalAchievements + perPage - 1) / perPage).coerceAtLeast(1)

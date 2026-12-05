@@ -96,6 +96,24 @@ jobs:
           cp app/build/outputs/bundle/release/app-release.aab "../pixel-stride-${RELEASE_TAG}-android.aab"
           cp app/build/outputs/mapping/release/mapping.txt "../pixel-stride-${RELEASE_TAG}-mapping.txt"
 
+      - name: Verify Release APK Size Budget (<= 650 KB)
+        env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          APK="pixel-stride-${RELEASE_TAG}-android.apk"
+          if [ ! -f "$APK" ]; then
+            echo "::error::Signed release APK not found: $APK"
+            exit 1
+          fi
+          SIZE_BYTES=$(stat -c%s "$APK")
+          MAX_BYTES=665600
+          SIZE_KB=$(awk -v b="$SIZE_BYTES" 'BEGIN { printf "%.2f", b / 1024 }')
+          echo "Signed Release APK ($APK): ${SIZE_KB} KB (${SIZE_BYTES} bytes) / budget 650.00 KB (${MAX_BYTES} bytes)"
+          if [ "$SIZE_BYTES" -gt "$MAX_BYTES" ]; then
+            echo "::error::Signed release APK exceeds 650 KB budget: ${SIZE_KB} KB (${SIZE_BYTES} bytes > ${MAX_BYTES} bytes)"
+            exit 1
+          fi
+
       - name: Verify APK signature & Android 17 metadata
         env:
           RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}

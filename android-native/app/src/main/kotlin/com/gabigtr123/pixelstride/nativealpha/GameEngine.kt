@@ -20,6 +20,10 @@ interface EngineFeedback {
     fun onBiomeChanged(zoneIndex: Int)
     fun onBossActiveChanged(active: Boolean)
     fun onGameOver(snapshot: RunSnapshot)
+    fun onAirDash() {}
+    fun onGroundSlam() {}
+    fun onRelicPicked(relic: RelicId) {}
+    fun onRelicDraftReady() {}
 }
 
 class GameEngine(private val feedback: EngineFeedback) {
@@ -66,6 +70,44 @@ class GameEngine(private val feedback: EngineFeedback) {
     var dragonBeamTimer: Float = 0f
     var dragonBeamTargetX: Float = 0f
     var dragonBeamTargetY: Float = 0f
+
+    // v5.0 Pet companion timers & FX state (Cyber Cat & Phoenix)
+    var cyberCatParryTimer: Float = CYBER_CAT_INITIAL_PARRY_DELAY
+    var cyberCatParryFxTimer: Float = 0f
+    var cyberCatParryTargetX: Float = 0f
+    var cyberCatParryTargetY: Float = 0f
+    var phoenixOrbTimer: Float = PHOENIX_INITIAL_ORB_DELAY
+    var phoenixOrbFxTimer: Float = 0f
+
+    // v5.0 Movement Tech (Air Dash & Ground Slam) + Volt Arc + Hero Emote state
+    var dashTimer: Float = 0f
+    var dashCooldown: Float = 0f
+    var dashMaxCooldown: Float = AIR_DASH_COOLDOWN
+    var slamArmed: Boolean = false
+    var slamFallStartY: Float = 0f
+    var slamShockwaveTimer: Float = 0f
+    var slamShockwaveRadius: Float = GROUND_SLAM_RADIUS
+    var slamShockwaveX: Float = 0f
+    var slamShockwaveY: Float = 0f
+    var voltArcTimer: Float = 0f
+    var voltArcTargetX: Float = 0f
+    var voltArcTargetY: Float = 0f
+    var emoteTimer: Float = 0f
+    var activeEmote: EmoteId? = null
+    var runDashes: Int = 0
+    var runSlamKos: Int = 0
+    private var wasFastFalling: Boolean = false
+
+    // v5.0 Roguelike Relics & Perk Draft state
+    val activeRelics = mutableListOf<RelicId>()
+    val pendingRelicChoices = mutableListOf<RelicId>()
+    var pendingRelicDraftTimer: Float = 0f
+    var vampiricStompCounter: Int = 0
+
+    // v5.0 Offline Challenge Run state
+    var activeChallenge: ChallengeSpec? = null
+    var challengeBeaten: Boolean = false
+    private var startLevelOffset: Int = 0
 
     // Player state
     var playerX: Float = 48f
@@ -214,12 +256,19 @@ class GameEngine(private val feedback: EngineFeedback) {
         if (delta != 0f) {
             playerY = (playerY + delta).coerceIn(minPlayerY, groundY - currentPlayerHeight())
             preJumpY += delta
+            slamFallStartY += delta
             dragonBeamTargetY += delta
+            voltArcTargetY += delta
+            cyberCatParryTargetY += delta
+            slamShockwaveY += delta
         } else {
             playerY = playerY.coerceIn(minPlayerY, groundY - currentPlayerHeight())
         }
         if (deltaX != 0f) {
             dragonBeamTargetX += deltaX
+            voltArcTargetX += deltaX
+            cyberCatParryTargetX += deltaX
+            slamShockwaveX += deltaX
         }
         if (delta != 0f || deltaX != 0f) {
             for (plat in platforms) {
@@ -257,6 +306,33 @@ class GameEngine(private val feedback: EngineFeedback) {
                 worldWidth - LANDSCAPE_BOSS_ANCHOR_INSET
             }
         }
+    }
+
+    fun effectiveHeroPerk(): HeroId {
+        if (hero != HeroId.CUSTOM) return hero
+        val inherited = customHero.perkHeroId
+        return if (inherited == HeroId.CUSTOM) HeroId.STRIDE else inherited
+    }
+
+    fun hasRelic(relic: RelicId): Boolean = activeRelics.contains(relic)
+
+    fun currentScoreMult(): Float {
+        val owlMult = when {
+            pet != PetId.OWL -> 1f
+            hasRelic(RelicId.PET_OVERCLOCK) -> 1.13f
+            else -> 1.10f
+        }
+        val gadgetScoreMult = if (gadgetScoreBoostActive) 1.15f else 1f
+        val comboMult = 1f + (combo - 1) * 0.15f
+        val glassCannonMult = if (hasRelic(RelicId.GLASS_CANNON)) 1.50f else 1f
+        return (if (doubleScoreTimer > 0f) 2f else 1f) *
+            (if (mode == GameMode.HARDCORE) 2f else 1f) *
+            owlMult * gadgetScoreMult * comboMult * glassCannonMult
+    }
+
+    fun triggerEmote(emote: EmoteId = customHero.emote, duration: Float = EMOTE_DURATION) {
+        activeEmote = emote
+        emoteTimer = max(emoteTimer, duration)
     }
 
     fun currentPlayerHeight(): Float = if (ducking && onGround) playerDuckHeight else playerStandHeight
@@ -307,8 +383,19 @@ class GameEngine(private val feedback: EngineFeedback) {
         }
     }
 
+    fun startChallengeRun(spec: ChallengeSpec, loadout: RunLoadout = RunLoadout.DEFAULT) {
+        mode = spec.mode
+        hero = spec.hero
+        startNewRun(loadout.copy(challenge = spec))
+    }
+
     fun startNewRun(loadout: RunLoadout = RunLoadout.DEFAULT) {
         phase = GamePhase.PLAYING
+        val challenge = loadout.challenge
+        activeChallenge = challenge
+        challengeBeaten = false
+        startLevelOffset = if (challenge != null) challenge.startLevel.coerceIn(1, 5) - 1 else 0
+
         val isHardcore = mode == GameMode.HARDCORE
         maxJumps = loadout.maxJumps.coerceAtLeast(1)
         secondWindReady = loadout.secondWindReady
@@ -324,7 +411,13 @@ class GameEngine(private val feedback: EngineFeedback) {
         invulnBonusSec = loadout.invulnBonusSec.coerceAtLeast(0f)
         trailTimer = 0f
 
-        val baseHp = if (isHardcore) 1 else hero.maxHp
+        activeRelics.clear()
+        pendingRelicChoices.clear()
+        pendingRelicDraftTimer = 0f
+        vampiricStompCounter = 0
+
+        val perkHero = effectiveHeroPerk()
+        val baseHp = if (isHardcore) 1 else perkHero.maxHp
         maxHp = if (isHardcore) 1 else baseHp + loadout.extraHearts.coerceAtLeast(0)
         hp = maxHp
         hasShield = loadout.startShield
@@ -340,23 +433,30 @@ class GameEngine(private val feedback: EngineFeedback) {
         bossesDefeated = 0
         krampusDefeatedThisRun = false
         reindeerGiftTimer = REINDEER_INITIAL_GIFT_DELAY
+        cyberCatParryTimer = CYBER_CAT_INITIAL_PARRY_DELAY
+        cyberCatParryFxTimer = 0f
+        phoenixOrbTimer = PHOENIX_INITIAL_ORB_DELAY
+        phoenixOrbFxTimer = 0f
         elapsed = 0f
         scrollX = 0f
-        level = 1
-        zoneIndex = if (themeMode != ThemeMode.CLASSIC) 4 else 0
-        currentSpeed = if (isHardcore) HARDCORE_START_SPEED else BASE_RUN_SPEED
+        level = 1 + startLevelOffset
+        zoneIndex = if (themeMode != ThemeMode.CLASSIC) 4 else startLevelOffset % BIOMES.size
+        val levelSpeedBonus = startLevelOffset * 20f
+        currentSpeed = (if (isHardcore) HARDCORE_START_SPEED else BASE_RUN_SPEED) + levelSpeedBonus
         previousBestBeforeRun = bestScore
         runStartBestDistance = bestDistance
         bestDistanceFlagPassed = false
-        runRng = if (mode == GameMode.DAILY) {
-            val dateStr = LocalDate.now().toString()
-            var hash = 2166136261L
-            for (ch in dateStr) {
-                hash = (hash xor ch.code.toLong()) * 16777619L
+        runRng = when {
+            challenge != null -> Random(challenge.seed.toLong() and 0xFFFFFFFFL)
+            mode == GameMode.DAILY -> {
+                val dateStr = LocalDate.now().toString()
+                var hash = 2166136261L
+                for (ch in dateStr) {
+                    hash = (hash xor ch.code.toLong()) * 16777619L
+                }
+                Random(hash)
             }
-            Random(hash)
-        } else {
-            Random.Default
+            else -> Random.Default
         }
 
         playerVy = 0f
@@ -371,6 +471,19 @@ class GameEngine(private val feedback: EngineFeedback) {
         invulnTimer = 0f
         hurtBlinkTimer = 0f
         smokeDashTimer = 0f
+        dashTimer = 0f
+        dashCooldown = 0f
+        dashMaxCooldown = AIR_DASH_COOLDOWN
+        slamArmed = false
+        slamFallStartY = 0f
+        wasFastFalling = false
+        slamShockwaveTimer = 0f
+        slamShockwaveRadius = GROUND_SLAM_RADIUS
+        voltArcTimer = 0f
+        emoteTimer = 0f
+        activeEmote = null
+        runDashes = 0
+        runSlamKos = 0
         screenShake = 0f
         hitstopTimer = 0f
         playerScaleX = 1f
@@ -378,13 +491,25 @@ class GameEngine(private val feedback: EngineFeedback) {
         holdingJump = false
         combo = 1
         comboTimer = 0f
-        bannerText = if (mode == GameMode.DAILY) "DAILY SEED · ${LocalDate.now()}" else null
-        bannerTimer = if (mode == GameMode.DAILY) 2.2f else 0f
-        bannerColor = 0xFF78E8FF.toInt()
+        bannerText = when {
+            challenge != null -> "CHALLENGE · BEAT ${challenge.targetScore}"
+            mode == GameMode.DAILY -> "DAILY SEED · ${LocalDate.now()}"
+            else -> null
+        }
+        bannerTimer = when {
+            challenge != null -> 2.6f
+            mode == GameMode.DAILY -> 2.2f
+            else -> 0f
+        }
+        bannerColor = if (challenge != null) 0xFFFFE05C.toInt() else 0xFF78E8FF.toInt()
         playerY = groundY - playerStandHeight
 
         resetJumpCancelState()
         clearWorldEntities()
+
+        for (r in loadout.startingRelics) {
+            applyRelic(r)
+        }
 
         hazardSpawnTimer = 1.8f
         collectibleSpawnTimer = 0.7f
@@ -394,6 +519,92 @@ class GameEngine(private val feedback: EngineFeedback) {
         dragonBeamTimer = 0f
         feedback.onBiomeChanged(zoneIndex)
         feedback.onBossActiveChanged(false)
+    }
+
+    fun selectRelic(index: Int): RelicId? {
+        if (phase != GamePhase.PERK_DRAFT) return null
+        val picked = pendingRelicChoices.getOrNull(index) ?: return null
+        applyRelic(picked)
+        pendingRelicChoices.clear()
+        phase = GamePhase.PLAYING
+        invulnTimer = max(invulnTimer, 0.5f)
+        bannerText = "RELIC · ${picked.displayName}"
+        bannerTimer = 2.0f
+        bannerColor = picked.accentColor
+        addFloatingText(playerX + 8f, playerY - 16f, picked.displayName, picked.accentColor, 1.3f)
+        feedback.onRelicPicked(picked)
+        return picked
+    }
+
+    private fun applyRelic(relic: RelicId) {
+        if (activeRelics.contains(relic)) return
+        activeRelics.add(relic)
+        when (relic) {
+            RelicId.GLASS_CANNON -> {
+                maxHp = (maxHp - 1).coerceAtLeast(1)
+                hp = hp.coerceAtMost(maxHp)
+            }
+            RelicId.PET_OVERCLOCK -> {
+                dragonZapTimer *= 0.65f
+                reindeerGiftTimer *= 0.65f
+                cyberCatParryTimer *= 0.65f
+                phoenixOrbTimer *= 0.65f
+            }
+            else -> Unit
+        }
+    }
+
+    fun tryAirDash(): Boolean {
+        if (phase != GamePhase.PLAYING || dashCooldown > 0f || dashTimer > 0f) return false
+        val effectiveCooldown = AIR_DASH_COOLDOWN * (if (hasRelic(RelicId.ZERO_G_THRUSTERS)) 0.60f else 1f)
+        val wasDuckingOnGround = ducking && onGround && !onPlatform
+        ducking = false
+        if (wasDuckingOnGround) {
+            playerY = groundY - playerStandHeight
+        }
+        dashTimer = AIR_DASH_DURATION
+        dashCooldown = effectiveCooldown
+        dashMaxCooldown = effectiveCooldown
+        playerVy = 0f
+        slamArmed = false
+        wasFastFalling = false
+        invulnTimer = max(invulnTimer, AIR_DASH_DURATION + 0.06f)
+        runDashes++
+        playerScaleX = 1.28f
+        playerScaleY = 0.80f
+
+        val isVolt = effectiveHeroPerk() == HeroId.VOLT
+        val dustColor = if (isVolt) 0xFF58E8FF.toInt() else 0xFF78E8FF.toInt()
+        spawnDust(playerX + 6f, playerY + currentPlayerHeight() * 0.5f, 10, dustColor)
+        addFloatingText(playerX + 8f, playerY - 12f, "DASH!", dustColor)
+        feedback.onAirDash()
+
+        if (isVolt) {
+            var target: HazardEntity? = null
+            var bestX = Float.MAX_VALUE
+            for (i in 0 until hazards.size) {
+                val h = hazards[i]
+                if (!h.defeated && h.x >= playerX && h.x < worldWidth && h.x < bestX) {
+                    bestX = h.x
+                    target = h
+                }
+            }
+            if (target != null) {
+                target.defeated = true
+                target.stomped = true
+                target.vy = -190f
+                voltArcTimer = VOLT_ARC_DURATION
+                voltArcTargetX = target.x + target.width * 0.5f
+                voltArcTargetY = target.y + target.height * 0.5f
+                bumpCombo()
+                val zapPts = (75f * currentScoreMult()).toInt()
+                score += zapPts
+                spawnDust(voltArcTargetX, voltArcTargetY, 12, 0xFF58E8FF.toInt())
+                addFloatingText(voltArcTargetX, target.y - 10f, "+$zapPts ZAP!", 0xFF58E8FF.toInt())
+                feedback.onZap()
+            }
+        }
+        return true
     }
 
     fun pressJump() {
@@ -420,10 +631,22 @@ class GameEngine(private val feedback: EngineFeedback) {
     private var preJumpSmokeDashTimer: Float = 0f
     private var lastGroundJumpElapsed: Float = -10f
 
+    private fun armGroundSlamIfEligible() {
+        if (!wasFastFalling) {
+            slamFallStartY = playerY
+            wasFastFalling = true
+        }
+        if (effectiveHeroPerk() == HeroId.GOLEM || (groundY - playerStandHeight) - slamFallStartY >= GROUND_SLAM_MIN_DROP_PX) {
+            slamArmed = true
+        }
+    }
+
     fun setDuck(active: Boolean) {
         if (!active) {
             val wasDuck = ducking
             ducking = false
+            slamArmed = false
+            wasFastFalling = false
             if (phase == GamePhase.PLAYING && onGround && !onPlatform && wasDuck) {
                 playerY = groundY - currentPlayerHeight()
             }
@@ -436,10 +659,16 @@ class GameEngine(private val feedback: EngineFeedback) {
             onPlatform = false
             onGround = false
             jumpCutActive = false
+            dashTimer = 0f
+            armGroundSlamIfEligible()
             playerY += 4f
             playerVy = FAST_FALL_MIN_VY
-        } else if (!onGround && playerVy < FAST_FALL_MIN_VY) {
-            playerVy = FAST_FALL_MIN_VY
+        } else if (!onGround) {
+            dashTimer = 0f
+            armGroundSlamIfEligible()
+            if (playerVy < FAST_FALL_MIN_VY) {
+                playerVy = FAST_FALL_MIN_VY
+            }
         } else if (onGround && !onPlatform && !wasDuck) {
             playerY = groundY - currentPlayerHeight()
         }
@@ -493,6 +722,28 @@ class GameEngine(private val feedback: EngineFeedback) {
         invulnTimer = 0f
         hurtBlinkTimer = 0f
         smokeDashTimer = 0f
+        dashTimer = 0f
+        dashCooldown = 0f
+        dashMaxCooldown = AIR_DASH_COOLDOWN
+        slamArmed = false
+        slamFallStartY = 0f
+        wasFastFalling = false
+        slamShockwaveTimer = 0f
+        slamShockwaveRadius = GROUND_SLAM_RADIUS
+        voltArcTimer = 0f
+        cyberCatParryFxTimer = 0f
+        phoenixOrbFxTimer = 0f
+        emoteTimer = 0f
+        activeEmote = null
+        runDashes = 0
+        runSlamKos = 0
+        activeRelics.clear()
+        pendingRelicChoices.clear()
+        pendingRelicDraftTimer = 0f
+        vampiricStompCounter = 0
+        activeChallenge = null
+        challengeBeaten = false
+        startLevelOffset = 0
         magnetTimer = 0f
         doubleScoreTimer = 0f
         slowMoTimer = 0f
@@ -539,6 +790,7 @@ class GameEngine(private val feedback: EngineFeedback) {
 
     private fun tryConsumeJump() {
         if (jumpBufferTimer <= 0f) return
+        val jumpMult = if (hasRelic(RelicId.BOUNCY_SOLE)) BOUNCY_SOLE_JUMP_MULT else 1f
         if (onGround || coyoteTimer > 0f) {
             val feetY = playerY + currentPlayerHeight()
             preJumpY = playerY
@@ -551,7 +803,7 @@ class GameEngine(private val feedback: EngineFeedback) {
             if (ducking) {
                 playerY = feetY - playerStandHeight
             }
-            playerVy = JUMP_VELOCITY
+            playerVy = JUMP_VELOCITY * jumpMult
             onGround = false
             onPlatform = false
             coyoteTimer = 0f
@@ -559,6 +811,8 @@ class GameEngine(private val feedback: EngineFeedback) {
             jumpBufferTimer = 0f
             jumpCutActive = false
             ducking = false
+            slamArmed = false
+            wasFastFalling = false
             playerScaleX = 0.82f
             playerScaleY = 1.22f
             spawnDust(playerX + 10f, feetY, 6, 0xFFE8EEF8.toInt())
@@ -571,14 +825,16 @@ class GameEngine(private val feedback: EngineFeedback) {
             preJumpInvulnTimer = invulnTimer
             preJumpSmokeDashTimer = smokeDashTimer
             lastGroundJumpElapsed = elapsed
-            playerVy = DOUBLE_JUMP_VELOCITY
+            playerVy = DOUBLE_JUMP_VELOCITY * jumpMult
             jumpsRemaining--
             jumpBufferTimer = 0f
             jumpCutActive = false
             ducking = false
+            slamArmed = false
+            wasFastFalling = false
             playerScaleX = 0.84f
             playerScaleY = 1.18f
-            if (hero == HeroId.NINJA) {
+            if (effectiveHeroPerk() == HeroId.NINJA) {
                 // Shadow Ninja perk: Smoke Dash grants brief invulnerability + smooth purple shadow aura (no hurt-blink vanish!)
                 invulnTimer = max(invulnTimer, NINJA_SMOKE_DASH_DURATION)
                 smokeDashTimer = max(smokeDashTimer, NINJA_SMOKE_DASH_DURATION)
@@ -599,7 +855,7 @@ class GameEngine(private val feedback: EngineFeedback) {
             scrollX += TITLE_SCROLL_SPEED * dt
             return
         }
-        if (phase == GamePhase.GAME_OVER || phase == GamePhase.RUN_CARD) {
+        if (phase == GamePhase.GAME_OVER || phase == GamePhase.RUN_CARD || phase == GamePhase.PERK_DRAFT) {
             if (screenShake > 0f) {
                 shakePhase += dt
                 screenShake = max(0f, screenShake - dt * SCREEN_SHAKE_DECAY)
@@ -625,16 +881,20 @@ class GameEngine(private val feedback: EngineFeedback) {
         playerScaleY += (1f - playerScaleY) * springRate
 
         tickTimers(dt)
+        if (phase != GamePhase.PLAYING) return
 
-        // Speed ramp & smooth easing for Turbo Dash / Slow-Mo transitions
-        val baseSpeed = (BASE_RUN_SPEED + elapsed * SPEED_RAMP_PER_SEC).coerceAtMost(MAX_BASE_SPEED) *
+        // Speed ramp & smooth easing for Turbo Dash / Slow-Mo / Air Dash transitions
+        val levelSpeedBonus = startLevelOffset * 20f
+        val baseSpeed = (BASE_RUN_SPEED + levelSpeedBonus + elapsed * SPEED_RAMP_PER_SEC).coerceAtMost(MAX_BASE_SPEED) *
             (if (mode == GameMode.HARDCORE) HARDCORE_SPEED_MULT else 1f)
+        val dashBoost = if (dashTimer > 0f) AIR_DASH_SPEED_BOOST else 0f
         val targetSpeed = when {
             turboTimer > 0f -> baseSpeed * TURBO_SPEED_MULT
             slowMoTimer > 0f -> baseSpeed * SLOW_MO_SPEED_MULT
             else -> baseSpeed
-        }
-        val speedBlend = 1f - exp(-SPEED_EASING_RATE * dt)
+        } + dashBoost
+        val easingRate = if (dashTimer > 0f) SPEED_EASING_RATE * 2.5f else SPEED_EASING_RATE
+        val speedBlend = 1f - exp(-easingRate * dt)
         currentSpeed += (targetSpeed - currentSpeed) * speedBlend
 
         scrollX += currentSpeed * dt
@@ -645,6 +905,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         }
         if (runStartBestDistance >= BEST_FLAG_MIN_DISTANCE && !bestDistanceFlagPassed && distance >= runStartBestDistance) {
             bestDistanceFlagPassed = true
+            triggerEmote(customHero.emote)
             spawnDust(playerX + playerWidth * 0.5f, groundY - 28f, 10, 0xFFFFE05C.toInt())
             spawnDust(playerX + playerWidth * 0.5f, groundY - 24f, 8, 0xFF78F0A8.toInt())
             addFloatingText(playerX + 6f, playerY - 16f, "NEW BEST DIST!", 0xFF78F0A8.toInt(), 1.3f)
@@ -656,15 +917,16 @@ class GameEngine(private val feedback: EngineFeedback) {
             feedback.onPowerUp()
         }
 
-        val owlMult = if (pet == PetId.OWL) 1.10f else 1f
-        val gadgetScoreMult = if (gadgetScoreBoostActive) 1.15f else 1f
-        val comboMult = 1f + (combo - 1) * 0.15f
-        val scoreMult = (if (doubleScoreTimer > 0f) 2f else 1f) *
-            (if (mode == GameMode.HARDCORE) 2f else 1f) * owlMult * gadgetScoreMult * comboMult
+        val owlMult = when {
+            pet != PetId.OWL -> 1f
+            hasRelic(RelicId.PET_OVERCLOCK) -> 1.13f
+            else -> 1.10f
+        }
+        val scoreMult = currentScoreMult()
         score += (currentSpeed * dt * SCORE_DISTANCE_FACTOR) * scoreMult
 
         // Level & biome progression + retro banners
-        val newLevel = (elapsed / LEVEL_DURATION_SEC).toInt() + 1
+        val newLevel = (elapsed / LEVEL_DURATION_SEC).toInt() + 1 + startLevelOffset
         if (newLevel > level) {
             level = newLevel
             score += LEVEL_UP_BONUS_SCORE * owlMult
@@ -675,7 +937,7 @@ class GameEngine(private val feedback: EngineFeedback) {
             addFloatingText(playerX + 20f, playerY - 18f, "LEVEL $level! +250", 0xFF78F0A8.toInt())
         }
         if (themeMode == ThemeMode.CLASSIC) {
-            val nextZone = (distance / BIOME_DISTANCE_STEP).toInt() % BIOMES.size
+            val nextZone = ((distance / BIOME_DISTANCE_STEP).toInt() + startLevelOffset) % BIOMES.size
             if (nextZone != zoneIndex) {
                 zoneIndex = nextZone
                 feedback.onBiomeChanged(zoneIndex)
@@ -690,7 +952,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         updatePets(dt, scoreMult)
         updatePlatforms(dt)
 
-        // Player vertical physics + Astro Bot Low-G Glide + one-way floating platform landing
+        // Player vertical physics + Air Dash zero-G + Astro Bot Low-G Glide + Ground Slam + floating platforms
         if (coyoteTimer > 0f) coyoteTimer = max(0f, coyoteTimer - dt)
         if (jumpBufferTimer > 0f) {
             jumpBufferTimer = max(0f, jumpBufferTimer - dt)
@@ -698,23 +960,35 @@ class GameEngine(private val feedback: EngineFeedback) {
         }
         val wasOnGroundAtStart = onGround
         val prevBottom = playerY + currentPlayerHeight()
-        val isFastFalling = ducking && !onGround
-        val astroGliding = hero == HeroId.ASTRO && holdingJump && !onGround && !ducking && playerVy > 0f
-        val isApex = !onGround && !isFastFalling && !astroGliding && !jumpCutActive && abs(playerVy) < APEX_VELOCITY_THRESHOLD
-        val gravity = when {
-            isFastFalling -> FAST_FALL_GRAVITY
-            astroGliding -> ASTRO_GLIDE_GRAVITY
-            isApex -> APEX_GRAVITY
-            playerVy < 0f -> RISE_GRAVITY
-            else -> FALL_GRAVITY
+        val isDashing = dashTimer > 0f
+        val isFastFalling = !isDashing && ducking && !onGround
+        if (isFastFalling) {
+            armGroundSlamIfEligible()
+        } else if (!ducking || onGround) {
+            wasFastFalling = false
         }
-        val maxFall = when {
-            isFastFalling -> MAX_FAST_FALL_SPEED
-            astroGliding -> ASTRO_GLIDE_MAX_FALL
-            else -> MAX_FALL_SPEED
+        val wasSlamArmedThisFrame = slamArmed
+
+        if (isDashing) {
+            playerVy = 0f
+        } else {
+            val astroGliding = effectiveHeroPerk() == HeroId.ASTRO && holdingJump && !onGround && !ducking && playerVy > 0f
+            val isApex = !onGround && !isFastFalling && !astroGliding && !jumpCutActive && abs(playerVy) < APEX_VELOCITY_THRESHOLD
+            val gravity = when {
+                isFastFalling -> FAST_FALL_GRAVITY
+                astroGliding -> ASTRO_GLIDE_GRAVITY
+                isApex -> APEX_GRAVITY
+                playerVy < 0f -> RISE_GRAVITY
+                else -> FALL_GRAVITY
+            }
+            val maxFall = when {
+                isFastFalling -> MAX_FAST_FALL_SPEED
+                astroGliding -> ASTRO_GLIDE_MAX_FALL
+                else -> MAX_FALL_SPEED
+            }
+            playerY += playerVy * dt + 0.5f * gravity * dt * dt
+            playerVy = min(maxFall, playerVy + gravity * dt)
         }
-        playerY += playerVy * dt + 0.5f * gravity * dt * dt
-        playerVy = min(maxFall, playerVy + gravity * dt)
         val minPlayerY = ceilingY()
         if (playerY < minPlayerY) {
             playerY = minPlayerY
@@ -724,8 +998,22 @@ class GameEngine(private val feedback: EngineFeedback) {
         val pH = currentPlayerHeight()
         val newBottom = playerY + pH
 
+        // Ground Slam shatters crumbling platforms immediately on impact/pass-through
+        if (playerVy >= 0f && ducking && slamArmed) {
+            val pLeft = playerX + 4f
+            val pRight = playerX + playerWidth - 4f
+            for (i in 0 until platforms.size) {
+                val plat = platforms[i]
+                if (plat.collapsed || plat.kind != PlatformKind.CRUMBLING) continue
+                val horizOverlap = pRight > plat.x + 2f && pLeft < plat.x + plat.width - 2f
+                if (horizOverlap && prevBottom <= plat.y + 6f && newBottom >= plat.y) {
+                    shatterCrumblingPlatform(plat)
+                }
+            }
+        }
+
         var landedOnPlat = false
-        if (playerVy >= 0f && !ducking) {
+        if (!isDashing && playerVy >= 0f && !ducking) {
             val pLeft = playerX + 4f
             val pRight = playerX + playerWidth - 4f
             for (i in 0 until platforms.size) {
@@ -734,12 +1022,15 @@ class GameEngine(private val feedback: EngineFeedback) {
                 val horizOverlap = pRight > plat.x + 2f && pLeft < plat.x + plat.width - 2f
                 if (horizOverlap && prevBottom <= plat.y + 6f && newBottom >= plat.y) {
                     if (plat.kind == PlatformKind.SPRING) {
-                        // Spring Pad launches player sky-high!
+                        // Spring Pad launches player sky-high! (Bouncy Sole boosts 1.30x)
+                        val springMult = if (hasRelic(RelicId.BOUNCY_SOLE)) BOUNCY_SOLE_SPRING_MULT else 1f
                         playerY = plat.y - currentPlayerHeight()
-                        playerVy = SPRING_LAUNCH_VELOCITY
+                        playerVy = SPRING_LAUNCH_VELOCITY * springMult
                         onGround = false
                         onPlatform = false
                         jumpCutActive = false
+                        slamArmed = false
+                        wasFastFalling = false
                         airStompChain = 0
                         jumpsRemaining = maxJumps - 1
                         coyoteTimer = 0f
@@ -752,7 +1043,7 @@ class GameEngine(private val feedback: EngineFeedback) {
                         break
                     }
                     if (!onGround) {
-                        applyLandingImpact(plat.y, maxExtraDust = 6)
+                        applyLandingImpact(plat.y, maxExtraDust = 6, scoreMult = scoreMult)
                     }
                     if (plat.kind == PlatformKind.CRUMBLING && !plat.crumbling) {
                         plat.crumbling = true
@@ -773,12 +1064,12 @@ class GameEngine(private val feedback: EngineFeedback) {
             }
         }
 
-        if (!landedOnPlat) {
+        if (!landedOnPlat && !isDashing) {
             onPlatform = false
             val targetGroundTop = groundY - pH
             if (playerVy >= 0f && playerY >= targetGroundTop) {
                 if (!onGround) {
-                    applyLandingImpact(groundY, maxExtraDust = 7)
+                    applyLandingImpact(groundY, maxExtraDust = 7, scoreMult = scoreMult)
                 }
                 // Set onGround BEFORE snapping playerY so landing while holding Duck snaps cleanly to duck height!
                 onGround = true
@@ -820,7 +1111,7 @@ class GameEngine(private val feedback: EngineFeedback) {
             bannerColor = if (kind == BossKind.FROST_KRAMPUS) 0xFF78E8FF.toInt() else 0xFFFF6880.toInt()
             addFloatingText(worldWidth * 0.35f, 110f, "BOSS: ${kind.displayName}!", bannerColor, 1.5f)
         }
-        updateBoss(dt, scoreMult, prevBottom, effectiveStompVy)
+        updateBoss(dt, scoreMult, prevBottom, effectiveStompVy, wasSlamArmedThisFrame)
         if (phase != GamePhase.PLAYING) return
 
         // Spawning hazards (paused while boss is active except gentle cadence)
@@ -846,12 +1137,29 @@ class GameEngine(private val feedback: EngineFeedback) {
         if (phase != GamePhase.PLAYING) return
         updateCollectibles(dt, scoreMult)
 
-        // Runner Trail particles (exact v3.0.3 cadence & Turbo Dash sparks)
-        if (trailId != TrailId.CLASSIC || turboTimer > 0f) {
+        // Challenge completion check
+        val ch = activeChallenge
+        if (ch != null && !challengeBeaten && score.toInt() >= ch.targetScore) {
+            challengeBeaten = true
+            triggerEmote(customHero.emote)
+            bannerText = "CHALLENGE BEATEN!"
+            bannerTimer = 2.6f
+            bannerColor = 0xFF78F0A8.toInt()
+            spawnDust(playerX + playerWidth * 0.5f, playerY, 16, 0xFFFFE05C.toInt())
+            addFloatingText(playerX + 4f, playerY - 18f, "CHALLENGE CLEAR!", 0xFF78F0A8.toInt(), 1.4f)
+            feedback.onPowerUp()
+        }
+
+        // Runner Trail particles (exact v3.0.3 cadence & Turbo/Air Dash sparks)
+        if (trailId != TrailId.CLASSIC || turboTimer > 0f || dashTimer > 0f) {
             trailTimer -= dt
             if (trailTimer <= 0f) {
-                trailTimer = if (turboTimer > 0f) 0.03f else 0.065f
-                val palette = if (turboTimer > 0f) TURBO_TRAIL_COLORS else trailId.colors
+                trailTimer = if (turboTimer > 0f || dashTimer > 0f) 0.03f else 0.065f
+                val palette = when {
+                    turboTimer > 0f -> TURBO_TRAIL_COLORS
+                    dashTimer > 0f -> DASH_TRAIL_COLORS
+                    else -> trailId.colors
+                }
                 val color = palette[Random.nextInt(palette.size)]
                 val py = playerY + currentPlayerHeight() * (0.35f + Random.nextFloat() * 0.55f)
                 spawnParticle(
@@ -861,7 +1169,7 @@ class GameEngine(private val feedback: EngineFeedback) {
                     vy = -12f + Random.nextFloat() * 24f,
                     life = 0.28f + Random.nextFloat() * 0.14f,
                     maxLife = 0.42f,
-                    size = if (turboTimer > 0f) 3f else 2.5f,
+                    size = if (turboTimer > 0f || dashTimer > 0f) 3f else 2.5f,
                     color = color,
                 )
             }
@@ -881,6 +1189,32 @@ class GameEngine(private val feedback: EngineFeedback) {
         if (slowMoTimer > 0f) slowMoTimer = max(0f, slowMoTimer - dt)
         if (turboTimer > 0f) turboTimer = max(0f, turboTimer - dt)
         if (dragonBeamTimer > 0f) dragonBeamTimer = max(0f, dragonBeamTimer - dt)
+        if (voltArcTimer > 0f) voltArcTimer = max(0f, voltArcTimer - dt)
+        if (cyberCatParryFxTimer > 0f) cyberCatParryFxTimer = max(0f, cyberCatParryFxTimer - dt)
+        if (phoenixOrbFxTimer > 0f) phoenixOrbFxTimer = max(0f, phoenixOrbFxTimer - dt)
+        if (slamShockwaveTimer > 0f) slamShockwaveTimer = max(0f, slamShockwaveTimer - dt)
+        if (dashCooldown > 0f) dashCooldown = max(0f, dashCooldown - dt)
+
+        val wasDashing = dashTimer > 0f
+        if (wasDashing) {
+            dashTimer = max(0f, dashTimer - dt)
+            if (dashTimer <= 0f && hasRelic(RelicId.ZERO_G_THRUSTERS)) {
+                triggerZeroGBlast()
+            }
+        }
+
+        if (emoteTimer > 0f) {
+            emoteTimer = max(0f, emoteTimer - dt)
+            if (emoteTimer <= 0f) activeEmote = null
+        }
+
+        if (pendingRelicDraftTimer > 0f) {
+            pendingRelicDraftTimer = max(0f, pendingRelicDraftTimer - dt)
+            if (pendingRelicDraftTimer <= 0f) {
+                openRelicDraftIfAvailable()
+            }
+        }
+
         if (bannerTimer > 0f) {
             bannerTimer = max(0f, bannerTimer - dt)
             if (bannerTimer <= 0f) bannerText = null
@@ -891,7 +1225,183 @@ class GameEngine(private val feedback: EngineFeedback) {
         }
     }
 
+    private fun openRelicDraftIfAvailable() {
+        val choices = RelicSystem.rollChoices(runRng, activeRelics.toSet(), 3)
+        if (choices.isEmpty()) return
+        pendingRelicChoices.clear()
+        pendingRelicChoices.addAll(choices)
+        phase = GamePhase.PERK_DRAFT
+        feedback.onRelicDraftReady()
+    }
+
+    private fun triggerZeroGBlast() {
+        val cx = playerX + playerWidth * 0.5f
+        val cy = playerY + currentPlayerHeight() * 0.5f
+        val radius = GROUND_SLAM_RADIUS
+        val radiusSq = radius * radius
+        val scoreMult = currentScoreMult()
+
+        for (i in hazards.lastIndex downTo 0) {
+            val h = hazards[i]
+            if (h.defeated) continue
+            val dx = (h.x + h.width * 0.5f) - cx
+            val dy = (h.y + h.height * 0.5f) - cy
+            if (dx * dx + dy * dy <= radiusSq) {
+                h.defeated = true
+                h.stomped = true
+                h.vy = -180f
+                bumpCombo()
+                score += 60f * scoreMult
+                spawnDust(h.x + h.width * 0.5f, h.y + h.height * 0.5f, 8, 0xFF78D8FF.toInt())
+            }
+        }
+        for (i in bossProjectiles.lastIndex downTo 0) {
+            val pr = bossProjectiles[i]
+            val dx = pr.x - cx
+            val dy = pr.y - cy
+            if (dx * dx + dy * dy <= radiusSq) {
+                spawnDust(pr.x, pr.y, 6, 0xFF78D8FF.toInt())
+                bossProjectiles.removeAt(i)
+            }
+        }
+        slamShockwaveTimer = 0.22f
+        slamShockwaveRadius = radius
+        slamShockwaveX = cx
+        slamShockwaveY = cy
+        screenShake = max(screenShake, 3.5f)
+        spawnDust(cx, cy, 14, 0xFF78D8FF.toInt())
+        addFloatingText(playerX + 4f, playerY - 12f, "ZERO-G BLAST!", 0xFF78D8FF.toInt())
+        feedback.onZap()
+    }
+
+    private fun shatterCrumblingPlatform(plat: PlatformEntity) {
+        plat.crumbling = true
+        plat.collapsed = true
+        plat.crumbleTimer = 0f
+        plat.fallVy = 80f
+        spawnDust(plat.x + plat.width * 0.5f, plat.y + 4f, 10, 0xFFC8A068.toInt())
+    }
+
+    private fun triggerGroundSlam(surfaceY: Float, scoreMult: Float) {
+        slamArmed = false
+        wasFastFalling = false
+        val isGolem = effectiveHeroPerk() == HeroId.GOLEM
+        val baseRadius = if (isGolem) GOLEM_SLAM_RADIUS else GROUND_SLAM_RADIUS
+        val hasShockwave = hasRelic(RelicId.SHOCKWAVE_SLAM)
+        val radius = baseRadius * (if (hasShockwave) 2f else 1f)
+        val cx = playerX + playerWidth * 0.5f
+
+        slamShockwaveTimer = GROUND_SLAM_SHOCKWAVE_DURATION
+        slamShockwaveRadius = radius
+        slamShockwaveX = cx
+        slamShockwaveY = surfaceY
+        screenShake = max(screenShake, 5.5f)
+        playerScaleX = 1.38f
+        playerScaleY = 0.66f
+
+        val stompBase = if (effectiveHeroPerk() == HeroId.STRIDE) STRIDE_STOMP_BASE_POINTS else STOMP_BASE_POINTS
+        for (i in hazards.lastIndex downTo 0) {
+            val h = hazards[i]
+            if (h.defeated || h.type != HazardType.HOPPER) continue
+            val hCx = h.x + h.width * 0.5f
+            if (abs(hCx - cx) <= radius) {
+                h.defeated = true
+                h.stomped = true
+                h.vy = -170f
+                stomps++
+                runSlamKos++
+                bumpCombo()
+                val pts = (stompBase * scoreMult).toInt()
+                score += pts
+                spawnDust(hCx, h.y + h.height * 0.5f, 10, 0xFFE89848.toInt())
+                addFloatingText(h.x, h.y - 10f, "+$pts SLAM!", 0xFFE89848.toInt())
+                onEnemyStomped(h, scoreMult)
+            }
+        }
+
+        for (i in 0 until platforms.size) {
+            val plat = platforms[i]
+            if (plat.collapsed || plat.kind != PlatformKind.CRUMBLING) continue
+            val platCx = plat.x + plat.width * 0.5f
+            if (abs(platCx - cx) <= radius + plat.width * 0.5f && abs(plat.y - surfaceY) <= 18f) {
+                shatterCrumblingPlatform(plat)
+            }
+        }
+
+        if (hasShockwave) {
+            val radiusSq = radius * radius
+            for (i in bossProjectiles.lastIndex downTo 0) {
+                val pr = bossProjectiles[i]
+                val dx = pr.x - cx
+                val dy = pr.y - surfaceY
+                if (dx * dx + dy * dy <= radiusSq) {
+                    spawnDust(pr.x, pr.y, 8, 0xFFFFA848.toInt())
+                    bossProjectiles.removeAt(i)
+                }
+            }
+        }
+
+        val slamColor = if (isGolem) 0xFFE89848.toInt() else 0xFFFFC858.toInt()
+        spawnDust(cx, surfaceY, 14, slamColor)
+        addFloatingText(playerX + 4f, surfaceY - 24f, if (isGolem) "HEAVY SLAM!" else "SLAM!", slamColor)
+        feedback.onGroundSlam()
+    }
+
+    private fun onEnemyStomped(stompedHazard: HazardEntity, scoreMult: Float) {
+        if (hasRelic(RelicId.VAMPIRIC_BOOTS)) {
+            vampiricStompCounter++
+            if (vampiricStompCounter >= 5) {
+                vampiricStompCounter -= 5
+                if (hp < maxHp) {
+                    hp++
+                    addFloatingText(playerX + 4f, playerY - 18f, "+1 VAMP HP!", 0xFFFF4878.toInt())
+                } else {
+                    hasShield = true
+                    addFloatingText(playerX + 4f, playerY - 18f, "VAMP SHIELD!", 0xFFFF4878.toInt())
+                }
+                feedback.onPowerUp()
+            }
+        }
+
+        if (hasRelic(RelicId.CHAIN_LIGHTNING)) {
+            val srcX = stompedHazard.x + stompedHazard.width * 0.5f
+            val srcY = stompedHazard.y + stompedHazard.height * 0.5f
+            val maxDistSq = CHAIN_LIGHTNING_RADIUS * CHAIN_LIGHTNING_RADIUS
+            var nearest: HazardEntity? = null
+            var nearestDistSq = Float.MAX_VALUE
+            for (i in 0 until hazards.size) {
+                val h = hazards[i]
+                if (h === stompedHazard || h.defeated || h.stomped) continue
+                if (h.x + h.width <= 0f || h.x >= worldWidth) continue
+                val dx = (h.x + h.width * 0.5f) - srcX
+                val dy = (h.y + h.height * 0.5f) - srcY
+                val dSq = dx * dx + dy * dy
+                if (dSq <= maxDistSq && dSq < nearestDistSq) {
+                    nearestDistSq = dSq
+                    nearest = h
+                }
+            }
+            if (nearest != null) {
+                nearest.defeated = true
+                nearest.stomped = true
+                nearest.vy = -170f
+                val tx = nearest.x + nearest.width * 0.5f
+                val ty = nearest.y + nearest.height * 0.5f
+                voltArcTimer = VOLT_ARC_DURATION
+                voltArcTargetX = tx
+                voltArcTargetY = ty
+                val zapPts = (60f * scoreMult).toInt()
+                score += zapPts
+                spawnDust(tx, ty, 10, 0xFF58E8FF.toInt())
+                addFloatingText(tx, nearest.y - 10f, "+$zapPts ZAP!", 0xFF58E8FF.toInt())
+                feedback.onZap()
+            }
+        }
+    }
+
     private fun updatePets(dt: Float, scoreMult: Float) {
+        val petCdMult = if (hasRelic(RelicId.PET_OVERCLOCK)) PET_OVERCLOCK_CD_MULT else 1f
+
         // Mini Dragon Pet: zaps 1 visible hazard ahead every 20s for +75 ZAP!
         if (pet == PetId.DRAGON) {
             dragonZapTimer -= dt
@@ -908,7 +1418,7 @@ class GameEngine(private val feedback: EngineFeedback) {
                     target.defeated = true
                     target.stomped = true
                     target.vy = -190f
-                    dragonZapTimer = DRAGON_ZAP_COOLDOWN
+                    dragonZapTimer = DRAGON_ZAP_COOLDOWN * petCdMult
                     dragonBeamTimer = DRAGON_BEAM_DURATION
                     dragonBeamTargetX = target.x + target.width / 2f
                     dragonBeamTargetY = target.y + target.height / 2f
@@ -926,7 +1436,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         if (pet == PetId.REINDEER) {
             reindeerGiftTimer -= dt
             if (reindeerGiftTimer <= 0f) {
-                reindeerGiftTimer = REINDEER_GIFT_COOLDOWN
+                reindeerGiftTimer = REINDEER_GIFT_COOLDOWN * petCdMult
                 val dropX = min(worldWidth - 22f, playerX + 115f)
                 collectibles.add(
                     CollectibleEntity(
@@ -939,6 +1449,51 @@ class GameEngine(private val feedback: EngineFeedback) {
                 spawnDust(playerX - 10f, playerY - 4f, 10, 0xFFFF4858.toInt())
                 addFloatingText(playerX + 10f, playerY - 18f, "RUDOLPH GIFT!", 0xFFFFE05C.toInt())
                 feedback.onCoin(2)
+            }
+        }
+
+        // Cyber Cat Pet: parries 1 incoming boss projectile every 14s for +60 PARRY!
+        if (pet == PetId.CYBER_CAT) {
+            cyberCatParryTimer -= dt
+            if (cyberCatParryTimer <= 0f) {
+                var targetIdx = -1
+                var bestX = Float.MAX_VALUE
+                for (i in 0 until bossProjectiles.size) {
+                    val pr = bossProjectiles[i]
+                    if (pr.x >= playerX - 8f && pr.x < worldWidth && pr.x < bestX) {
+                        bestX = pr.x
+                        targetIdx = i
+                    }
+                }
+                if (targetIdx >= 0) {
+                    val pr = bossProjectiles.removeAt(targetIdx)
+                    cyberCatParryTimer = CYBER_CAT_PARRY_COOLDOWN * petCdMult
+                    cyberCatParryFxTimer = 0.28f
+                    cyberCatParryTargetX = pr.x
+                    cyberCatParryTargetY = pr.y
+                    bumpCombo()
+                    val pts = (60f * scoreMult).toInt()
+                    score += pts
+                    spawnDust(pr.x, pr.y, 12, 0xFF68F0D8.toInt())
+                    addFloatingText(pr.x, pr.y - 10f, "+$pts PARRY!", 0xFF68F0D8.toInt())
+                    feedback.onZap()
+                }
+            }
+        }
+
+        // Phoenix Pet: unleashes a Solar Flame Orb every 18s (+2.0s combo timer + 4.0s magnet surge +50 SOLAR!)
+        if (pet == PetId.PHOENIX) {
+            phoenixOrbTimer -= dt
+            if (phoenixOrbTimer <= 0f) {
+                phoenixOrbTimer = PHOENIX_ORB_COOLDOWN * petCdMult
+                phoenixOrbFxTimer = 0.45f
+                comboTimer += 2.0f
+                magnetTimer = max(magnetTimer, 4.0f)
+                val pts = (50f * scoreMult).toInt()
+                score += pts
+                spawnDust(playerX + 12f, playerY + 4f, 14, 0xFFFF8838.toInt())
+                addFloatingText(playerX + 8f, playerY - 16f, "+$pts SOLAR!", 0xFFFF8838.toInt())
+                feedback.onPowerUp()
             }
         }
     }
@@ -973,7 +1528,11 @@ class GameEngine(private val feedback: EngineFeedback) {
         }
     }
 
-    private fun applyLandingImpact(surfaceY: Float, maxExtraDust: Int) {
+    private fun applyLandingImpact(surfaceY: Float, maxExtraDust: Int, scoreMult: Float) {
+        if (slamArmed) {
+            triggerGroundSlam(surfaceY, scoreMult)
+            return
+        }
         val impact = ((playerVy - 140f) / 480f).coerceIn(0f, 1f)
         playerScaleX = 1.12f + impact * 0.24f
         playerScaleY = 0.88f - impact * 0.21f
@@ -983,7 +1542,7 @@ class GameEngine(private val feedback: EngineFeedback) {
 
     private fun bumpCombo() {
         combo = (combo + 1).coerceAtMost(COMBO_MAX)
-        comboTimer = COMBO_DURATION
+        comboTimer = COMBO_DURATION + (if (hasRelic(RelicId.COMBO_KEEPER)) COMBO_KEEPER_BONUS_SEC else 0f)
     }
 
     private fun spawnPlatform() {
@@ -1079,10 +1638,17 @@ class GameEngine(private val feedback: EngineFeedback) {
     private fun spawnCollectible() {
         val spawnX = worldWidth + 20f
         val roll = runRng.nextFloat()
-        if (roll < 0.82f) {
-            // Line or arc of 3 coins (45% chance of a Holiday Gift Box at center in Christmas theme)
+        val powerUpChance = if (hasRelic(RelicId.LUCKY_CLOVER)) (0.18f * 1.8f).coerceAtMost(0.50f) else 0.18f
+        if (roll < 1f - powerUpChance) {
+            // Line or arc of 3 coins (Lucky Clover boosts Gift Box chance 1.8x in Christmas & adds 15% chance in all themes)
             val baseY = groundY - (if (runRng.nextBoolean()) 22f else 54f)
-            val centerGift = christmasTheme && runRng.nextFloat() < 0.45f
+            val giftChance = when {
+                christmasTheme && hasRelic(RelicId.LUCKY_CLOVER) -> (0.45f * 1.8f).coerceAtMost(0.85f)
+                christmasTheme -> 0.45f
+                hasRelic(RelicId.LUCKY_CLOVER) -> 0.15f
+                else -> 0f
+            }
+            val centerGift = giftChance > 0f && runRng.nextFloat() < giftChance
             for (i in 0 until 3) {
                 val arc = if (i == 1) -8f else 0f
                 collectibles.add(
@@ -1201,6 +1767,8 @@ class GameEngine(private val feedback: EngineFeedback) {
                     }
                     onGround = false
                     onPlatform = false
+                    slamArmed = false
+                    wasFastFalling = false
                     playerVy = if (holdingJump) STOMP_HIGH_BOUNCE_VELOCITY else STOMP_BOUNCE_VELOCITY
                     jumpCutActive = false
                     airStompChain++
@@ -1208,7 +1776,7 @@ class GameEngine(private val feedback: EngineFeedback) {
                     stomps++
                     bumpCombo()
                     val chainMult = 1f + min(4, airStompChain - 1) * 0.25f
-                    val stompBase = if (hero == HeroId.STRIDE) STRIDE_STOMP_BASE_POINTS else STOMP_BASE_POINTS
+                    val stompBase = if (effectiveHeroPerk() == HeroId.STRIDE) STRIDE_STOMP_BASE_POINTS else STOMP_BASE_POINTS
                     val stompPts = stompBase * scoreMult * chainMult
                     score += stompPts
                     screenShake = 3.5f
@@ -1221,6 +1789,7 @@ class GameEngine(private val feedback: EngineFeedback) {
                     spawnDust(h.x + h.width / 2f, h.y, if (isChain) 14 else 10, stompColor)
                     addFloatingText(h.x, h.y - 10f, stompLabel, stompColor)
                     feedback.onStomp()
+                    onEnemyStomped(h, scoreMult)
                 } else {
                     damagePlayer()
                     if (phase != GamePhase.PLAYING) return
@@ -1236,13 +1805,15 @@ class GameEngine(private val feedback: EngineFeedback) {
                     val hzBottom = h.y + h.height - 2f
                     val jumpGap = hzTop - pBottom
                     val duckGap = pTop - hzBottom
-                    val closeJump = !onGround && jumpGap in 0f..CLOSE_CALL_JUMP_MARGIN
-                    val closeDuck = ducking && h.type == HazardType.SWOOPER && duckGap in 0f..CLOSE_CALL_DUCK_MARGIN
+                    val extraMargin = if (hasRelic(RelicId.CLOSE_CALL_KING)) CLOSE_CALL_KING_EXTRA_MARGIN else 0f
+                    val closeJump = !onGround && jumpGap in 0f..(CLOSE_CALL_JUMP_MARGIN + extraMargin)
+                    val closeDuck = ducking && h.type == HazardType.SWOOPER && duckGap in 0f..(CLOSE_CALL_DUCK_MARGIN + extraMargin)
                     if (closeJump || closeDuck) {
                         h.nearMissAwarded = true
                         closeCalls++
                         bumpCombo()
-                        val pts = (CLOSE_CALL_BONUS_POINTS * scoreMult).toInt()
+                        val closeCallMult = if (hasRelic(RelicId.CLOSE_CALL_KING)) 2f else 1f
+                        val pts = (CLOSE_CALL_BONUS_POINTS * closeCallMult * scoreMult).toInt()
                         score += pts
                         spawnDust(playerX + playerWidth * 0.5f, if (closeDuck) pTop else pBottom, 8, 0xFF58F0FF.toInt())
                         addFloatingText(playerX + 4f, playerY - 12f, "CLOSE CALL! +$pts", 0xFF58F0FF.toInt())
@@ -1253,7 +1824,13 @@ class GameEngine(private val feedback: EngineFeedback) {
         }
     }
 
-    private fun updateBoss(dt: Float, scoreMult: Float, prevBottom: Float, preClampVy: Float) {
+    private fun updateBoss(
+        dt: Float,
+        scoreMult: Float,
+        prevBottom: Float,
+        preClampVy: Float,
+        wasSlamArmedThisFrame: Boolean,
+    ) {
         // Always update active boss projectiles even if boss just got KO'd
         val pH = currentPlayerHeight()
         val pLeft = playerX + 3f
@@ -1327,7 +1904,13 @@ class GameEngine(private val feedback: EngineFeedback) {
         if (overlap) {
             val isStomp = preClampVy > 0f && prevBottom <= boss.y + boss.height * 0.55f
             if (isStomp || turboTimer > 0f) {
-                boss.hp--
+                val isGroundedBoss = boss.kind == BossKind.IRON_BEETLE ||
+                    boss.kind == BossKind.SAND_GOLEM ||
+                    boss.kind == BossKind.FROST_KRAMPUS
+                val slamHit = isStomp && (slamArmed || wasSlamArmedThisFrame) && isGroundedBoss
+                val glassCannonHit = isStomp && hasRelic(RelicId.GLASS_CANNON)
+                val bossDamage = if (slamHit || glassCannonHit) 2 else 1
+                boss.hp -= bossDamage
                 boss.hurtFlash = 0.25f
                 boss.charging = false
                 boss.telegraphing = false
@@ -1341,6 +1924,8 @@ class GameEngine(private val feedback: EngineFeedback) {
                 onGround = false
                 onPlatform = false
                 jumpCutActive = false
+                slamArmed = false
+                wasFastFalling = false
                 airStompChain++
                 jumpsRemaining = maxJumps - 1
                 invulnTimer = max(invulnTimer, BOSS_STOMP_GRACE_INVULN) // Grace invuln prevents phantom contact damage on bounce-up!
@@ -1348,8 +1933,18 @@ class GameEngine(private val feedback: EngineFeedback) {
                 hitstopTimer = BOSS_HITSTOP_SEC
                 bumpCombo()
                 spawnDust(boss.x + boss.width / 2f, boss.y, 12, 0xFFFFE05C.toInt())
+                if (slamHit) {
+                    val isGolem = effectiveHeroPerk() == HeroId.GOLEM
+                    val baseRadius = if (isGolem) GOLEM_SLAM_RADIUS else GROUND_SLAM_RADIUS
+                    slamShockwaveTimer = GROUND_SLAM_SHOCKWAVE_DURATION
+                    slamShockwaveRadius = baseRadius * (if (hasRelic(RelicId.SHOCKWAVE_SLAM)) 2f else 1f)
+                    slamShockwaveX = boss.x + boss.width * 0.5f
+                    slamShockwaveY = boss.y
+                    feedback.onGroundSlam()
+                }
                 if (boss.hp <= 0) {
                     bossesDefeated++
+                    if (slamHit) runSlamKos++
                     if (boss.kind == BossKind.FROST_KRAMPUS) {
                         krampusDefeatedThisRun = true
                         for (g in 0 until 2) {
@@ -1367,6 +1962,10 @@ class GameEngine(private val feedback: EngineFeedback) {
                     runCoins += BOSS_KO_COIN_REWARD
                     totalCoins += BOSS_KO_COIN_REWARD
                     if (hp < maxHp) hp++ else hasShield = true
+                    triggerEmote(customHero.emote)
+                    if (activeRelics.size < RelicId.entries.size) {
+                        pendingRelicDraftTimer = RELIC_DRAFT_DELAY_SEC
+                    }
                     addFloatingText(boss.x - 10f, boss.y - 16f, "+500 BOSS KO! +25C", 0xFFFFE05C.toInt(), 1.4f)
                     spawnDust(boss.x + boss.width / 2f, boss.y + boss.height / 2f, 22, boss.kind.accentColor)
                     activeBoss = null
@@ -1375,7 +1974,8 @@ class GameEngine(private val feedback: EngineFeedback) {
                     nextBossTime = elapsed + (if (mode == GameMode.BOSS_RUSH) BOSS_RUSH_RESPAWN_DELAY_SEC else BOSS_NORMAL_INTERVAL_SEC)
                     feedback.onBossKo()
                 } else {
-                    addFloatingText(boss.x, boss.y - 12f, "BOSS HIT!", 0xFF78E8FF.toInt())
+                    val hitLabel = if (bossDamage >= 2) "CRIT HIT! -$bossDamage" else "BOSS HIT!"
+                    addFloatingText(boss.x, boss.y - 12f, hitLabel, if (bossDamage >= 2) 0xFFFFB848.toInt() else 0xFF78E8FF.toInt())
                     feedback.onStomp()
                 }
             } else {
@@ -1387,6 +1987,9 @@ class GameEngine(private val feedback: EngineFeedback) {
     private fun updateCollectibles(dt: Float, scoreMult: Float) {
         val pCx = playerX + playerWidth / 2f
         val pCy = playerY + currentPlayerHeight() / 2f
+        val midasMult = if (hasRelic(RelicId.MIDAS_MAGNET)) MIDAS_COIN_SCORE_MULT else 1f
+        val midasExtraRadius = if (hasRelic(RelicId.MIDAS_MAGNET)) MIDAS_MAGNET_EXTRA_RADIUS else 0f
+        val foxRadius = FOX_PET_MAGNET_RADIUS * (if (hasRelic(RelicId.PET_OVERCLOCK)) PET_OVERCLOCK_FOX_MULT else 1f)
 
         for (i in collectibles.lastIndex downTo 0) {
             val c = collectibles[i]
@@ -1394,13 +1997,14 @@ class GameEngine(private val feedback: EngineFeedback) {
             c.x -= currentSpeed * dt
 
             if (c.type == CollectibleType.COIN || c.type == CollectibleType.GIFT) {
-                val pullRadius = when {
+                val basePull = when {
                     magnetTimer > 0f -> MAGNET_POWERUP_RADIUS
-                    pet == PetId.FOX -> FOX_PET_MAGNET_RADIUS
+                    pet == PetId.FOX -> foxRadius
                     gadgetMagnetActive -> GADGET_MAGNET_RADIUS
-                    hero == HeroId.LILY -> LILY_AURA_RADIUS
+                    effectiveHeroPerk() == HeroId.LILY -> LILY_AURA_RADIUS
                     else -> 0f
                 }
+                val pullRadius = basePull + midasExtraRadius
                 if (pullRadius > 0f) {
                     val dx = pCx - c.x
                     val dy = pCy - c.y
@@ -1425,7 +2029,7 @@ class GameEngine(private val feedback: EngineFeedback) {
                         runCoins += gain
                         totalCoins += gain
                         bumpCombo()
-                        score += 15f * scoreMult * coinValueMult
+                        score += 15f * scoreMult * coinValueMult * midasMult
                         spawnDust(c.x, c.y, 5, 0xFFFFD838.toInt())
                         feedback.onCoin(combo)
                     }
@@ -1434,7 +2038,7 @@ class GameEngine(private val feedback: EngineFeedback) {
                         runCoins += gain
                         totalCoins += gain
                         bumpCombo()
-                        val pts = (75f * scoreMult * coinValueMult).toInt()
+                        val pts = (75f * scoreMult * coinValueMult * midasMult).toInt()
                         score += pts
                         spawnDust(c.x, c.y, 10, 0xFFFF4858.toInt())
                         spawnDust(c.x, c.y, 6, 0xFF48E088.toInt())
@@ -1479,14 +2083,24 @@ class GameEngine(private val feedback: EngineFeedback) {
 
     private fun damagePlayer() {
         if (invulnTimer > 0f || turboTimer > 0f) return
-        combo = 1
-        comboTimer = 0f
+        if (hasRelic(RelicId.COMBO_KEEPER)) {
+            combo = max(1, combo / 2)
+            comboTimer = if (combo > 1) max(comboTimer, 2.0f) else 0f
+        } else {
+            combo = 1
+            comboTimer = 0f
+        }
         airStompChain = 0
         if (hasShield) {
             hasShield = false
             invulnTimer = SHIELD_INVULN_DURATION + invulnBonusSec
             hurtBlinkTimer = invulnTimer
             screenShake = 5f
+            if (hasRelic(RelicId.CHRONO_SHIELD)) {
+                slowMoTimer = max(slowMoTimer, CHRONO_SHIELD_SLOW_MO_SEC)
+                bossProjectiles.clear()
+                addFloatingText(playerX, playerY - 22f, "CHRONO SLOW!", 0xFF78A8FF.toInt())
+            }
             spawnDust(playerX + 10f, playerY + 10f, 12, 0xFF58E8FF.toInt())
             addFloatingText(playerX, playerY - 12f, "SHIELD SAVED!", 0xFF58E8FF.toInt())
             feedback.onHit()
@@ -1533,6 +2147,11 @@ class GameEngine(private val feedback: EngineFeedback) {
                 winterTheme = winterTheme,
                 themeMode = themeMode,
                 krampusDefeated = krampusDefeatedThisRun,
+                activeRelics = activeRelics.toList(),
+                dashes = runDashes,
+                slamKos = runSlamKos,
+                challengeCode = activeChallenge?.let { ChallengeCodec.encode(it) },
+                challengeBeaten = challengeBeaten,
             )
             lastRun = snap
             phase = GamePhase.GAME_OVER
@@ -1739,12 +2358,40 @@ class GameEngine(private val feedback: EngineFeedback) {
         const val GADGET_MAGNET_RADIUS = 80f
         const val LILY_AURA_RADIUS = 58f
 
+        // v5.0 Movement Tech (Air Dash & Ground Slam) & Emote constants — synced with Web src/game/constants.ts
+        const val AIR_DASH_DURATION = 0.16f
+        const val AIR_DASH_COOLDOWN = 2.80f
+        const val AIR_DASH_SPEED_BOOST = 220f
+        const val GROUND_SLAM_MIN_DROP_PX = 42f
+        const val GROUND_SLAM_RADIUS = 46f
+        const val GOLEM_SLAM_RADIUS = 68f
+        const val GROUND_SLAM_SHOCKWAVE_DURATION = 0.28f
+        const val VOLT_ARC_DURATION = 0.24f
+        const val EMOTE_DURATION = 0.90f
+        const val RELIC_DRAFT_DELAY_SEC = 0.55f
+
+        // v5.0 Relic tuning constants
+        const val CHAIN_LIGHTNING_RADIUS = 140f
+        const val MIDAS_MAGNET_EXTRA_RADIUS = 50f
+        const val MIDAS_COIN_SCORE_MULT = 1.35f
+        const val CHRONO_SHIELD_SLOW_MO_SEC = 3.0f
+        const val BOUNCY_SOLE_JUMP_MULT = 1.14f
+        const val BOUNCY_SOLE_SPRING_MULT = 1.30f
+        const val CLOSE_CALL_KING_EXTRA_MARGIN = 6f
+        const val PET_OVERCLOCK_CD_MULT = 0.65f
+        const val PET_OVERCLOCK_FOX_MULT = 1.30f
+        const val COMBO_KEEPER_BONUS_SEC = 2.0f
+
         // Pet companion cooldowns
         private const val DRAGON_INITIAL_ZAP_DELAY = 12f
         private const val DRAGON_ZAP_COOLDOWN = 20f
         private const val DRAGON_BEAM_DURATION = 0.28f
         private const val REINDEER_INITIAL_GIFT_DELAY = 10f
         private const val REINDEER_GIFT_COOLDOWN = 15f
+        private const val CYBER_CAT_INITIAL_PARRY_DELAY = 8f
+        const val CYBER_CAT_PARRY_COOLDOWN = 14f
+        private const val PHOENIX_INITIAL_ORB_DELAY = 12f
+        const val PHOENIX_ORB_COOLDOWN = 18f
 
         // Stomp, boss & damage tuning
         private const val STOMP_BASE_POINTS = 50f
@@ -1773,6 +2420,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         const val MAX_PARTICLES = 96
         const val MAX_FLOATING_TEXTS = 24
         private val TURBO_TRAIL_COLORS = intArrayOf(0xFFFFFFFF.toInt(), 0xFFFFE848.toInt(), 0xFFFF9820.toInt())
+        private val DASH_TRAIL_COLORS = intArrayOf(0xFFFFFFFF.toInt(), 0xFF58E8FF.toInt(), 0xFF78A8FF.toInt())
         private val CLASSIC_BOSSES = listOf(
             BossKind.IRON_BEETLE,
             BossKind.SAND_GOLEM,

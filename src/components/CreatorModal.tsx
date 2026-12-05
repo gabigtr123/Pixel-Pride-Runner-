@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import {
+  EMOTE_OPTIONS,
   HAIR_OPTIONS,
+  HERO_PERK_OPTIONS,
   isOptionUnlocked,
   OUTFIT_OPTIONS,
   PRESET_NAMES,
@@ -9,6 +11,7 @@ import {
   type CareerStats,
   type ColorOption,
 } from '../game/creator';
+import { getHeroPrice, isHeroUnlocked, type ShopState } from '../game/shop';
 import type { CharacterGender, CustomCharacterConfig } from '../game/types';
 import { CharacterPreviewIcon } from './PixelIcons';
 
@@ -16,6 +19,7 @@ interface CreatorModalProps {
   open: boolean;
   config: CustomCharacterConfig;
   stats: CareerStats;
+  shop: ShopState;
   onChange: (next: CustomCharacterConfig) => void;
   onSaveAndUse: () => void;
   onClose: () => void;
@@ -89,6 +93,7 @@ export function CreatorModal({
   open,
   config,
   stats,
+  shop,
   onChange,
   onSaveAndUse,
   onClose,
@@ -97,9 +102,14 @@ export function CreatorModal({
 
   if (!open) return null;
 
-  const lockedItems = [...HAIR_OPTIONS, ...SCARF_OPTIONS, ...OUTFIT_OPTIONS].filter(
-    (opt) => !isOptionUnlocked(opt, stats),
+  const unlockableCosmetics = [...HAIR_OPTIONS, ...SCARF_OPTIONS, ...OUTFIT_OPTIONS].filter(
+    (opt) => Boolean(opt.unlock),
   );
+  const lockedItems = unlockableCosmetics.filter((opt) => !isOptionUnlocked(opt, stats));
+  const activePerkId = config.perkHeroId ?? 'stride';
+  const activePerk =
+    HERO_PERK_OPTIONS.find((p) => p.id === activePerkId) ?? HERO_PERK_OPTIONS[0];
+  const activeEmoteId = config.emote ?? 'salute';
 
   const handleGenderChange = (gender: CharacterGender) => {
     const currentIsPreset =
@@ -140,8 +150,8 @@ export function CreatorModal({
             >
               HERO CREATOR
             </h2>
-            <p className="font-pixel-ui text-[10px] text-[#78F0A8] mt-0.5">
-              PERK: +15% COIN &amp; STOMP BONUS
+            <p className="font-pixel-ui text-[10px] text-[#78F0A8] mt-0.5 truncate">
+              PERK: {activePerk.perk} ({activePerk.name})
             </p>
           </div>
           <button
@@ -229,8 +239,87 @@ export function CreatorModal({
           </div>
         )}
 
-        {/* Scrollable Swatches & Unlocks */}
+        {/* Scrollable Swatches, Passive Perk, Victory Emote & Unlocks */}
         <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-3 pr-0.5">
+          {/* Inherited Passive Perk (Hero Creator v2) */}
+          <div className="flex flex-col gap-1.5" data-testid="creator-perk-section">
+            <span className="font-pixel-display text-[9px] text-[#78F0A8] tracking-wider">
+              PASSIVE PERK (INHERIT FROM UNLOCKED HERO)
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {HERO_PERK_OPTIONS.map((opt) => {
+                const unlocked = isHeroUnlocked(shop, opt.id);
+                const selected = activePerkId === opt.id;
+                const price = getHeroPrice(opt.id);
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={selected}
+                    aria-disabled={!unlocked}
+                    data-testid={`creator-perk-${opt.id}`}
+                    onClick={() => {
+                      if (unlocked) {
+                        setLockedHint(null);
+                        onChange({ ...config, perkHeroId: opt.id });
+                      } else {
+                        setLockedHint(
+                          `🔒 Unlock ${opt.name} in Pixel Shop (${price}C) to inherit ${opt.perk}`,
+                        );
+                      }
+                    }}
+                    className={`px-2 py-1.5 border-2 flex flex-col items-start text-left ${
+                      selected
+                        ? 'bg-[#1B3444] border-[#78F0A8] text-[#E8FFF2] cursor-pointer'
+                        : unlocked
+                          ? 'bg-[#12162D] border-[#3A467A] text-[#D8E2FA] hover:border-[#F8F6EE] cursor-pointer'
+                          : 'bg-[#0F1224] border-[#2C355C] text-[#98A6CE] cursor-not-allowed'
+                    }`}
+                  >
+                    <span className="font-pixel-display text-[8px] whitespace-nowrap">
+                      {unlocked ? opt.perk : `🔒 ${opt.perk}`}
+                    </span>
+                    <span className="font-pixel-ui text-[9px] text-[#A2B4DC] whitespace-nowrap">
+                      {opt.name}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Victory Emote (Hero Creator v2) */}
+          <div className="flex flex-col gap-1.5" data-testid="creator-emote-section">
+            <span className="font-pixel-display text-[9px] text-[#78E8FF] tracking-wider">
+              VICTORY EMOTE (PLAYS ON BOSS KO)
+            </span>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {EMOTE_OPTIONS.map((em) => {
+                const selected = activeEmoteId === em.id;
+                return (
+                  <button
+                    key={em.id}
+                    type="button"
+                    aria-pressed={selected}
+                    data-testid={`creator-emote-${em.id}`}
+                    onClick={() => {
+                      setLockedHint(null);
+                      onChange({ ...config, emote: em.id });
+                    }}
+                    className={`px-2 py-1.5 border-2 flex items-center justify-center gap-1 cursor-pointer ${
+                      selected
+                        ? 'bg-[#293568] border-[#FFE05C] text-[#FFF4A8]'
+                        : 'bg-[#12162D] border-[#3A467A] text-[#D8E2FA] hover:border-[#F8F6EE]'
+                    }`}
+                  >
+                    <span aria-hidden="true">{em.icon}</span>
+                    <span className="font-pixel-ui text-[9px] whitespace-nowrap">{em.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <SwatchSection
             title="SKIN TONE"
             options={SKIN_OPTIONS}
@@ -280,7 +369,8 @@ export function CreatorModal({
           {lockedItems.length > 0 && (
             <div className="bg-[#12162D] border-2 border-[#303A68] p-2.5 flex flex-col gap-1.5">
               <span className="font-pixel-display text-[9px] text-[#FFE05C]">
-                MISSION UNLOCKS ({6 - lockedItems.length}/6)
+                MISSION UNLOCKS ({unlockableCosmetics.length - lockedItems.length}/
+                {unlockableCosmetics.length})
               </span>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
                 {lockedItems.map((item) => {

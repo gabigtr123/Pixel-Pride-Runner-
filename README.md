@@ -5,7 +5,7 @@
 <h1 align="center">PIXEL STRIDE</h1>
 
 <p align="center">
-  <strong>A fast-paced 8-bit endless runner for Android and Web — featuring 6 playable heroes, a custom Hero Creator, pets, mini-bosses, dynamic weather, and retro chiptune music.</strong>
+  <strong>A fast-paced 8-bit endless runner for Android 15+ and Web — featuring 8 playable heroes, Hero Creator v2, 6 pets, 5 mini-bosses, 12 roguelite Relics, Air Dash &amp; Ground Slam tech, Offline Challenge Codes, dynamic weather, and retro chiptune music.</strong>
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 | Platform | Download | Notes |
 | :--- | :--- | :--- |
 | **F-Droid (Android)** | [Add Official F-Droid Repo](https://gabigtr123.github.io/Pixel-Pride-Runner-/fdroid/) | 1-tap setup & QR code for automatic Android updates via **F-Droid**, **Droid-ify**, or **Obtainium** |
-| **Android (Direct APK)** | [Download Latest APK (`v4.6.0`)](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest) | Lightweight **~785 KB** native Kotlin app (Android 8–17) |
+| **Android (Direct APK)** | [Download Latest APK (`v5.0.0`)](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest) | Ultra-lightweight **~500 KB** native Kotlin app (Android 15+) |
 | **Web / Mobile Browser** | [Play Now](https://gabigtr123.github.io/Pixel-Pride-Runner-/) | Instant play in any browser; installable as a PWA for offline play |
 | **Static Web Bundle** | [Download Web ZIP](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest) | Self-hostable bundle for Netlify, Vercel, or any static server |
 
@@ -41,12 +41,14 @@
 
 ## Features
 
-- **6 Playable Heroes & Hero Creator** — Run as **Stride**, **Lily**, **Pixel Knight** (4 Hearts), **Shadow Ninja** (Smoke Dash double jump), **Astro Bot** (mid-air glide), or design your own **Custom Hero** with customizable style, skin tone, hair, tunic, scarf, and boots.
-- **Pixel Shop & Companions** — Unlock hats, capes, jetpacks, angel wings, runner trails, permanent upgrades, and 3 loyal pets (**Pixel Fox**, **Frost Owl**, and **Mini Dragon**), plus equippable gadgets like Triple Jump and Second Wind.
-- **4 Game Modes & Mini-Bosses** — Play **Endless**, **Daily Seed**, **Hardcore** (1 HP, 2× rewards), or **Boss Rush**, and battle 4 retro mini-bosses (**Iron Beetle**, **Sand Golem**, **Neon Drone**, **Crystal Wyrm**).
-- **Dynamic Worlds & Live Weather** — Dash across 5 handcrafted pixel worlds and 7 biomes with a full Day/Night cycle, a **Winter Wonderland** theme, and optional real-time local weather sync.
-- **Trophies & Shareable Run Cards** — Unlock 12 achievements, complete Daily Quests for 7-day streak bonuses, and export `640×900` trading-card Run Cards as PNGs.
-- **Retro Chiptune Soundtrack** — Procedural biome music, boss themes, crisp SFX, and full English / Romanian (`EN` / `RO`) support.
+- **8 Playable Heroes & Hero Creator v2** — Run as **Stride** (+25% Stomp), **Lily** (Coin Aura), **Sir Pixel** (4 Hearts), **Shadow Ninja** (Smoke Dash double jump), **Astro Bot** (Low-G mid-air glide), **Volt Spark** (Shock Dash zap), **Terra Golem** (4 Hearts + Heavy Ground Slam), or design your own **Custom Hero** with inherited **Passive Perks**, **Victory Emotes**, and career-unlocked styles.
+- **Roguelite Relic Draft ("Relic Rush")** — Defeating any Mini-Boss opens a 3-card **Relic Draft** from 12 run-defining Relics (such as *Vampiric Boots*, *Chain Lightning*, *Zero-G Thrusters*, *Glass Cannon*, *Chrono Shield*, and *Shockwave Slam*) that stack across your run.
+- **Air Dash & Ground Slam Movement Tech** — Burst forward with invulnerable **Air Dashes** (`Shift`/`X`/`R1`/Swipe Right) to thread boss orbs and gaps, or trigger a mid-air **Ground Slam** (`↓`/`S`/`B`/Swipe Down) to unleash an area shockwave that flattens nearby hazards.
+- **Pixel Shop & 6 Pet Companions** — Unlock hats, capes, jetpacks, angel wings, runner trails, permanent upgrades, equippable gadgets (Triple Jump, Auto-Shield, Second Wind), and 6 loyal pets: **Pixel Fox**, **Frost Owl**, **Cyber Cat** (parries boss orbs), **Rudolph**, **Phoenix** (flame orbs), and **Mini Dragon**.
+- **4 Game Modes & 5 Mini-Bosses** — Play **Endless**, **Daily Seed**, **Hardcore** (1 HP, 2× rewards), or **Boss Rush**, and battle 5 retro mini-bosses (**Iron Beetle**, **Sand Golem**, **Neon Drone**, **Crystal Wyrm**, and **Frost Krampus**) with enraged energy/frost projectile barrages.
+- **Offline Cross-Platform Challenge Codes** — Copy any run as a compact `PS5C-...` Challenge Code from Pause or Game Over and share it with Android or Web friends to race the exact same seeded obstacles, bosses, and Relic rolls completely offline.
+- **Dynamic Worlds, Live Weather & 16 Trophies** — Dash across 5 handcrafted pixel worlds (including **Cyber Neon Skyway**) and 7 biomes with a full Day/Night cycle, **Winter** & **Christmas** themes, optional live local weather sync, **16 Trophy Room achievements**, Daily Quests, and exportable `640×900` trading-card Run Cards.
+- **Retro Chiptune Soundtrack** — Procedural 7-biome synthwave & chiptune music, boss themes, crisp SFX, and full English / Romanian (`EN` / `RO`) support.
 
 > 📖 **Want tips & boss strategies?** Read the [Player Guide](docs/GAME_GUIDE.md) · View the [Changelog](CHANGELOG.md) · Share your high scores in [Discussions](https://github.com/gabigtr123/Pixel-Pride-Runner-/discussions)!
 
@@ -56,8 +58,10 @@
 
 | Action | Keyboard / Gamepad | Touch |
 | :--- | :--- | :--- |
-| **Jump / Double / Triple Jump** | `Space`, `↑`, `W`, or `A` *(hold to jump higher)* | Tap screen, swipe up, or tap **JUMP** |
-| **Duck / Fast-Fall / Drop-Through** | `↓`, `S`, or `B` | Swipe down or hold **DUCK** |
+| **Jump / Double / Triple Jump / Glide** | `Space`, `↑`, `W`, or `A` *(hold to jump higher / Astro glide)* | Tap screen, swipe up, or tap **JUMP** |
+| **Air Dash** | `Shift`, `X`, `R1`, or Gamepad `X` | **Swipe Right** anywhere or tap **DASH** |
+| **Duck / Fast-Fall / Ground Slam** | `↓`, `S`, or `B` *(press mid-air to Ground Slam)* | Swipe down or hold **DUCK** |
+| **Relic Draft Selection** | `1`, `2`, `3` | Tap any Relic card |
 | **Pause / Back** | `P`, `Esc`, or `Start` | Tap **II** or tap outside any menu |
 | **Mute Audio** | `M` | Tap the sound icon |
 
@@ -91,7 +95,7 @@ npm run build    # Build production bundle to dist/
 ### Project Layout
 ```text
 Pixel-Pride-Runner-/
-├── android-native/    # Android app (Kotlin)
+├── android-native/    # Android 15+ native app (Kotlin)
 ├── src/               # Web & PWA app (React + TypeScript + Canvas)
 ├── public/            # PWA icons, manifest & Service Worker
 ├── assets/            # Banner artwork

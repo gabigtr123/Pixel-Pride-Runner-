@@ -21,6 +21,9 @@ export interface TrophyCareerStats {
   winterRuns: number;
   christmasRuns: number;
   krampusDefeated: number;
+  bestRunRelics: number;
+  totalDashes: number;
+  totalSlamKos: number;
 }
 
 export interface AchievementsStorageState {
@@ -123,6 +126,27 @@ export const ACHIEVEMENTS_CATALOG: AchievementDef[] = [
     icon: '🏆',
     rewardCoins: 150,
   },
+  {
+    id: 'relicHunter',
+    title: 'RELIC HUNTER',
+    desc: 'Collect 3 Relics in a single run',
+    icon: '💎',
+    rewardCoins: 100,
+  },
+  {
+    id: 'airDasher',
+    title: 'AIR DASHER',
+    desc: 'Perform 10 Air Dashes total',
+    icon: '⚡',
+    rewardCoins: 80,
+  },
+  {
+    id: 'slamMaster',
+    title: 'SLAM MASTER',
+    desc: 'KO 3 enemies with Ground Slam',
+    icon: '💥',
+    rewardCoins: 100,
+  },
 ];
 
 export function createDefaultTrophyStats(): TrophyCareerStats {
@@ -139,6 +163,9 @@ export function createDefaultTrophyStats(): TrophyCareerStats {
     winterRuns: 0,
     christmasRuns: 0,
     krampusDefeated: 0,
+    bestRunRelics: 0,
+    totalDashes: 0,
+    totalSlamKos: 0,
   };
 }
 
@@ -165,6 +192,9 @@ export function evaluateAchievements(
     isWinter: boolean;
     isChristmas?: boolean;
     krampusDefeated?: boolean;
+    relicsCollected?: number;
+    dashes?: number;
+    slamKos?: number;
   },
 ): { next: AchievementsStorageState; newlyUnlocked: AchievementDef[] } {
   const stats: TrophyCareerStats = lastRun
@@ -183,6 +213,12 @@ export function evaluateAchievements(
         christmasRuns:
           current.stats.christmasRuns + (lastRun.isChristmas && lastRun.score >= 1500 ? 1 : 0),
         krampusDefeated: current.stats.krampusDefeated + (lastRun.krampusDefeated ? 1 : 0),
+        bestRunRelics: Math.max(
+          current.stats.bestRunRelics ?? 0,
+          Math.max(0, Math.round(lastRun.relicsCollected ?? 0)),
+        ),
+        totalDashes: (current.stats.totalDashes ?? 0) + Math.max(0, Math.round(lastRun.dashes ?? 0)),
+        totalSlamKos: (current.stats.totalSlamKos ?? 0) + Math.max(0, Math.round(lastRun.slamKos ?? 0)),
       }
     : current.stats;
 
@@ -210,6 +246,9 @@ export function evaluateAchievements(
   check('stomp_hunter', stats.totalStomps >= 30);
   check('marathon_runner', stats.totalDistance >= 3000);
   check('high_roller', stats.bestScore >= 10000);
+  check('relicHunter', (stats.bestRunRelics ?? 0) >= 3);
+  check('airDasher', (stats.totalDashes ?? 0) >= 10);
+  check('slamMaster', (stats.totalSlamKos ?? 0) >= 3);
 
   if (!lastRun && newlyUnlocked.length === 0) {
     return { next: current, newlyUnlocked };
@@ -275,6 +314,9 @@ export function loadAchievementsState(): AchievementsStorageState {
         winterRuns: safeTrophyInt(parsed.stats?.winterRuns, 0),
         christmasRuns: safeTrophyInt(parsed.stats?.christmasRuns, 0),
         krampusDefeated: safeTrophyInt(parsed.stats?.krampusDefeated, 0),
+        bestRunRelics: safeTrophyInt(parsed.stats?.bestRunRelics, 0),
+        totalDashes: safeTrophyInt(parsed.stats?.totalDashes, 0),
+        totalSlamKos: safeTrophyInt(parsed.stats?.totalSlamKos, 0),
       },
     };
   } catch {

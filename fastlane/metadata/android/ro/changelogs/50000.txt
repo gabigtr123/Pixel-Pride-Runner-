@@ -1,0 +1,4 @@
+- Relic Rush: alege 1 din 3 Relicve deterministe (12 în total) după fiecare Boss KO, afișate în HUD și pe Run Card.
+- Mișcare nouă: Air Dash (Swipe Dreapta / DASH / Shift / R1) și Ground Slam cu undă de șoc (2x daune la boși, AoE pe Hopperi).
+- 2 Eroi noi (Volt Spark & Terra Golem), 2 Pet-uri noi (Cyber Cat & Solar Phoenix), Hero Creator v2 (perk-uri pasive & emote-uri) și 16 Trofee.
+- Coduri Challenge offline cross-platform (PS5C-) + paritate completă Web/Android.

@@ -1,8 +1,10 @@
 import { memo } from 'react';
 import { CYCLES_PER_LEVEL, LEVEL_NAMES } from '../game/constants';
+import { getRelicDef } from '../game/relics';
 import type { HudSnapshot, OrientationMode } from '../game/types';
 import {
   CoinIcon,
+  DashIcon,
   HeartSocketIcon,
   MagnetIcon,
   PauseIcon,
@@ -23,6 +25,7 @@ interface GameHudProps {
   onTouchJumpEnd: (pointerId: number) => void;
   onTouchDuckStart: (pointerId: number) => void;
   onTouchDuckEnd: (pointerId: number) => void;
+  onTouchDash: () => void;
 }
 
 export const GameHud = memo(function GameHud({
@@ -37,6 +40,7 @@ export const GameHud = memo(function GameHud({
   onTouchJumpEnd,
   onTouchDuckStart,
   onTouchDuckEnd,
+  onTouchDash,
 }: GameHudProps) {
   const isPortrait = orientation === 'portrait';
   const heartSlots = Array.from({ length: hud.maxHp }, (_, idx) => {
@@ -44,6 +48,24 @@ export const GameHud = memo(function GameHud({
     if (idx === hud.hp && hud.damageFlash) return 'cracked' as const;
     return 'empty' as const;
   });
+
+  const dashFillPct = hud.dashReady
+    ? 100
+    : Math.max(
+        0,
+        Math.min(
+          100,
+          Math.round(
+            (1 - hud.dashCooldown / Math.max(0.1, hud.dashMaxCooldown || 2.8)) * 100,
+          ),
+        ),
+      );
+
+  const challengeTarget = hud.activeChallenge?.targetScore ?? 0;
+  const challengePct =
+    challengeTarget > 0
+      ? Math.max(0, Math.min(100, Math.round((hud.score / challengeTarget) * 100)))
+      : 100;
 
   return (
     <div
@@ -76,6 +98,35 @@ export const GameHud = memo(function GameHud({
                   <span className="hidden md:inline"> · {hud.zoneName}</span>
                 </span>
 
+                {/* Compact Air Dash cooldown pip */}
+                <span
+                  data-testid="hud-dash-pip"
+                  aria-label={
+                    hud.dashReady
+                      ? 'Air Dash ready'
+                      : `Air Dash recharging ${hud.dashCooldown.toFixed(1)} seconds`
+                  }
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 border border-[#121324] whitespace-nowrap ${
+                    hud.dashReady
+                      ? 'bg-[#122C4A]/85 text-[#78F0FF]'
+                      : 'bg-[#141830]/75 text-[#8EA2CC]'
+                  }`}
+                >
+                  <DashIcon className={`w-3.5 h-3.5 shrink-0 ${hud.dashReady ? '' : 'opacity-50'}`} />
+                  <span className="font-pixel-display text-[8px] sm:text-[9px] tracking-wider">
+                    {hud.dashReady ? 'DASH' : `${hud.dashCooldown.toFixed(1)}S`}
+                  </span>
+                  <span className="w-7 h-1.5 bg-[#0B0E1D] border border-[#2C3A64] overflow-hidden inline-block">
+                    <span
+                      className="block h-full transition-[width] duration-75"
+                      style={{
+                        width: `${dashFillPct}%`,
+                        backgroundColor: hud.dashReady ? '#78F0FF' : '#4A6FA8',
+                      }}
+                    />
+                  </span>
+                </span>
+
                 {hud.shieldActive && (
                   <span className="inline-flex items-center gap-1 font-pixel-ui text-[11px] sm:text-xs text-[#78E8FF] pixel-text-shadow whitespace-nowrap">
                     <ShieldIcon className="w-4 h-4" />
@@ -104,10 +155,34 @@ export const GameHud = memo(function GameHud({
 
                 {hud.turboDashSeconds > 0 && (
                   <span className="inline-flex items-center gap-1 font-pixel-display text-[10px] sm:text-xs text-[#FFE848] pixel-text-shadow whitespace-nowrap">
-                    ⚡ DASH {hud.turboDashSeconds}S
+                    ⚡ TURBO {hud.turboDashSeconds}S
                   </span>
                 )}
               </div>
+
+              {/* Compact Active Relics pill tray */}
+              {hud.activeRelics.length > 0 && (
+                <div
+                  className="flex flex-wrap items-center gap-1 pt-0.5"
+                  data-testid="hud-relic-tray"
+                  aria-label={`Active relics: ${hud.activeRelics.length}`}
+                >
+                  {hud.activeRelics.map((relicId) => {
+                    const def = getRelicDef(relicId);
+                    return (
+                      <span
+                        key={relicId}
+                        title={`${def.name}: ${def.shortDesc}`}
+                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-[#101428]/85 border font-pixel-display text-[7px] sm:text-[8px] whitespace-nowrap"
+                        style={{ borderColor: def.accentColor, color: def.accentColor }}
+                      >
+                        <span aria-hidden="true">{def.icon}</span>
+                        <span>{def.badge}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Mobile-only compact utility buttons (40x40 touch targets; Restart lives safely inside Pause menu) */}
@@ -261,7 +336,33 @@ export const GameHud = memo(function GameHud({
           )
         )}
 
-        {hud.gameMode !== 'endless' && !hud.bossName && (
+        {/* Challenge Target Progress Bar */}
+        {hud.activeChallenge && (
+          <div
+            className={`self-center mt-1.5 flex items-center gap-2 px-2.5 py-1 border-2 ${
+              hud.challengeBeaten
+                ? 'bg-[#122C20]/90 border-[#78F0A8] text-[#78F0A8]'
+                : 'bg-[#141830]/85 border-[#58E8FF] text-[#E8FCFF]'
+            }`}
+            data-testid="challenge-target-bar"
+          >
+            <span className="font-pixel-display text-[8px] sm:text-[9px] tracking-wider whitespace-nowrap">
+              {hud.challengeBeaten
+                ? '★ CHALLENGE BEATEN! ★'
+                : `🎯 TARGET ${challengeTarget.toLocaleString()}`}
+            </span>
+            {!hud.challengeBeaten && (
+              <span className="w-16 sm:w-24 h-2 bg-[#0B0E1D] border border-[#304274] overflow-hidden inline-block">
+                <span
+                  className="block h-full bg-[#58E8FF] transition-[width] duration-100"
+                  style={{ width: `${challengePct}%` }}
+                />
+              </span>
+            )}
+          </div>
+        )}
+
+        {hud.gameMode !== 'endless' && !hud.bossName && !hud.activeChallenge && (
           <div className="self-center mt-1.5">
             <span className="font-pixel-display text-[8px] px-2 py-0.5 bg-[#141224]/75 border border-[#FFE05C] text-[#FFE05C] tracking-wider">
               {hud.gameMode === 'hardcore'
@@ -280,8 +381,8 @@ export const GameHud = memo(function GameHud({
         data-hidden={showTouchControls ? 'false' : 'true'}
         className={`touch-controls-bar pointer-events-auto touch-none select-none ${
           isPortrait
-            ? 'items-end justify-between pb-3 gap-4'
-            : 'items-end justify-end pb-1 gap-2.5'
+            ? 'items-end justify-between pb-3 gap-2.5'
+            : 'items-end justify-end pb-1 gap-2'
         }`}
       >
         <button
@@ -305,14 +406,38 @@ export const GameHud = memo(function GameHud({
             e.stopPropagation();
             onTouchDuckEnd(e.pointerId);
           }}
-          aria-label="Duck or Fast-Fall"
+          aria-label="Duck or Ground Slam"
           className={`pixel-btn-secondary font-pixel-display text-xs cursor-pointer touch-none select-none ${
             isPortrait
-              ? 'flex-1 max-w-[160px] py-4 min-h-[60px]'
-              : 'px-4 py-3 min-w-[88px] min-h-[46px] opacity-85'
+              ? 'flex-1 max-w-[130px] py-4 min-h-[58px]'
+              : 'px-4 py-3 min-w-[84px] min-h-[46px] opacity-85'
           }`}
         >
           DUCK
+        </button>
+
+        <button
+          type="button"
+          tabIndex={-1}
+          data-testid="touch-dash-btn"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onTouchDash();
+          }}
+          aria-label={hud.dashReady ? 'Air Dash' : `Air Dash recharging ${hud.dashCooldown.toFixed(1)}s`}
+          className={`font-pixel-display text-[10px] sm:text-xs border-2 cursor-pointer touch-none select-none flex items-center justify-center gap-1 transition-opacity ${
+            hud.dashReady
+              ? 'bg-[#123456]/80 border-[#78F0FF] text-[#E8FCFF] shadow-[0_3px_0_#0A0C18] opacity-90 active:translate-y-0.5'
+              : 'bg-[#141830]/65 border-[#3A4A78] text-[#8EA2CC] opacity-60'
+          } ${
+            isPortrait
+              ? 'px-3.5 py-4 min-h-[58px] min-w-[82px]'
+              : 'px-3.5 py-3 min-w-[78px] min-h-[46px]'
+          }`}
+        >
+          <DashIcon className="w-3.5 h-3.5 shrink-0" />
+          <span>{hud.dashReady ? 'DASH' : `${hud.dashCooldown.toFixed(1)}S`}</span>
         </button>
 
         <button
@@ -339,8 +464,8 @@ export const GameHud = memo(function GameHud({
           aria-label="Jump"
           className={`pixel-btn-primary font-pixel-display text-xs cursor-pointer touch-none select-none ${
             isPortrait
-              ? 'flex-1 max-w-[160px] py-4 min-h-[60px]'
-              : 'px-5 py-3 min-w-[96px] min-h-[46px] opacity-85'
+              ? 'flex-1 max-w-[130px] py-4 min-h-[58px]'
+              : 'px-5 py-3 min-w-[92px] min-h-[46px] opacity-85'
           }`}
         >
           JUMP

@@ -1,6 +1,8 @@
 // Hand-crafted 8-bit pixel-art sprite matrices rendered via integer rectangles
 // Palette keys map single characters to authentic NES/Famicom colors
 
+import type { CharacterId, PlayableHeroId } from './types';
+
 export type PixelGrid = readonly string[];
 
 const spriteCache = new WeakMap<PixelGrid, WeakMap<Record<string, string>, Map<number, HTMLCanvasElement>>>();
@@ -354,8 +356,179 @@ export const KNIGHT_PALETTE: Record<string, string> = {
   o: '#B88418', // boot shade
 };
 
+// Shadow Ninja — Dark slate hood, purple scarf & glowing cyan eyes
+export const NINJA_PALETTE: Record<string, string> = {
+  K: '#10101E', // deep shadow outline
+  H: '#22243A', // dark slate hood
+  h: '#3E4268', // hood highlight
+  V: '#58F0FF', // glowing cyan eyes/visor
+  S: '#1A1C30', // ninja face mask
+  R: '#C858FF', // neon purple scarf
+  r: '#7828B8', // scarf shade
+  T: '#262842', // shinobi tunic
+  t: '#181A2E', // tunic shade
+  B: '#181A2E', // shinobi pants
+  O: '#C858FF', // purple tabi wrap
+  o: '#6820A0', // boot shade
+};
+
+// Astro Bot — Crisp white/cyan space visor & jet-orange trim
+export const ASTRO_PALETTE: Record<string, string> = {
+  K: '#121526', // dark outline
+  H: '#DCE8FA', // space helmet white
+  h: '#FFFFFF', // visor/helm sheen
+  V: '#48F0FF', // glowing cyan space visor
+  S: '#244668', // visor inner glass
+  R: '#FF8828', // jet-orange collar trim
+  r: '#B84814', // trim shade
+  T: '#EAF2FF', // spacesuit chassis
+  t: '#A8BCD8', // chassis shade
+  B: '#586C94', // pressurized legs
+  O: '#FFE05C', // thruster boots
+  o: '#B88418', // boot shade
+};
+
+// Volt Spark — Electric cyan/gold visor & lightning trim
+export const VOLT_PALETTE: Record<string, string> = {
+  K: '#101428', // dark outline
+  H: '#1E3C78', // electric cobalt helm
+  h: '#58C8FF', // lightning crest highlight
+  V: '#FFE848', // electric gold visor
+  S: '#FFCC98', // warm skin
+  R: '#58F0FF', // plasma cyan scarf/trim
+  r: '#1888D8', // trim shade
+  T: '#263864', // insulated bolt suit
+  t: '#162244', // suit shade
+  B: '#182446', // dark leggings
+  O: '#FFE848', // spark boots
+  o: '#C87814', // boot shade
+};
+
+// Terra Golem — Stone/amber armored silhouette & glowing core
+export const GOLEM_PALETTE: Record<string, string> = {
+  K: '#14121E', // dark outline
+  H: '#7A8094', // carved stone helm
+  h: '#B4BCD0', // stone edge highlight
+  V: '#FFAA38', // glowing amber eyes/core
+  G: '#FFE878', // core center glow
+  S: '#54586C', // inner stone shadow
+  R: '#E89848', // amber shoulder runes
+  r: '#9E541C', // rune shade
+  T: '#6E7488', // stone armor torso
+  t: '#4A4E62', // stone torso shade
+  B: '#444A5E', // heavy stone legs
+  O: '#FFAA38', // amber core boots
+  o: '#A45818', // boot shade
+};
+
+const GOLEM_RUN_0: PixelGrid = [
+  '....KKKKKKKK....',
+  '...KhhhhHHHHK...',
+  '..KhHHHHHHHHHK..',
+  '..KHHKVVVVKKHK..',
+  '..KSSKVVVVKSSK..',
+  '...KSSSSSSSSK...',
+  '.KKKKRRRRRRKKKK.',
+  'KRRTTTTTTTTTTTRK',
+  'KrTKTTVVVVTTKTrK',
+  '.KKKTTVGTVTTKKK.',
+  '...KTTVVVVTTK...',
+  '...KTTTttTTTK...',
+  '...KK.KBBBK.KK..',
+  '......KBBBK.....',
+  '.....KBK.KBK....',
+  '....KBK...KBK...',
+  '...KOK.....KOK..',
+  '...KOoK....KOoK.',
+  '...KKKK....KKKK.',
+];
+
+const GOLEM_RUN_1: PixelGrid = [
+  '....KKKKKKKK....',
+  '...KhhhhHHHHK...',
+  '..KhHHHHHHHHHK..',
+  '..KHHKVVVVKKHK..',
+  '..KSSKVVVVKSSK..',
+  '...KSSSSSSSSK...',
+  '.KKKKRRRRRRKKKK.',
+  'KRRTTTTTTTTTTTRK',
+  'KrTKTTVVVVTTKTrK',
+  '.KKKTTVGTVTTKKK.',
+  '...KTTVVVVTTK...',
+  '...KTTTttTTTK...',
+  '.....KBBBBBK....',
+  '.....KBBBBBK....',
+  '.....KBK.KBK....',
+  '.....KBK.KBK....',
+  '.....KOK.KOK....',
+  '....KOoK.KOoK...',
+  '....KKKKKKKKK...',
+];
+
+const GOLEM_RUN_2: PixelGrid = [
+  '....KKKKKKKK....',
+  '...KhhhhHHHHK...',
+  '..KhHHHHHHHHHK..',
+  '..KHHKVVVVKKHK..',
+  '..KSSKVVVVKSSK..',
+  '...KSSSSSSSSK...',
+  '.KKKKRRRRRRKKKK.',
+  'KRRTTTTTTTTTTTRK',
+  'KrTKTTVVVVTTKTrK',
+  '.KKKTTVGTVTTKKK.',
+  '...KTTVVVVTTK...',
+  '...KTTTttTTTK...',
+  '....KBBBBBK.KK..',
+  '....KBBBBBK.....',
+  '...KBK..KBK.....',
+  '...KBK...KBK....',
+  '..KOK.....KOK...',
+  '..KOoK....KOoK..',
+  '..KKKK....KKKK..',
+];
+
+const GOLEM_JUMP: PixelGrid = [
+  '....KKKKKKKK....',
+  '...KhhhhHHHHK...',
+  '..KhHHHHHHHHHK..',
+  '..KHHKVVVVKKHK..',
+  '..KSSKVVVVKSSK..',
+  '...KSSSSSSSSK...',
+  '.KKKKRRRRRRKKKK.',
+  'KRRTTTTTTTTTTTRK',
+  'KrTKTTVGTVTTKTrK',
+  '.KKKTTVVVVTTKKK.',
+  '...KBBBBBBBK....',
+  '..KBKK...KBBK...',
+  '.KOK......KBK...',
+  '.KOoK.....KOK...',
+  '.KKKK.....KOoK..',
+  '..........KKKK..',
+  '................',
+];
+
+const GOLEM_DUCK: PixelGrid = [
+  '....KKKKKKKK....',
+  '...KhhhhHHHHK...',
+  '..KhHHHHHHHHHK..',
+  '.KKHHKVVVVKKHKK.',
+  'KRRRRTTTTTTRRRRK',
+  'KrTTTVGTVTTTrTTK',
+  '.KKTTVVVVTTTKKK.',
+  '..KBBBBBBBBBK...',
+  '.KOKK....KOKK...',
+  '.KOoK....KOoK...',
+  '.KKKK....KKKK...',
+];
+
+export const GOLEM_FRAMES = {
+  run: [GOLEM_RUN_0, GOLEM_RUN_1, GOLEM_RUN_2, GOLEM_RUN_1],
+  jump: GOLEM_JUMP,
+  duck: GOLEM_DUCK,
+};
+
 export interface CharacterSpriteSet {
-  id: 'stride' | 'lily' | 'knight' | 'custom';
+  id: CharacterId;
   name: string;
   perk: string;
   palette: Record<string, string>;
@@ -366,7 +539,7 @@ export interface CharacterSpriteSet {
   };
 }
 
-export const CHARACTER_SPRITES: Record<'stride' | 'lily' | 'knight', CharacterSpriteSet> = {
+export const CHARACTER_SPRITES: Record<PlayableHeroId, CharacterSpriteSet> = {
   stride: {
     id: 'stride',
     name: 'STRIDE',
@@ -383,10 +556,38 @@ export const CHARACTER_SPRITES: Record<'stride' | 'lily' | 'knight', CharacterSp
   },
   knight: {
     id: 'knight',
-    name: 'KNIGHT',
+    name: 'SIR PIXEL',
     perk: '4 MAX HEARTS',
     palette: KNIGHT_PALETTE,
     frames: RUNNER_FRAMES,
+  },
+  ninja: {
+    id: 'ninja',
+    name: 'SHADOW NINJA',
+    perk: 'SMOKE DASH DOUBLE-JUMP',
+    palette: NINJA_PALETTE,
+    frames: RUNNER_FRAMES,
+  },
+  astro: {
+    id: 'astro',
+    name: 'ASTRO BOT',
+    perk: 'LOW-G AIR GLIDE',
+    palette: ASTRO_PALETTE,
+    frames: RUNNER_FRAMES,
+  },
+  volt: {
+    id: 'volt',
+    name: 'VOLT SPARK',
+    perk: 'SHOCK DASH ZAP',
+    palette: VOLT_PALETTE,
+    frames: RUNNER_FRAMES,
+  },
+  golem: {
+    id: 'golem',
+    name: 'TERRA GOLEM',
+    perk: '4 HP + HEAVY SLAM',
+    palette: GOLEM_PALETTE,
+    frames: GOLEM_FRAMES,
   },
 };
 
@@ -707,6 +908,48 @@ export const PET_DRAGON_SPRITE: PixelGrid = [
   '..KRRRRK..',
   '..K.KK.K..',
   '..........',
+];
+
+// v5 Pet Companions: Cyber Cat (teal/neon-visor cat) & Phoenix (orange/gold bird)
+export const PET_CYBER_CAT_PALETTE: Record<string, string> = {
+  K: '#101424', // dark outline
+  T: '#28B8C8', // teal cyber fur
+  L: '#78F8F0', // bright cyan highlight
+  D: '#16687C', // dark teal shade
+  V: '#FF48C8', // neon magenta visor
+  W: '#E8FFFF', // visor glint
+};
+
+export const PET_CYBER_CAT_SPRITE: PixelGrid = [
+  '.KK....KK.',
+  'KTLK..KLTK',
+  'KTTTKKTTTK',
+  'KTLLVVVLTK',
+  'KTKVWVVKDK',
+  '.KTTTTTDK.',
+  'KKTDLLDDK.',
+  'KLLK..K.K.',
+  '.KK.......',
+];
+
+export const PET_PHOENIX_PALETTE: Record<string, string> = {
+  K: '#1A101C', // dark outline
+  R: '#E83828', // crimson plumage
+  O: '#FF8828', // solar orange wing
+  Y: '#FFE858', // golden crest & tail
+  W: '#FFFDF0', // white-hot glint
+};
+
+export const PET_PHOENIX_SPRITE: PixelGrid = [
+  '...KYYK...',
+  '..KYYYYK..',
+  'KKOORROOKK',
+  'KOYOWWROYK',
+  'KROOKKORK.',
+  '.KROOOORK.',
+  '..KRYORK..',
+  '.KYYKKYYK.',
+  '..KK..KK..',
 ];
 
 // v3 Mini-Boss Sprites (18x14, rendered at 2x scale -> 36x28px!)

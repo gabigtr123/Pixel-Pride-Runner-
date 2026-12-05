@@ -1,0 +1,4 @@
+- Relic Rush: pick 1 of 3 deterministic run-only Relics (12 total) after every Boss KO, displayed in HUD and Run Cards.
+- New Movement Tech: Air Dash (Swipe Right / DASH / Shift / R1) and Ground Slam shockwave (2x boss damage, Hopper AoE, instant crumble break).
+- 2 New Heroes (Volt Spark & Terra Golem), 2 New Pets (Cyber Cat & Solar Phoenix), Hero Creator v2 (selectable passive perks & emotes), and 16 Achievements.
+- Offline cross-platform Challenge Codes (PS5C-) + Web parity catch-up.

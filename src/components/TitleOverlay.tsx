@@ -1,15 +1,27 @@
+import { useState } from 'react';
+import { decodeChallengeCode, type ChallengeSpec } from '../game/challenge';
 import { buildCustomSpriteSet } from '../game/creator';
+import { getHeroPrice } from '../game/shop';
 import { CHARACTER_SPRITES } from '../game/sprites';
 import type { CharacterId, CustomCharacterConfig, GameMode, OrientationMode } from '../game/types';
 import { CharacterPreviewIcon, CoinIcon, PixelStrideTitleLogo, SoundIcon } from './PixelIcons';
 
-const CHARACTER_IDS: CharacterId[] = ['stride', 'lily', 'knight', 'custom'];
+const CHARACTER_IDS: CharacterId[] = [
+  'stride',
+  'lily',
+  'knight',
+  'ninja',
+  'astro',
+  'volt',
+  'golem',
+  'custom',
+];
 
 const GAME_MODES: { id: GameMode; label: string; hint: string }[] = [
-  { id: 'endless', label: 'ENDLESS', hint: 'Classic run · Boss every 90s' },
+  { id: 'endless', label: 'ENDLESS', hint: 'Classic run · Boss & Relic Draft every 90s' },
   { id: 'daily', label: 'DAILY', hint: 'Same seed for everyone today' },
   { id: 'hardcore', label: 'HARDCORE', hint: '1 HP · 1.25× Speed · 2× Coins & Score' },
-  { id: 'bossRush', label: 'BOSS RUSH', hint: 'Back-to-back Mini-Boss gauntlets!' },
+  { id: 'bossRush', label: 'BOSS RUSH', hint: 'Back-to-back Mini-Boss & Relic gauntlets!' },
 ];
 
 interface TitleOverlayProps {
@@ -30,7 +42,9 @@ interface TitleOverlayProps {
   weatherLabel: string;
   gameMode: GameMode;
   onSelectCharacter: (id: CharacterId) => void;
+  onBuyHero: (id: CharacterId) => void;
   onSelectGameMode: (mode: GameMode) => void;
+  onStartChallenge: (spec: ChallengeSpec) => void;
   onOpenDaily: () => void;
   onOpenShop: (initialTab?: 'gear' | 'wardrobe' | 'gadgets' | 'scores') => void;
   onOpenTrophy: () => void;
@@ -58,7 +72,9 @@ export function TitleOverlay({
   weatherLabel,
   gameMode,
   onSelectCharacter,
+  onBuyHero,
   onSelectGameMode,
+  onStartChallenge,
   onOpenDaily,
   onOpenShop,
   onOpenTrophy,
@@ -67,6 +83,10 @@ export function TitleOverlay({
   onStart,
   onToggleMute,
 }: TitleOverlayProps) {
+  const [challengeOpen, setChallengeOpen] = useState(false);
+  const [challengeInput, setChallengeInput] = useState('');
+  const [challengeError, setChallengeError] = useState<string | null>(null);
+
   const isPortrait = orientation === 'portrait';
   const customSprite = buildCustomSpriteSet(customCharacter);
   const activeSprite =
@@ -74,6 +94,19 @@ export function TitleOverlay({
       ? customSprite
       : (CHARACTER_SPRITES[characterId] ?? CHARACTER_SPRITES.stride);
   const activeModeInfo = GAME_MODES.find((m) => m.id === gameMode) ?? GAME_MODES[0];
+
+  const decodedChallenge = challengeInput.trim() ? decodeChallengeCode(challengeInput) : null;
+
+  const handleLaunchChallenge = () => {
+    const spec = decodeChallengeCode(challengeInput);
+    if (!spec) {
+      setChallengeError('INVALID CODE — EXPECTED PS5C-...');
+      return;
+    }
+    setChallengeError(null);
+    setChallengeOpen(false);
+    onStartChallenge(spec);
+  };
 
   return (
     <div
@@ -189,21 +222,24 @@ export function TitleOverlay({
       {/* Landscape center lockup OR Portrait underground masonry deck */}
       <div
         className={`title-center-stack flex flex-col items-center min-h-0 overflow-y-auto px-1 ${
-          isPortrait ? 'gap-2 pb-2' : '-mt-3 md:-mt-8 gap-2 sm:gap-2.5'
+          isPortrait ? 'gap-2 pb-2' : '-mt-3 md:-mt-6 gap-2 sm:gap-2.5'
         }`}
       >
         {!isPortrait && <PixelStrideTitleLogo />}
 
-        {/* Retro 8-bit character selector (Stride, Lily, Pixel Knight, Custom Hero) */}
-        <div className="flex flex-col items-center gap-1.5 pointer-events-auto max-w-full">
+        {/* Retro 8-bit character selector (all 8 heroes!) */}
+        <div className="flex flex-col items-center gap-1.5 pointer-events-auto max-w-2xl w-full">
           <div
-            className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2"
+            className="flex flex-wrap items-center justify-center gap-1.5"
             role="radiogroup"
             aria-label="Choose character"
           >
             {CHARACTER_IDS.map((id) => {
-              const unlocked = id === 'custom' || unlockedCharacters.includes(id);
+              const price = getHeroPrice(id);
+              const unlocked =
+                id === 'custom' || price === 0 || unlockedCharacters.includes(id);
               const selected = characterId === id;
+              const canAfford = !unlocked && coinsBank >= price;
               const info = id === 'custom' ? customSprite : CHARACTER_SPRITES[id];
               return (
                 <button
@@ -211,7 +247,13 @@ export function TitleOverlay({
                   type="button"
                   role="radio"
                   aria-checked={selected}
-                  aria-label={unlocked ? `Select ${info.name}` : `Unlock ${info.name} in Shop for 100 coins`}
+                  aria-label={
+                    unlocked
+                      ? `Select ${info.name}`
+                      : canAfford
+                        ? `Buy and select ${info.name} for ${price} coins`
+                        : `Unlock ${info.name} in Shop for ${price} coins`
+                  }
                   data-testid={`select-char-${id}`}
                   onClick={(e) => {
                     e.currentTarget.blur();
@@ -219,25 +261,29 @@ export function TitleOverlay({
                       onOpenCreator();
                     } else if (unlocked) {
                       onSelectCharacter(id);
+                    } else if (canAfford) {
+                      onBuyHero(id);
                     } else {
                       onOpenShop('gear');
                     }
                   }}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 cursor-pointer transition-transform duration-75 active:translate-y-0.5 ${
+                  className={`flex items-center gap-1.5 px-2 py-1 cursor-pointer transition-transform duration-75 active:translate-y-0.5 ${
                     selected
                       ? 'bg-[#1F2952] border-[3px] border-[#FFE05C] shadow-[0_4px_0_#0A0C18] text-[#FFF4A8]'
                       : unlocked
                         ? 'bg-[#141830]/90 border-2 border-[#6B79A8] shadow-[0_3px_0_#0A0C18] text-[#C8D2EE] hover:border-[#F4EFE0]'
-                        : 'bg-[#111428]/85 border-2 border-[#465284] text-[#A2B0D8] hover:border-[#FFE05C]'
+                        : canAfford
+                          ? 'bg-[#1C2446]/90 border-2 border-[#FFE05C] text-[#FFE05C] hover:bg-[#293568]'
+                          : 'bg-[#111428]/85 border-2 border-[#465284] text-[#A2B0D8] hover:border-[#FFE05C]'
                   }`}
                 >
                   <CharacterPreviewIcon
                     characterId={id}
                     customCharacter={id === 'custom' ? customCharacter : undefined}
-                    className={`w-6 h-7 shrink-0 ${unlocked ? '' : 'opacity-60'}`}
+                    className={`w-5 h-6 shrink-0 ${unlocked ? '' : 'opacity-65'}`}
                   />
-                  <span className="font-pixel-display text-[9px] sm:text-[10px] tracking-wider whitespace-nowrap">
-                    {unlocked ? info.name : `${info.name} 🔒100C`}
+                  <span className="font-pixel-display text-[8px] sm:text-[9px] tracking-wider whitespace-nowrap">
+                    {unlocked ? info.name : `${info.name} 🔒${price}C`}
                   </span>
                 </button>
               );
@@ -303,7 +349,7 @@ export function TitleOverlay({
           </span>
         </div>
 
-        <div className="flex flex-col items-center gap-1.5 pointer-events-auto">
+        <div className="flex flex-col items-center gap-1.5 pointer-events-auto max-w-full">
           <div className="flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
@@ -317,6 +363,19 @@ export function TitleOverlay({
               }`}
             >
               START RUN
+            </button>
+            <button
+              type="button"
+              data-testid="toggle-challenge-code-btn"
+              aria-expanded={challengeOpen}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setChallengeOpen((prev) => !prev);
+                setChallengeError(null);
+              }}
+              className="pixel-btn-secondary px-3 py-2.5 sm:py-3 font-pixel-display text-[9px] sm:text-[10px] text-[#78F0FF] cursor-pointer whitespace-nowrap"
+            >
+              🎯 CHALLENGE CODE
             </button>
             {armedBoosterCount > 0 && (
               <button
@@ -332,6 +391,69 @@ export function TitleOverlay({
             )}
           </div>
 
+          {/* Inline Offline Challenge Code Entry Box */}
+          {challengeOpen && (
+            <div
+              className="pixel-panel w-full max-w-md p-3 flex flex-col gap-2 text-left"
+              data-testid="challenge-code-panel"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-pixel-display text-[9px] text-[#78F0FF] tracking-wider">
+                  PASTE CHALLENGE CODE (ANDROID / WEB)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setChallengeOpen(false)}
+                  aria-label="Close Challenge Code panel"
+                  className="font-pixel-display text-[9px] text-[#A2B0D8] hover:text-[#FFFFFF] cursor-pointer px-1"
+                >
+                  X
+                </button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={challengeInput}
+                  data-testid="challenge-code-input"
+                  onChange={(e) => {
+                    setChallengeInput(e.target.value);
+                    setChallengeError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleLaunchChallenge();
+                    }
+                  }}
+                  placeholder="PS5C-..."
+                  aria-label="Challenge Code"
+                  className="flex-1 min-w-0 bg-[#0B0E1D] border-2 border-[#4C5C96] px-2 py-1.5 font-pixel-ui text-xs text-[#FFFFFF] focus:border-[#78F0FF] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  data-testid="launch-challenge-btn"
+                  onClick={handleLaunchChallenge}
+                  className="pixel-btn-primary px-3 py-1.5 font-pixel-display text-[9px] cursor-pointer whitespace-nowrap"
+                >
+                  PLAY
+                </button>
+              </div>
+              {decodedChallenge ? (
+                <p className="font-pixel-ui text-[10px] text-[#78F0A8]">
+                  ✓ {decodedChallenge.hero.toUpperCase()} · {decodedChallenge.mode.toUpperCase()} ·
+                  LV {decodedChallenge.startLevel} · TARGET{' '}
+                  {decodedChallenge.targetScore.toLocaleString()}
+                </p>
+              ) : challengeError ? (
+                <p className="font-pixel-ui text-[10px] text-[#FF6878]">{challengeError}</p>
+              ) : (
+                <p className="font-pixel-ui text-[9px] text-[#A2B0D8]">
+                  Same seed, obstacles &amp; boss relic rolls offline!
+                </p>
+              )}
+            </div>
+          )}
+
           {bestScore > 0 && (
             <div className="font-pixel-ui text-xs sm:text-sm text-[#FFF4A8] pixel-text-shadow tracking-wider">
               {((modeBestScores?.[gameMode] ?? 0) > 0 && gameMode !== 'endless')
@@ -346,7 +468,7 @@ export function TitleOverlay({
       {!isPortrait && (
         <div className="desktop-control-hint flex justify-center pb-1 shrink-0">
           <p className="font-pixel-ui text-xs text-[#FFF9E8] bg-[#111324]/80 px-4 py-1.5 text-center tracking-wide">
-            SPACE / UP Jump &amp; Double-Jump · DOWN Duck / Fast-Fall · P Pause · M Audio
+            SPACE / UP Jump · SHIFT / X Air Dash · DOWN Duck / Ground Slam · P Pause · M Audio
           </p>
         </div>
       )}

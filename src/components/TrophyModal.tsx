@@ -158,6 +158,9 @@ export function TrophyModal({
                 { label: 'BOSSES KO', value: s.bossesDefeated.toLocaleString(), color: '#FF6888' },
                 { label: 'HIGHEST LEVEL', value: `LV ${s.bestLevel}`, color: '#78F0A8' },
                 { label: 'HARDCORE 1.5K+', value: s.hardcoreRuns.toLocaleString(), color: '#FF5874' },
+                { label: 'BEST RUN RELICS', value: (s.bestRunRelics ?? 0).toLocaleString(), color: '#C878FF' },
+                { label: 'AIR DASHES', value: (s.totalDashes ?? 0).toLocaleString(), color: '#58E8FF' },
+                { label: 'SLAM KOs', value: (s.totalSlamKos ?? 0).toLocaleString(), color: '#FF9838' },
               ].map((stat) => (
                 <div
                   key={stat.label}

@@ -4,6 +4,7 @@ enum class GamePhase {
     TITLE,
     PLAYING,
     PAUSED,
+    PERK_DRAFT,
     GAME_OVER,
     RUN_CARD,
     WEATHER,
@@ -19,6 +20,8 @@ enum class HeroId(val displayName: String, val perk: String, val maxHp: Int, val
     KNIGHT("KNIGHT", "4 MAX HP", 4, 0xFF78E8FF.toInt()),
     NINJA("NINJA", "SMOKE DASH", 3, 0xFFC878FF.toInt()),
     ASTRO("ASTRO", "LOW-G GLIDE", 3, 0xFF58F0FF.toInt()),
+    VOLT("VOLT SPARK", "SHOCK DASH", 3, 0xFF58E8FF.toInt()),
+    GOLEM("TERRA GOLEM", "HEAVY SLAM", 4, 0xFFE89848.toInt()),
     CUSTOM("CUSTOM", "HERO CREATOR", 3, 0xFF78F0A8.toInt()),
 }
 
@@ -28,6 +31,15 @@ enum class PetId(val displayName: String, val perk: String, val accentColor: Int
     OWL("OWL", "+10% ALL SCORE", 0xFFA8DCFF.toInt()),
     REINDEER("RUDOLPH", "GIFT DROP 15S", 0xFFE83848.toInt()),
     DRAGON("DRAGON", "ZAPS HAZARD 20S", 0xFFFF6878.toInt()),
+    CYBER_CAT("CYBER CAT", "PARRIES ORB 14S", 0xFF68F0D8.toInt()),
+    PHOENIX("PHOENIX", "FLAME ORB 18S", 0xFFFF8838.toInt()),
+}
+
+enum class EmoteId(val label: String) {
+    SALUTE("SALUTE"),
+    BACKFLIP("BACKFLIP"),
+    SPARKLE("SPARKLE"),
+    CROWN_FLASH("CROWN FLASH"),
 }
 
 enum class ThemeMode(val label: String) {
@@ -411,4 +423,9 @@ data class RunSnapshot(
     val winterTheme: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.CLASSIC,
     val krampusDefeated: Boolean = false,
+    val activeRelics: List<RelicId> = emptyList(),
+    val dashes: Int = 0,
+    val slamKos: Int = 0,
+    val challengeCode: String? = null,
+    val challengeBeaten: Boolean = false,
 )

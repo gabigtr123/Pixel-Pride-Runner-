@@ -65,6 +65,9 @@ class MetaProgressionTest {
         themeMode: ThemeMode = ThemeMode.CLASSIC,
         krampusDefeated: Boolean = false,
         hero: HeroId = HeroId.STRIDE,
+        activeRelics: List<RelicId> = emptyList(),
+        dashes: Int = 0,
+        slamKos: Int = 0,
     ): RunSnapshot = RunSnapshot(
         score = score,
         bestScore = score,
@@ -81,6 +84,9 @@ class MetaProgressionTest {
         winterTheme = themeMode == ThemeMode.WINTER,
         themeMode = themeMode,
         krampusDefeated = krampusDefeated,
+        activeRelics = activeRelics,
+        dashes = dashes,
+        slamKos = slamKos,
     )
 
     @Test
@@ -117,13 +123,39 @@ class MetaProgressionTest {
         assertTrue(meta.ownedPets.contains(PetId.FOX))
         assertTrue("Adopting any pet unlocks pet_lover", meta.unlockedTrophies.contains("pet_lover"))
 
-        // Owl pet requires 380C
+        // Owl pet requires 380C; Cyber Cat 380C; Phoenix 480C
         val (cOwlFail, owlFailEq, _) = meta.buyOrEquipPet(PetId.OWL, 100)
         assertEquals(100, cOwlFail)
         assertFalse(owlFailEq)
         val (cOwlOk, owlOkEq, _) = meta.buyOrEquipPet(PetId.OWL, 400)
         assertEquals(20, cOwlOk)
         assertTrue(owlOkEq)
+        assertEquals(380, meta.petPrice(PetId.CYBER_CAT))
+        assertEquals(480, meta.petPrice(PetId.PHOENIX))
+        val (cCat, catEq, _) = meta.buyOrEquipPet(PetId.CYBER_CAT, 380)
+        assertEquals(0, cCat)
+        assertTrue(catEq)
+        val (cPhx, phxEq, _) = meta.buyOrEquipPet(PetId.PHOENIX, 500)
+        assertEquals(20, cPhx)
+        assertTrue(phxEq)
+
+        // v5.0 Hero Shop unlocks: Volt (350C) & Golem (400C)
+        assertTrue(meta.isHeroOwned(HeroId.STRIDE))
+        assertFalse(meta.isHeroOwned(HeroId.VOLT))
+        assertFalse(meta.isHeroOwned(HeroId.GOLEM))
+        assertEquals(350, meta.heroPrice(HeroId.VOLT))
+        assertEquals(400, meta.heroPrice(HeroId.GOLEM))
+        engine.totalCoins = 300
+        assertTrue(meta.buyOrEquipHero(HeroId.VOLT, engine).contains("NEED"))
+        assertFalse(meta.isHeroOwned(HeroId.VOLT))
+        engine.totalCoins = 800
+        assertTrue(meta.buyOrEquipHero(HeroId.VOLT, engine).contains("UNLOCKED"))
+        assertEquals(450, engine.totalCoins)
+        assertEquals(HeroId.VOLT, engine.hero)
+        assertTrue(meta.isHeroOwned(HeroId.VOLT))
+        assertTrue(meta.buyOrEquipHero(HeroId.GOLEM, engine).contains("UNLOCKED"))
+        assertEquals(50, engine.totalCoins)
+        assertEquals(HeroId.GOLEM, engine.hero)
 
         // Trail buy & equip via engine
         engine.totalCoins = 200
@@ -273,8 +305,8 @@ class MetaProgressionTest {
     }
 
     @Test
-    fun allThirteenAchievementsUnlockAndClaimAndZeroScoreSkippedFromTop5() {
-        assertEquals("Expected 13 achievements in ALL_ACHIEVEMENTS", 13, ALL_ACHIEVEMENTS.size)
+    fun allSixteenAchievementsUnlockAndClaimAndZeroScoreSkippedFromTop5() {
+        assertEquals("Expected 16 achievements in ALL_ACHIEVEMENTS", 16, ALL_ACHIEVEMENTS.size)
         val meta = newManager()
 
         // 0-score run counts toward careerRuns/first_run, but MUST NOT enter Top-5 leaderboard
@@ -282,7 +314,7 @@ class MetaProgressionTest {
         assertTrue("0-score run must not be inserted into Top-5", meta.topScores.isEmpty())
         assertTrue(meta.unlockedTrophies.contains("first_run"))
 
-        // Unlock remaining gameplay trophies
+        // Unlock remaining gameplay trophies including v5 relic_hunter, air_dasher, slam_master
         meta.recordRunCompleted(
             snapshot(
                 score = 10500,
@@ -291,6 +323,9 @@ class MetaProgressionTest {
                 stomps = 16,
                 bossesDefeated = 5,
                 mode = GameMode.ENDLESS,
+                activeRelics = listOf(RelicId.VAMPIRIC_BOOTS, RelicId.CHAIN_LIGHTNING, RelicId.BOUNCY_SOLE),
+                dashes = 10,
+                slamKos = 3,
             ),
         )
         meta.recordRunCompleted(snapshot(score = 2200, mode = GameMode.HARDCORE))
@@ -305,7 +340,7 @@ class MetaProgressionTest {
         bank = meta.buyOrEquipCape(CapeId.HERO, bank).first
         meta.buyOrEquipPet(PetId.FOX, bank)
 
-        // Verify ALL 13 achievements are unlocked & claimable once
+        // Verify ALL 16 achievements are unlocked & claimable once
         for (def in ALL_ACHIEVEMENTS) {
             assertTrue("Achievement ${def.id} should be unlocked", meta.unlockedTrophies.contains(def.id))
             val reward = meta.claimTrophy(def.id)
@@ -547,5 +582,70 @@ class MetaProgressionTest {
         assertEquals(HatId.HALO, engine.hat)
         assertEquals(2, engine.maxJumps)
         assertEquals(0f, engine.score, 0.001f)
+    }
+
+    @Test
+    fun v5PersistenceHeroCreatorPalettesAndV4BackwardCompatibilityWork() {
+        val store = InMemoryStore()
+        val day = LocalDate.of(2026, 12, 5)
+        val meta = newManager(store) { day }
+        val engine = GameEngine(NoOpFeedback())
+
+        // Career-unlocked Creator v2 palettes start locked for indices 6 & 7
+        assertTrue(meta.isHairColorUnlocked(5))
+        assertFalse(meta.isHairColorUnlocked(6))
+        assertFalse(meta.isHairColorUnlocked(7))
+        assertFalse(meta.isTunicColorUnlocked(6))
+        assertFalse(meta.isTunicColorUnlocked(7))
+
+        // Unlock Volt, customize perkHeroId + emote, and accumulate career stats
+        engine.totalCoins = 500
+        meta.buyOrEquipHero(HeroId.VOLT, engine)
+        meta.customHero = CustomHeroConfig(
+            hairIndex = 7,
+            tunicIndex = 6,
+            scarfIndex = 2,
+            bootsIndex = 1,
+            isFemale = true,
+            skinIndex = 2,
+            perkHeroId = HeroId.VOLT,
+            emote = EmoteId.CROWN_FLASH,
+        )
+        repeat(5) {
+            meta.recordRunCompleted(snapshot(coins = 25, stomps = 4, bossesDefeated = 1, dashes = 3, slamKos = 1))
+        }
+        assertTrue(meta.isHairColorUnlocked(6))
+        assertTrue(meta.isHairColorUnlocked(7))
+        assertTrue(meta.isTunicColorUnlocked(6))
+        assertTrue(meta.isTunicColorUnlocked(7))
+
+        // Verify schemaVersion = 5 and round-trip through JSON & PS4 save code
+        val json = meta.toJson()
+        assertEquals(MetaProgressionManager.SCHEMA_VERSION, json.getInt("schemaVersion"))
+        val reloaded = newManager(store) { day }
+        assertTrue(reloaded.isHeroOwned(HeroId.VOLT))
+        assertFalse(reloaded.isHeroOwned(HeroId.GOLEM))
+        assertEquals(HeroId.VOLT, reloaded.customHero.perkHeroId)
+        assertEquals(EmoteId.CROWN_FLASH, reloaded.customHero.emote)
+        assertEquals(15, reloaded.careerDashes)
+        assertEquals(5, reloaded.careerSlamKos)
+
+        // Legacy v4 JSON without schemaVersion/ownedHeroes/cPerkHero/cEmote loads cleanly with defaults
+        val v4Store = InMemoryStore()
+        v4Store.data[MetaProgressionManager.META_JSON_KEY] = JSONObject().apply {
+            put("cHair", 2)
+            put("cTunic", 1)
+            put("careerRuns", 3)
+            put("lastPlayDate", day.toString())
+            put("dailyDate", day.toString())
+        }.toString()
+        val v4Loaded = newManager(v4Store) { day }
+        assertTrue(v4Loaded.isHeroOwned(HeroId.STRIDE))
+        assertTrue(v4Loaded.isHeroOwned(HeroId.ASTRO))
+        assertFalse(v4Loaded.isHeroOwned(HeroId.VOLT))
+        assertEquals(HeroId.STRIDE, v4Loaded.customHero.perkHeroId)
+        assertEquals(EmoteId.SALUTE, v4Loaded.customHero.emote)
+        assertEquals(0, v4Loaded.careerDashes)
+        assertEquals(0, v4Loaded.careerSlamKos)
     }
 }

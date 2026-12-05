@@ -119,11 +119,14 @@ object RunCardExporter {
             c.drawText("★ NEW HIGH SCORE ★", w - 52f, 114f, textPaint)
         }
 
-        // 3. Central Pixel-Art Illustration Window
+        // 3. Central Pixel-Art Illustration Window (slightly tighter when Relics or Challenge badges are displayed)
+        val hasRelics = snapshot.activeRelics.isNotEmpty()
+        val hasChallengeCode = !snapshot.challengeCode.isNullOrBlank()
+        val hasExtraBand = hasRelics || hasChallengeCode
         val artX = 50f
         val artY = 132f
         val artW = w - 100f
-        val artH = 340f
+        val artH = if (hasRelics && hasChallengeCode) 278f else if (hasExtraBand) 298f else 340f
         paint.color = 0xFF0A0C1A.toInt()
         c.drawRect(artX - 4f, artY - 4f, artX + artW + 4f, artY + artH + 4f, paint)
 
@@ -153,7 +156,7 @@ object RunCardExporter {
         }
 
         // Ground masonry
-        val groundTop = artY + artH - 62f
+        val groundTop = artY + artH - 58f
         paint.color = biome.grassTop
         c.drawRect(artX, groundTop, artX + artW, groundTop + 14f, paint)
         paint.color = biome.grassTrim
@@ -164,20 +167,21 @@ object RunCardExporter {
         var gx = artX + 12f
         while (gx < artX + artW - 12f) {
             c.drawRect(gx, groundTop + 30f, gx + 18f, groundTop + 38f, paint)
-            c.drawRect(gx + 14f, groundTop + 46f, gx + 28f, groundTop + 54f, paint)
+            c.drawRect(gx + 14f, groundTop + 44f, gx + 28f, groundTop + 52f, paint)
             gx += 36f
         }
 
-        // Exact 16x19 Hero sprite at crisp 7x pixel scale + equipped Pet Companion!
+        // Exact 16x19 Hero sprite at crisp 6.5x-7x pixel scale + equipped Pet Companion!
+        val heroScale = if (hasExtraBand) 6.5f else 7f
         val heroCenterX = w / 2f + (if (snapshot.pet != PetId.NONE) 28f else 0f)
         paint.color = 0x730A0C18
-        c.drawRect(heroCenterX - 44f, groundTop - 4f, heroCenterX + 44f, groundTop + 6f, paint)
+        c.drawRect(heroCenterX - 42f, groundTop - 4f, heroCenterX + 42f, groundTop + 6f, paint)
         PixelSprites.drawHero(
             canvas = c,
             hero = snapshot.hero,
-            x = heroCenterX - 56f,
-            y = groundTop - 131f,
-            scale = 7f,
+            x = heroCenterX - 8f * heroScale,
+            y = groundTop - 18.7f * heroScale,
+            scale = heroScale,
             onGround = true,
             ducking = false,
             animTime = 0f,
@@ -189,23 +193,29 @@ object RunCardExporter {
             val petX = heroCenterX - 134f
             val petY = when (snapshot.pet) {
                 PetId.FOX -> groundTop - 54f
-                PetId.OWL -> groundTop - 132f
-                PetId.DRAGON -> groundTop - 122f
-                PetId.REINDEER -> groundTop - 126f
+                PetId.CYBER_CAT -> groundTop - 62f
+                PetId.OWL -> groundTop - 126f
+                PetId.DRAGON -> groundTop - 118f
+                PetId.REINDEER -> groundTop - 122f
+                PetId.PHOENIX -> groundTop - 128f
                 PetId.NONE -> groundTop - 54f
             }
-            if (snapshot.pet == PetId.FOX) {
+            if (snapshot.pet == PetId.FOX || snapshot.pet == PetId.CYBER_CAT) {
                 paint.color = 0x590A0C18
                 c.drawRect(petX + 6f, groundTop - 4f, petX + 54f, groundTop + 4f, paint)
             }
             PixelSprites.drawPet(c, snapshot.pet, petX, petY, 6f)
         }
 
-        // Hero nameplate (tightly fitted to hero name width)
+        // Hero nameplate (tightly fitted to hero name width, accommodating VOLT SPARK & TERRA GOLEM)
         textPaint.textAlign = Paint.Align.LEFT
         textPaint.textSize = 14f
         val heroName = snapshot.hero.displayName
-        val nameBoxW = (textPaint.measureText(heroName) + 32f).coerceIn(136f, 260f)
+        val rawNameW = textPaint.measureText(heroName)
+        if (rawNameW > 228f && rawNameW > 0f) {
+            textPaint.textSize *= (228f / rawNameW)
+        }
+        val nameBoxW = (textPaint.measureText(heroName) + 32f).coerceIn(136f, 268f)
         paint.color = 0xE00C1024.toInt()
         c.drawRect(artX + 12f, artY + 12f, artX + 12f + nameBoxW, artY + 54f, paint)
         strokePaint.color = borderOuter
@@ -214,9 +224,36 @@ object RunCardExporter {
         textPaint.color = 0xFFFFFFFF.toInt()
         c.drawText(heroName, artX + 28f, artY + 39f, textPaint)
 
+        // Emerald Challenge Beaten Stamp inside top-right of Illustration Window
+        if (snapshot.challengeBeaten) {
+            val stampLabel = "★ CHALLENGE BEATEN"
+            textPaint.textAlign = Paint.Align.CENTER
+            textPaint.textSize = 10f
+            val stampW = (textPaint.measureText(stampLabel) + 24f).coerceIn(180f, 240f)
+            val stampR = artX + artW - 12f
+            val stampL = stampR - stampW
+            val stampT = artY + 12f
+            val stampB = artY + 44f
+            paint.color = 0xE8102A20.toInt()
+            c.drawRect(stampL, stampT, stampR, stampB, paint)
+            strokePaint.color = 0xFF78F0A8.toInt()
+            strokePaint.strokeWidth = 2.5f
+            c.drawRect(stampL, stampT, stampR, stampB, strokePaint)
+            textPaint.color = 0xFF78F0A8.toInt()
+            c.drawText(stampLabel, (stampL + stampR) / 2f, stampT + 21f, textPaint)
+        }
+
         // Holographic sparkles for EPIC / LEGENDARY (kept cleanly outside Hero Nameplate)
         if (rarity == "EPIC" || rarity == "LEGENDARY") {
-            val sparkles = listOf((w - 86f) to 158f, (w - 148f) to 178f, 84f to 214f, 84f to 444f, (w - 92f) to 438f, (w / 2f + 116f) to 206f)
+            val botSparkY = artY + artH - 30f
+            val sparkles = listOf(
+                (w - 86f) to (artY + 28f),
+                (w - 148f) to (artY + 46f),
+                84f to (artY + 82f),
+                84f to botSparkY,
+                (w - 92f) to (botSparkY - 6f),
+                (w / 2f + 116f) to (artY + 74f),
+            )
             for ((sx, sy) in sparkles) {
                 paint.color = accent
                 c.drawRect(sx - 4f, sy, sx + 5f, sy + 2f, paint)
@@ -227,11 +264,13 @@ object RunCardExporter {
         }
 
         // 4. Level & Biome Banner (auto-fitted to banner width)
+        var curY = artY + artH + 12f
+        val bannerH = if (hasExtraBand) 36f else 42f
         paint.color = 0xFF1D254A.toInt()
-        c.drawRect(50f, 486f, w - 50f, 528f, paint)
+        c.drawRect(50f, curY, w - 50f, curY + bannerH, paint)
         strokePaint.color = 0xFF3B4A84.toInt()
         strokePaint.strokeWidth = 2f
-        c.drawRect(50f, 486f, w - 50f, 528f, strokePaint)
+        c.drawRect(50f, curY, w - 50f, curY + bannerH, strokePaint)
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.textSize = 11f
         textPaint.color = 0xFF78F0A8.toInt()
@@ -241,27 +280,30 @@ object RunCardExporter {
         if (bannerMeas > (w - 124f) && bannerMeas > 0f) {
             textPaint.textSize *= (w - 124f) / bannerMeas
         }
-        c.drawText(bannerLabel, w / 2f, 513f, textPaint)
+        c.drawText(bannerLabel, w / 2f, curY + bannerH * 0.64f, textPaint)
 
         // 5. Primary Score Box
+        curY += bannerH + (if (hasExtraBand) 10f else 14f)
+        val scoreBoxH = if (hasExtraBand) 84f else 96f
         paint.color = 0xFF10142A.toInt()
-        c.drawRect(50f, 542f, w - 50f, 638f, paint)
+        c.drawRect(50f, curY, w - 50f, curY + scoreBoxH, paint)
         strokePaint.color = borderOuter
         strokePaint.strokeWidth = 3f
-        c.drawRect(50f, 542f, w - 50f, 638f, strokePaint)
+        c.drawRect(50f, curY, w - 50f, curY + scoreBoxH, strokePaint)
         textPaint.textSize = 11f
         textPaint.color = 0xFFA8B8E8.toInt()
-        c.drawText("FINAL SCORE", w / 2f, 568f, textPaint)
+        c.drawText("FINAL SCORE", w / 2f, curY + 24f, textPaint)
         val scoreStr = nf.format(snapshot.score)
-        textPaint.textSize = 34f
+        textPaint.textSize = if (hasExtraBand) 30f else 34f
         val scoreMeas = textPaint.measureText(scoreStr)
         if (scoreMeas > (w - 130f) && scoreMeas > 0f) {
             textPaint.textSize *= (w - 130f) / scoreMeas
         }
         textPaint.color = 0xFFFFE05C.toInt()
-        c.drawText(scoreStr, w / 2f, 620f, textPaint)
+        c.drawText(scoreStr, w / 2f, curY + scoreBoxH - 18f, textPaint)
 
         // 6. 4-Cell Stat Grid
+        curY += scoreBoxH + (if (hasExtraBand) 10f else 16f)
         val stats = listOf(
             Triple("BEST SCORE", nf.format(snapshot.bestScore), 0xFFFFFFFF.toInt()),
             Triple("DISTANCE", "${nf.format(snapshot.distance)}M", 0xFF78E8FF.toInt()),
@@ -273,12 +315,13 @@ object RunCardExporter {
             },
         )
         val cellW = (w - 100f - 16f) / 2f
-        val cellH = 74f
+        val cellH = if (hasExtraBand) 64f else 74f
+        val cellGap = if (hasExtraBand) 10f else 14f
         for (i in stats.indices) {
             val col = i % 2
             val row = i / 2
             val cx = 50f + col * (cellW + 16f)
-            val cy = 654f + row * (cellH + 14f)
+            val cy = curY + row * (cellH + cellGap)
             paint.color = 0xFF182042.toInt()
             c.drawRect(cx, cy, cx + cellW, cy + cellH, paint)
             strokePaint.color = 0xFF38467C.toInt()
@@ -287,14 +330,84 @@ object RunCardExporter {
             textPaint.textAlign = Paint.Align.CENTER
             textPaint.textSize = 10f
             textPaint.color = 0xFF98ACDC.toInt()
-            c.drawText(stats[i].first, cx + cellW / 2f, cy + 26f, textPaint)
-            textPaint.textSize = 18f
+            c.drawText(stats[i].first, cx + cellW / 2f, cy + (if (hasExtraBand) 22f else 26f), textPaint)
+            textPaint.textSize = if (hasExtraBand) 16f else 18f
             val valMeas = textPaint.measureText(stats[i].second)
             if (valMeas > (cellW - 20f) && valMeas > 0f) {
                 textPaint.textSize *= (cellW - 20f) / valMeas
             }
             textPaint.color = stats[i].third
-            c.drawText(stats[i].second, cx + cellW / 2f, cy + 56f, textPaint)
+            c.drawText(stats[i].second, cx + cellW / 2f, cy + cellH - 16f, textPaint)
+        }
+        curY += cellH * 2f + cellGap
+
+        // 6b. Collected Relics colored pixel pill band (up to 6 shown cleanly, +N badge if more!)
+        if (hasRelics) {
+            curY += 12f
+            val totalRelics = snapshot.activeRelics.size
+            val showCount = minOf(totalRelics, 6)
+            val extraCount = (totalRelics - showCount).coerceAtLeast(0)
+            val cols = 3
+            val pillGapX = 8f
+            val pillGapY = 6f
+            val pillH = 22f
+            val bandW = w - 100f
+            val pillW = (bandW - pillGapX * (cols - 1)) / cols
+            val rowsUsed = (showCount + cols - 1) / cols
+            for (i in 0 until showCount) {
+                val relic = snapshot.activeRelics[i]
+                val col = i % cols
+                val row = i / cols
+                val px = 50f + col * (pillW + pillGapX)
+                val py = curY + row * (pillH + pillGapY)
+                paint.color = 0xFF10152C.toInt()
+                c.drawRect(px, py, px + pillW, py + pillH, paint)
+                strokePaint.color = relic.accentColor
+                strokePaint.strokeWidth = 2f
+                c.drawRect(px, py, px + pillW, py + pillH, strokePaint)
+                paint.color = relic.accentColor
+                c.drawRect(px + 5f, py + 5f, px + 13f, py + pillH - 5f, paint)
+                textPaint.textAlign = Paint.Align.LEFT
+                textPaint.textSize = 8.5f
+                val maxLabelW = pillW - 24f
+                val label = if (extraCount > 0 && i == showCount - 1) {
+                    "${relic.displayName} (+$extraCount)"
+                } else {
+                    relic.displayName
+                }
+                val meas = textPaint.measureText(label)
+                if (meas > maxLabelW && meas > 0f) {
+                    textPaint.textSize *= (maxLabelW / meas)
+                }
+                textPaint.color = 0xFFF4F6FF.toInt()
+                c.drawText(label, px + 18f, py + 15f, textPaint)
+            }
+            curY += rowsUsed * pillH + (rowsUsed - 1) * pillGapY
+        }
+
+        // 6c. Challenge Code badge (PS5C-...) when present
+        if (hasChallengeCode) {
+            curY += 10f
+            val codeH = 24f
+            val codeBorder = if (snapshot.challengeBeaten) 0xFF78F0A8.toInt() else 0xFF58E8FF.toInt()
+            paint.color = if (snapshot.challengeBeaten) 0xFF102420.toInt() else 0xFF121A34.toInt()
+            c.drawRect(50f, curY, w - 50f, curY + codeH, paint)
+            strokePaint.color = codeBorder
+            strokePaint.strokeWidth = 2f
+            c.drawRect(50f, curY, w - 50f, curY + codeH, strokePaint)
+            val badgeText = if (snapshot.challengeBeaten) {
+                "CHALLENGE BEATEN · ${snapshot.challengeCode}"
+            } else {
+                "CHALLENGE CODE · ${snapshot.challengeCode}"
+            }
+            textPaint.textAlign = Paint.Align.CENTER
+            textPaint.textSize = 9.5f
+            val meas = textPaint.measureText(badgeText)
+            if (meas > (w - 124f) && meas > 0f) {
+                textPaint.textSize *= (w - 124f) / meas
+            }
+            textPaint.color = codeBorder
+            c.drawText(badgeText, w / 2f, curY + 16f, textPaint)
         }
 
         // 7. Footer (dynamic app version & Android OS version)
@@ -303,10 +416,10 @@ object RunCardExporter {
         textPaint.textSize = 9f
         textPaint.textAlign = Paint.Align.LEFT
         textPaint.color = 0xFF8898C8.toInt()
-        c.drawText("PIXEL STRIDE v$appVersion · $dateStr", 52f, h - 50f, textPaint)
+        c.drawText("PIXEL STRIDE v$appVersion · $dateStr", 52f, h - 46f, textPaint)
         textPaint.textAlign = Paint.Align.RIGHT
         textPaint.color = accent
-        c.drawText("100% NATIVE ANDROID ${Build.VERSION.RELEASE}", w - 52f, h - 50f, textPaint)
+        c.drawText("100% NATIVE ANDROID ${Build.VERSION.RELEASE}", w - 52f, h - 46f, textPaint)
 
         return bmp
     }

@@ -34,6 +34,20 @@ export const COYOTE_TIME = 0.11;
 export const JUMP_BUFFER_TIME = 0.12;
 export const PLAYER_CEILING_MARGIN = 10;
 
+// Hero parity & v5.0 Movement Tech constants — synced 1:1 with Native Android
+export const ASTRO_GLIDE_GRAVITY = 340;
+export const ASTRO_GLIDE_MAX_FALL = 72;
+export const NINJA_SMOKE_DASH_DURATION = 0.45;
+export const AIR_DASH_DURATION = 0.16;
+export const AIR_DASH_COOLDOWN = 2.8;
+export const AIR_DASH_SPEED_BOOST = 220;
+export const GROUND_SLAM_MIN_DROP_PX = 42;
+export const GROUND_SLAM_RADIUS = 46;
+export const GOLEM_GROUND_SLAM_RADIUS = 68;
+export const BOSS_PROJ_COOLDOWN = 1.65;
+export const BOSS_LOW_SHOT_OFFSET = 14;
+export const BOSS_HIGH_SHOT_OFFSET = 21;
+
 export const BASE_SPEED = 148;
 export const MAX_SPEED = 295;
 export const SAFE_OPENING_SECONDS = 2.6;
@@ -46,6 +60,7 @@ export const LEVEL_NAMES = [
   'PYRAMID CANYON',
   'STARLIGHT CITY',
   'CRYSTAL PEAKS',
+  'CYBER SKYWAY',
 ] as const;
 
 export const MAX_PARTICLES = 96;
@@ -184,5 +199,25 @@ export const BIOMES: BiomePalette[] = [
     dirtDark: '#1E1018',
     dirtAccent: '#783430',
     weather: 'embers',
+  },
+  {
+    name: 'CYBER NEON SKYWAY',
+    skyTop: '#0A0820',
+    skyMid: '#221048',
+    skyHorizon: '#681E78',
+    celestialType: 'moon',
+    celestialColor: '#FF68D8',
+    starAlpha: 0.85,
+    cloudMain: '#543088',
+    cloudShadow: '#281448',
+    farMountain: '#1A103C',
+    nearHill: '#281854',
+    ruinColor: '#342068',
+    ruinHighlight: '#58F0FF',
+    grassTop: '#48F0FF',
+    grassTrim: '#1E88B8',
+    dirtMain: '#1C1634',
+    dirtDark: '#100C22',
+    dirtAccent: '#B848E8',
   },
 ];

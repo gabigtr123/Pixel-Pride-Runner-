@@ -1,11 +1,13 @@
 import type {
   BoosterId,
   CapeId,
+  ChallengeSpec,
   CharacterId,
   GadgetId,
   GameMode,
   HatId,
   PetId,
+  PlayableHeroId,
   TrailId,
 } from './types';
 
@@ -56,12 +58,35 @@ export interface RunModifiers {
   gadgets?: GadgetId[];
   gameMode?: GameMode;
   christmasTheme?: boolean;
+  activeChallenge?: ChallengeSpec | null;
+  startLevel?: number;
 }
 
 export const SHOP_STORAGE_KEY = 'pixel_stride_shop_v1';
 
 export const KNIGHT_PRICE = 100;
+export const VOLT_PRICE = 350;
+export const GOLEM_PRICE = 400;
 export const EXTRA_GADGET_SLOT_PRICE = 500;
+
+export interface HeroCatalogEntry {
+  id: PlayableHeroId;
+  name: string;
+  perk: string;
+  maxHp: number;
+  price: number;
+  accentColor: string;
+}
+
+export const HERO_CATALOG: HeroCatalogEntry[] = [
+  { id: 'stride', name: 'STRIDE', perk: '+25% STOMP', maxHp: 3, price: 0, accentColor: '#FF5874' },
+  { id: 'lily', name: 'LILY', perk: 'COIN AURA', maxHp: 3, price: 0, accentColor: '#FF98C8' },
+  { id: 'knight', name: 'SIR PIXEL', perk: '4 MAX HP', maxHp: 4, price: KNIGHT_PRICE, accentColor: '#FFE05C' },
+  { id: 'ninja', name: 'SHADOW NINJA', perk: 'SMOKE DASH', maxHp: 3, price: 0, accentColor: '#C878FF' },
+  { id: 'astro', name: 'ASTRO BOT', perk: 'LOW-G GLIDE', maxHp: 3, price: 0, accentColor: '#58F0FF' },
+  { id: 'volt', name: 'VOLT SPARK', perk: 'SHOCK DASH', maxHp: 3, price: VOLT_PRICE, accentColor: '#58E8FF' },
+  { id: 'golem', name: 'TERRA GOLEM', perk: 'HEAVY SLAM', maxHp: 4, price: GOLEM_PRICE, accentColor: '#E89848' },
+];
 
 export const TRAIL_CATALOG: { id: TrailId; name: string; price: number; colors: string[] }[] = [
   { id: 'classic', name: 'CLASSIC', price: 0, colors: ['#F4EFE0', '#C8D0E4'] },
@@ -97,7 +122,9 @@ export const PET_CATALOG: {
   { id: 'none', name: 'NO PET', icon: '✖', desc: 'Run solo', price: 0 },
   { id: 'fox', name: 'PIXEL FOX', icon: '🦊', desc: 'Fetches nearby coins automatically', price: 300 },
   { id: 'owl', name: 'FROST OWL', icon: '🦉', desc: '+10% bonus score on all points', price: 380 },
+  { id: 'cyberCat', name: 'CYBER CAT', icon: '🐱', desc: 'Parries 1 boss orb every 14s (+60)', price: 380 },
   { id: 'reindeer', name: 'RUDOLPH', icon: '🦌', desc: 'Drops a +3 Coin Gift Box every 15s', price: 420 },
+  { id: 'phoenix', name: 'PHOENIX', icon: '🔥', desc: 'Flame orb every 18s (+2s combo & 4s magnet)', price: 480 },
   { id: 'dragon', name: 'MINI DRAGON', icon: '🐉', desc: 'Zaps 1 hazard every 20s (+75)', price: 550 },
 ];
 
@@ -188,7 +215,7 @@ export function getMaxGadgetSlots(shop: ShopState): number {
 export function createDefaultShopState(): ShopState {
   return {
     coinsBank: 0,
-    unlockedCharacters: ['stride', 'lily'],
+    unlockedCharacters: ['stride', 'lily', 'ninja', 'astro', 'custom'],
     unlockedTrails: ['classic'],
     activeTrail: 'classic',
     unlockedHats: ['none'],
@@ -231,15 +258,31 @@ export function recordLeaderboardRun(
   return { ...shop, leaderboard: next };
 }
 
-export function buyKnightCharacter(shop: ShopState): ShopState {
-  if (shop.unlockedCharacters.includes('knight') || shop.coinsBank < KNIGHT_PRICE) {
+export function getHeroPrice(heroId: CharacterId): number {
+  if (heroId === 'custom') return 0;
+  return HERO_CATALOG.find((h) => h.id === heroId)?.price ?? 0;
+}
+
+export function isHeroUnlocked(shop: ShopState, heroId: CharacterId): boolean {
+  if (heroId === 'custom') return true;
+  if (getHeroPrice(heroId) === 0) return true;
+  return shop.unlockedCharacters.includes(heroId);
+}
+
+export function buyHeroCharacter(shop: ShopState, heroId: CharacterId): ShopState {
+  const price = getHeroPrice(heroId);
+  if (price <= 0 || shop.unlockedCharacters.includes(heroId) || shop.coinsBank < price) {
     return shop;
   }
   return {
     ...shop,
-    coinsBank: shop.coinsBank - KNIGHT_PRICE,
-    unlockedCharacters: [...shop.unlockedCharacters, 'knight'],
+    coinsBank: shop.coinsBank - price,
+    unlockedCharacters: [...shop.unlockedCharacters, heroId],
   };
+}
+
+export function buyKnightCharacter(shop: ShopState): ShopState {
+  return buyHeroCharacter(shop, 'knight');
 }
 
 export function buyOrEquipTrail(shop: ShopState, trailId: TrailId): ShopState {
@@ -423,7 +466,16 @@ export function getTrailColors(trailId: TrailId): string[] {
 
 function normalizeCharacterId(id: string): CharacterId {
   if (id === 'lacramioara' || id === 'lily') return 'lily';
-  if (id === 'knight' || id === 'custom') return id;
+  if (
+    id === 'knight' ||
+    id === 'ninja' ||
+    id === 'astro' ||
+    id === 'volt' ||
+    id === 'golem' ||
+    id === 'custom'
+  ) {
+    return id;
+  }
   return 'stride';
 }
 
@@ -436,7 +488,7 @@ export function loadShopState(): ShopState {
   try {
     const raw = window.localStorage.getItem(SHOP_STORAGE_KEY);
     if (!raw) return createDefaultShopState();
-    const parsed = JSON.parse(raw) as Partial<ShopState>;
+    const parsed = JSON.parse(raw) as Partial<ShopState> & { knightUnlocked?: boolean };
     const def = createDefaultShopState();
     const extraGadgetSlot = Boolean(parsed.extraGadgetSlot);
     const maxSlots = extraGadgetSlot ? 3 : 2;
@@ -496,17 +548,21 @@ export function loadShopState(): ShopState {
         )
       : [];
 
+    const migratedCharacters: CharacterId[] = [
+      'stride',
+      'lily',
+      'ninja',
+      'astro',
+      'custom',
+      ...(parsed.knightUnlocked ? (['knight'] as CharacterId[]) : []),
+      ...(Array.isArray(parsed.unlockedCharacters)
+        ? parsed.unlockedCharacters.map((id) => normalizeCharacterId(String(id)))
+        : []),
+    ];
+
     return {
       coinsBank: safeShopInt(parsed.coinsBank, 0),
-      unlockedCharacters: Array.isArray(parsed.unlockedCharacters)
-        ? Array.from(
-            new Set<CharacterId>([
-              'stride',
-              'lily',
-              ...parsed.unlockedCharacters.map((id) => normalizeCharacterId(String(id))),
-            ]),
-          )
-        : def.unlockedCharacters,
+      unlockedCharacters: Array.from(new Set<CharacterId>(migratedCharacters)),
       unlockedTrails,
       activeTrail:
         parsed.activeTrail && unlockedTrails.includes(parsed.activeTrail)

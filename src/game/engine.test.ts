@@ -5,26 +5,57 @@ import {
   checkAABB,
   computeDifficulty,
   createInitialState,
+  extractHudSnapshot,
+  getEffectiveHeroPerk,
   getPlayerHitbox,
   makeDateSeededRng,
   returnToTitle,
+  selectRelic,
   spawnBoss,
+  startChallengeRun,
   startNewRun,
   stepSimulation,
+  tryAirDash,
 } from './engine';
 import {
+  ACHIEVEMENTS_CATALOG,
   claimAchievementReward,
   createDefaultAchievementsState,
   evaluateAchievements,
 } from './achievements';
-import { GROUND_Y, PLAYER_DUCK_HEIGHT, PLAYER_STAND_HEIGHT, PLAYER_X } from './constants';
+import {
+  decodeChallengeCode,
+  encodeChallengeCode,
+  makeSeededRng as makeChallengeRng,
+} from './challenge';
+import {
+  AIR_DASH_COOLDOWN,
+  AIR_DASH_DURATION,
+  ASTRO_GLIDE_MAX_FALL,
+  BIOMES,
+  BOSS_HIGH_SHOT_OFFSET,
+  COMBO_DURATION,
+  GOLEM_GROUND_SLAM_RADIUS,
+  GROUND_SLAM_RADIUS,
+  GROUND_Y,
+  JUMP_VELOCITY,
+  LEVEL_NAMES,
+  NINJA_SMOKE_DASH_DURATION,
+  PLAYER_DUCK_HEIGHT,
+  PLAYER_STAND_HEIGHT,
+  PLAYER_X,
+  SPRING_LAUNCH_VELOCITY,
+} from './constants';
 import {
   buildCustomSpriteSet,
   createDefaultCareerStats,
   createDefaultCustomConfig,
+  EMOTE_OPTIONS,
   getNewlyUnlockedCosmetics,
   HAIR_OPTIONS,
+  HERO_PERK_OPTIONS,
   isOptionUnlocked,
+  OUTFIT_OPTIONS,
   recordCareerRun,
 } from './creator';
 import {
@@ -35,11 +66,13 @@ import {
   getStreakPerks,
   syncDailyStateForDate,
 } from './daily';
+import { getRelicDef, RELIC_CATALOG, rollRelicChoices } from './relics';
 import { getRenderViewport } from './renderer';
 import {
   addCoinsToBank,
   buyBooster,
   buyExtraGadgetSlot,
+  buyHeroCharacter,
   buyKnightCharacter,
   buyOrEquipCape,
   buyOrEquipHat,
@@ -49,8 +82,14 @@ import {
   buyUpgrade,
   consumeArmedBoosters,
   createDefaultShopState,
+  getHeroPrice,
   getMaxGadgetSlots,
+  GOLEM_PRICE,
+  HERO_CATALOG,
+  isHeroUnlocked,
+  PET_CATALOG,
   recordLeaderboardRun,
+  VOLT_PRICE,
 } from './shop';
 import type { InputFrame } from './types';
 import {
@@ -1416,3 +1455,552 @@ test('Christmas seasonal theme resolves snow weather, Gift Box pickups (+3 coins
   const { rewardCoins } = claimAchievementReward(achAfter, 'holiday_hero');
   assert.equal(rewardCoins, 150);
 });
+
+test('v5.0 Parity Catch-Up: CYBER NEON SKYWAY biome, Level 5 CYBER SKYWAY, Shadow Ninja smoke dash, Astro Bot low-G glide, and v4.6 physics fixes', () => {
+  // 1. 7th Biome & Level 5
+  assert.equal(BIOMES.length, 7);
+  assert.equal(BIOMES[6].name, 'CYBER NEON SKYWAY');
+  assert.equal(BIOMES[6].skyTop, '#0A0820');
+  assert.equal(LEVEL_NAMES.length, 5);
+  assert.equal(LEVEL_NAMES[4], 'CYBER SKYWAY');
+
+  // 2. Shadow Ninja double-jump grants 0.45s invulnTimer + smokeDashTimer
+  const ninjaState = startNewRun(createInitialState(0, 'title', 'ninja'));
+  const rng = makeSeededRng(5001);
+  stepSimulation(ninjaState, 1 / 60, { ...IDLE_INPUT, jumpJustPressed: true, jumpHeld: true }, rng);
+  assert.equal(ninjaState.player.onGround, false);
+  assert.equal(ninjaState.player.smokeDashTimer, 0);
+  stepSimulation(ninjaState, 1 / 60, { ...IDLE_INPUT, jumpJustPressed: true, jumpHeld: true }, rng);
+  assert.ok(
+    ninjaState.player.invulnTimer >= NINJA_SMOKE_DASH_DURATION - 0.02,
+    'Shadow Ninja double-jump must grant 0.45s invulnTimer',
+  );
+  assert.ok(
+    ninjaState.player.smokeDashTimer >= NINJA_SMOKE_DASH_DURATION - 0.02,
+    'Shadow Ninja double-jump must grant 0.45s smokeDashTimer',
+  );
+
+  // 3. Astro Bot holding jump while falling caps fall velocity <= 78 px/s (72 px/s)
+  const astroState = startNewRun(createInitialState(0, 'title', 'astro'));
+  astroState.player.onGround = false;
+  astroState.player.y = 110;
+  astroState.player.vy = 20;
+  for (let i = 0; i < 30; i++) {
+    stepSimulation(astroState, 1 / 60, { ...IDLE_INPUT, jumpHeld: true }, rng);
+  }
+  assert.ok(
+    astroState.player.vy <= 78 && astroState.player.vy <= ASTRO_GLIDE_MAX_FALL + 0.01,
+    `Astro Bot low-G glide must cap fall speed <= 78 px/s, got ${astroState.player.vy}`,
+  );
+
+  // 4. Non-finite dt guard (NaN / Infinity) leaves simulation state completely intact
+  const prevDist = astroState.distance;
+  const prevY = astroState.player.y;
+  stepSimulation(astroState, Number.NaN, IDLE_INPUT, rng);
+  stepSimulation(astroState, Number.POSITIVE_INFINITY, IDLE_INPUT, rng);
+  assert.equal(astroState.distance, prevDist);
+  assert.equal(astroState.player.y, prevY);
+
+  // 5. Jump-from-duck height restoration + vy >= 0 ground landing guard
+  const duckState = startNewRun(createInitialState(0, 'title', 'stride'));
+  stepSimulation(duckState, 1 / 60, { ...IDLE_INPUT, duckHeld: true, duckJustPressed: true }, rng);
+  assert.equal(duckState.player.isDucking, true);
+  assert.equal(duckState.player.height, PLAYER_DUCK_HEIGHT);
+  stepSimulation(duckState, 1 / 60, { ...IDLE_INPUT, jumpJustPressed: true, jumpHeld: true }, rng);
+  assert.equal(duckState.player.isDucking, false);
+  assert.equal(duckState.player.height, PLAYER_STAND_HEIGHT);
+  assert.equal(duckState.player.onGround, false, 'Jumping upward from GROUND_Y must not snap back to ground');
+  assert.ok(duckState.player.vy < 0);
+
+  // 6. Pre-clamp vy stomp detection: player falling onto grounded Hopper on exact ground-contact frame stomps instead of taking damage
+  const stompState = startNewRun(createInitialState(0, 'title', 'stride'));
+  stompState.hazardCooldown = 999;
+  stompState.player.onGround = false;
+  stompState.player.y = GROUND_Y - 12;
+  stompState.player.vy = 480;
+  stompState.hazards.push({
+    id: 9001,
+    kind: 'hopper',
+    x: stompState.player.x,
+    y: GROUND_Y - 16,
+    width: 18,
+    height: 16,
+    baseY: GROUND_Y - 16,
+    vx: 0,
+    vy: 0,
+    phaseTimer: 10,
+    telegraphTimer: 0,
+    telegraphSounded: false,
+    isActive: false,
+    stomped: false,
+    koTimer: 0,
+    koVx: 0,
+    koVy: 0,
+    hitFlash: 0,
+  });
+  const hpBefore = stompState.player.hp;
+  stepSimulation(stompState, 0.03, IDLE_INPUT, rng);
+  assert.equal(stompState.player.hp, hpBefore, 'Pre-clamp vy must register stomp on ground-contact frame');
+  assert.equal(stompState.stomps, 1);
+
+  // 7. Enraged boss high-shot Y parity (GROUND_Y - 21)
+  const bossState = startNewRun(createInitialState(0, 'title', 'stride'));
+  const boss = spawnBoss(bossState, 2);
+  boss.x = boss.targetX;
+  boss.phaseTimer = 0.2;
+  boss.hp = 1; // <= 50% triggers enraged
+  boss.projTimer = 0.01;
+  // rng returning 0.9 picks highShot (lowShot is rng() < 0.5)
+  stepSimulation(bossState, 1 / 60, IDLE_INPUT, () => 0.9);
+  assert.equal(boss.enraged, true);
+  assert.equal(bossState.bossProjectiles.length, 1);
+  assert.equal(
+    bossState.bossProjectiles[0].y,
+    GROUND_Y - BOSS_HIGH_SHOT_OFFSET,
+    'Enraged boss high-shot must fire at GROUND_Y - 21',
+  );
+});
+
+test('v5.0 Movement Tech: Air Dash, Volt Spark Shock Dash, Ground Slam, Terra Golem Heavy Slam, crumbling shatter, and 2x grounded boss damage', () => {
+  const rng = makeSeededRng(5002);
+
+  // 1. Air Dash: zero gravity during dash, brief invuln, cooldown, audio event
+  const st = startNewRun(createInitialState(0, 'title', 'stride'));
+  st.hazardCooldown = 999;
+  st.player.onGround = false;
+  st.player.y = 140;
+  st.player.vy = 180;
+  stepSimulation(st, 1 / 60, { ...IDLE_INPUT, dashJustPressed: true }, rng);
+  assert.ok(st.player.dashTimer > 0 && st.player.dashTimer <= AIR_DASH_DURATION);
+  assert.ok(st.player.dashCooldown > 2.5 && st.player.dashCooldown <= AIR_DASH_COOLDOWN);
+  assert.equal(st.player.vy, 0, 'Air Dash must suspend gravity');
+  assert.equal(st.player.y, 140, 'Air Dash must hold altitude');
+  assert.ok(st.player.invulnTimer > 0);
+  assert.equal(st.runDashes, 1);
+  assert.ok(st.audioQueue.some((e) => e.type === 'dash'));
+  // Cooldown prevents immediate re-dash
+  assert.equal(tryAirDash(st, rng), false);
+
+  // 2. Volt Spark Shock Dash zaps 1 visible hazard ahead for +75 ZAP!
+  const volt = startNewRun(createInitialState(0, 'title', 'volt'));
+  volt.hazardCooldown = 999;
+  volt.hazards.push({
+    id: 9101,
+    kind: 'spike',
+    x: volt.player.x + 80,
+    y: GROUND_Y - 18,
+    width: 14,
+    height: 18,
+    baseY: GROUND_Y - 18,
+    vx: 0,
+    vy: 0,
+    phaseTimer: 0,
+    telegraphTimer: 0,
+    telegraphSounded: true,
+    isActive: true,
+    stomped: false,
+    koTimer: 0,
+    koVx: 0,
+    koVy: 0,
+    hitFlash: 0,
+  });
+  const voltBonusBefore = volt.bonusScore;
+  assert.equal(tryAirDash(volt, rng), true);
+  assert.equal(volt.hazards.length, 0, 'Volt Spark Shock Dash must zap 1 visible hazard ahead');
+  assert.equal(volt.bonusScore, voltBonusBefore + 75);
+  assert.ok(volt.voltArcTimer > 0);
+
+  // 3. Ground Slam arms at >= 42px drop, auto-stomps grounded Hoppers, shatters crumbling platforms
+  const slam = startNewRun(createInitialState(0, 'title', 'stride'));
+  slam.hazardCooldown = 999;
+  slam.player.onGround = false;
+  slam.player.y = GROUND_Y - 60; // 60px drop >= 42px
+  slam.player.vy = 260;
+  slam.platforms.push({
+    id: 9102,
+    x: slam.player.x - 10,
+    y: GROUND_Y - 30,
+    width: 64,
+    height: 10,
+    kind: 'crumbling',
+  });
+  slam.hazards.push({
+    id: 9103,
+    kind: 'hopper',
+    x: slam.player.x + 50,
+    y: GROUND_Y - 16,
+    width: 18,
+    height: 16,
+    baseY: GROUND_Y - 16,
+    vx: 0,
+    vy: 0,
+    phaseTimer: 10,
+    telegraphTimer: 0,
+    telegraphSounded: false,
+    isActive: false,
+    stomped: false,
+    koTimer: 0,
+    koVx: 0,
+    koVy: 0,
+    hitFlash: 0,
+  });
+  for (let i = 0; i < 20 && !slam.player.onGround; i++) {
+    stepSimulation(
+      slam,
+      1 / 60,
+      { ...IDLE_INPUT, duckHeld: true, duckJustPressed: i === 0 },
+      rng,
+    );
+  }
+  assert.equal(slam.platforms[0].collapsed, true, 'Ground Slam must shatter crumbling platform immediately');
+  assert.ok(slam.player.slamShockwaveTimer > 0);
+  assert.equal(slam.player.slamShockwaveRadius, GROUND_SLAM_RADIUS);
+  assert.equal(slam.runSlamKos, 1, 'Ground Slam shockwave must auto-stomp grounded Hopper within radius');
+  assert.ok(slam.audioQueue.some((e) => e.type === 'slam'));
+
+  // 4. Terra Golem: 4 Max HP + Heavy Slam from ANY height (< 42px) with 68px radius
+  const golem = startNewRun(createInitialState(0, 'title', 'golem'));
+  assert.equal(golem.player.maxHp, 4);
+  golem.hazardCooldown = 999;
+  golem.player.onGround = false;
+  golem.player.y = GROUND_Y - 14; // only 14px drop (< 42px)
+  golem.player.vy = 200;
+  for (let i = 0; i < 10 && !golem.player.onGround; i++) {
+    stepSimulation(
+      golem,
+      1 / 60,
+      { ...IDLE_INPUT, duckHeld: true, duckJustPressed: i === 0 },
+      rng,
+    );
+  }
+  assert.ok(golem.player.slamShockwaveTimer > 0, 'Terra Golem must slam from any airborne height');
+  assert.equal(golem.player.slamShockwaveRadius, GOLEM_GROUND_SLAM_RADIUS);
+
+  // 5. Ground Slam deals 2x damage to grounded Boss (beetle/golem/krampus)
+  const bossSlam = startNewRun(createInitialState(0, 'title', 'stride'));
+  const boss = spawnBoss(bossSlam, 2); // beetle (grounded, 3 HP)
+  boss.x = bossSlam.player.x;
+  boss.phaseTimer = 0.2;
+  bossSlam.player.onGround = false;
+  bossSlam.player.y = boss.y - 2;
+  bossSlam.player.vy = 320;
+  bossSlam.player.slamArmed = true;
+  bossSlam.player.slamFallStartY = GROUND_Y - 80;
+  stepSimulation(bossSlam, 1 / 60, { ...IDLE_INPUT, duckHeld: true }, rng);
+  assert.equal(boss.hp, boss.maxHp - 2, 'Ground Slam must deal 2 damage to grounded boss');
+});
+
+test('v5.0 Roguelike Relic Draft determinism, Boss KO 0.55s delay -> perkDraft -> selectRelic, and all 12 Relic effects', () => {
+  assert.equal(RELIC_CATALOG.length, 12);
+
+  // 1. Deterministic rollRelicChoices excluding owned relics
+  const r1 = rollRelicChoices(makeChallengeRng(777), ['vampiricBoots', 'glassCannon'], 3);
+  const r2 = rollRelicChoices(makeChallengeRng(777), ['vampiricBoots', 'glassCannon'], 3);
+  assert.deepEqual(r1, r2);
+  assert.equal(r1.length, 3);
+  assert.equal(new Set(r1).size, 3);
+  assert.ok(!r1.includes('vampiricBoots') && !r1.includes('glassCannon'));
+
+  // 2. Boss KO -> 0.55s delay -> perkDraft -> selectRelic resumes playing
+  const st = startNewRun(createInitialState(0, 'title', 'stride'));
+  const rng = makeSeededRng(5003);
+  const boss = spawnBoss(st, 2);
+  boss.hp = 1;
+  boss.x = st.player.x;
+  boss.y = st.player.y - 16;
+  st.player.turboDashTimer = 1;
+  stepSimulation(st, 1 / 60, IDLE_INPUT, rng);
+  assert.equal(st.boss, null);
+  assert.equal(st.phase, 'playing', 'Should wait 0.55s celebration delay before perkDraft');
+  assert.ok(st.pendingRelicDraftTimer > 0.5);
+  assert.ok(st.player.emoteTimer > 0, 'Boss KO should trigger hero emote');
+
+  for (let i = 0; i < 40 && st.phase === 'playing'; i++) {
+    stepSimulation(st, 1 / 60, IDLE_INPUT, rng);
+  }
+  assert.equal(st.phase, 'perkDraft');
+  assert.equal(st.pendingRelicChoices.length, 3);
+  const hudDraft = extractHudSnapshot(st);
+  assert.equal(hudDraft.pendingRelicChoices.length, 3);
+
+  const picked = selectRelic(st, 1, rng);
+  assert.ok(picked);
+  assert.equal(st.phase, 'playing');
+  assert.deepEqual(st.activeRelics, [picked]);
+  assert.ok(st.audioQueue.some((e) => e.type === 'relic'));
+  assert.ok(getRelicDef(picked!).name.length > 0);
+
+  // 3. Glass Cannon: -1 Max HP on pick, +50% score, 2 boss stomp damage
+  const gc = startNewRun(createInitialState(0, 'title', 'stride'));
+  gc.phase = 'perkDraft';
+  gc.pendingRelicChoices = ['glassCannon'];
+  selectRelic(gc, 0, rng);
+  assert.equal(gc.player.maxHp, 2);
+  assert.equal(gc.player.hp, 2);
+  const gcBoss = spawnBoss(gc, 2);
+  gcBoss.x = gc.player.x;
+  gcBoss.phaseTimer = 0.2;
+  gc.player.onGround = false;
+  gc.player.y = gcBoss.y - 2;
+  gc.player.vy = 240;
+  stepSimulation(gc, 1 / 60, IDLE_INPUT, rng);
+  assert.equal(gcBoss.hp, gcBoss.maxHp - 2, 'Glass Cannon must deal 2 boss stomp damage');
+
+  // 4. Vampiric Boots (5th stomp heals / shields) + Chain Lightning (stomp zaps nearby hazard)
+  const vamp = startNewRun(createInitialState(0, 'title', 'stride'));
+  vamp.hazardCooldown = 999;
+  vamp.activeRelics.push('vampiricBoots', 'chainLightning');
+  vamp.vampiricStompCounter = 4;
+  vamp.player.hp = 2;
+  vamp.player.onGround = false;
+  vamp.player.y = GROUND_Y - 18;
+  vamp.player.vy = 260;
+  vamp.hazards.push(
+    {
+      id: 9201,
+      kind: 'hopper',
+      x: vamp.player.x,
+      y: GROUND_Y - 16,
+      width: 18,
+      height: 16,
+      baseY: GROUND_Y - 16,
+      vx: 0,
+      vy: 0,
+      phaseTimer: 10,
+      telegraphTimer: 0,
+      telegraphSounded: false,
+      isActive: false,
+      stomped: false,
+      koTimer: 0,
+      koVx: 0,
+      koVy: 0,
+      hitFlash: 0,
+    },
+    {
+      id: 9202,
+      kind: 'spike',
+      x: vamp.player.x + 80,
+      y: GROUND_Y - 18,
+      width: 14,
+      height: 18,
+      baseY: GROUND_Y - 18,
+      vx: 0,
+      vy: 0,
+      phaseTimer: 0,
+      telegraphTimer: 0,
+      telegraphSounded: true,
+      isActive: true,
+      stomped: false,
+      koTimer: 0,
+      koVx: 0,
+      koVy: 0,
+      hitFlash: 0,
+    },
+  );
+  stepSimulation(vamp, 1 / 60, IDLE_INPUT, rng);
+  assert.equal(vamp.player.hp, 3, 'Vampiric Boots 5th stomp must heal +1 HP');
+  assert.equal(vamp.hazards[1].stomped, true, 'Chain Lightning must zap nearest hazard within 140px');
+
+  // 5. Zero-G Thrusters: -40% dash cooldown + end-of-dash shockwave
+  const zg = startNewRun(createInitialState(0, 'title', 'stride'));
+  zg.hazardCooldown = 999;
+  zg.activeRelics.push('zeroGThrusters');
+  tryAirDash(zg, rng);
+  assert.ok(Math.abs(zg.player.dashMaxCooldown - AIR_DASH_COOLDOWN * 0.6) < 0.001);
+  zg.bossProjectiles.push({ id: 9203, x: zg.player.x + 24, y: zg.player.y - 12, vx: -100, size: 9 });
+  zg.player.dashTimer = 0.01;
+  stepSimulation(zg, 0.02, IDLE_INPUT, rng);
+  assert.equal(zg.bossProjectiles.length, 0, 'Zero-G Thrusters end-of-dash shockwave clears nearby projectiles');
+
+  // 6. Chrono Shield: shield break grants 3s slow-mo & clears bossProjectiles
+  const cs = startNewRun(createInitialState(0, 'title', 'stride'));
+  cs.activeRelics.push('chronoShield');
+  cs.player.shieldActive = true;
+  cs.bossProjectiles.push({ id: 9204, x: 200, y: GROUND_Y - 21, vx: -100, size: 9 });
+  applyDamageToPlayer(cs, rng);
+  assert.equal(cs.player.shieldActive, false);
+  assert.ok(cs.player.slowMoTimer >= 3.0);
+  assert.equal(cs.bossProjectiles.length, 0);
+
+  // 7. Combo Keeper: +2s combo duration & retains combo / 2 on hit
+  const ck = startNewRun(createInitialState(0, 'title', 'stride'));
+  ck.activeRelics.push('comboKeeper');
+  ck.combo = 4;
+  ck.comboTimer = COMBO_DURATION + 2.0;
+  applyDamageToPlayer(ck, rng);
+  assert.equal(ck.combo, 2, 'Combo Keeper must retain floor(combo / 2) on damage');
+  assert.ok(ck.comboTimer > COMBO_DURATION);
+
+  // 8. Bouncy Sole: 1.14x jump impulse & 1.30x spring launch
+  const bs = startNewRun(createInitialState(0, 'title', 'stride'));
+  bs.activeRelics.push('bouncySole');
+  stepSimulation(bs, 1 / 60, { ...IDLE_INPUT, jumpJustPressed: true, jumpHeld: true }, rng);
+  assert.ok(bs.player.vy < JUMP_VELOCITY * 1.05, 'Bouncy Sole must boost jump velocity by 1.14x');
+  bs.player.onGround = false;
+  bs.player.y = GROUND_Y - 46;
+  bs.player.vy = 180;
+  bs.platforms.push({ id: 9205, x: bs.player.x - 10, y: GROUND_Y - 44, width: 56, height: 10, kind: 'spring' });
+  stepSimulation(bs, 1 / 60, IDLE_INPUT, rng);
+  assert.ok(bs.player.vy <= SPRING_LAUNCH_VELOCITY * 1.29, 'Bouncy Sole must boost Spring Pad launch by 1.30x');
+
+  // 9. Midas Magnet (+35% coin value) & Shockwave Slam (2x radius + projectile clear) & Pet Overclock & Lucky Clover
+  const mm = startNewRun(createInitialState(0, 'title', 'stride'));
+  mm.activeRelics.push('midasMagnet', 'shockwaveSlam', 'petOverclock', 'luckyClover');
+  mm.pickups.push({ id: 9206, kind: 'coin', x: mm.player.x, y: mm.player.y - 12, width: 10, height: 10, bobOffset: 0, collected: false });
+  stepSimulation(mm, 1 / 60, IDLE_INPUT, rng);
+  assert.equal(mm.bonusScore, Math.round(50 * 1.35), 'Midas Magnet must grant +35% coin value');
+
+  mm.player.onGround = false;
+  mm.player.y = GROUND_Y - 50;
+  mm.player.vy = 420;
+  mm.player.slamArmed = true;
+  mm.player.slamFallStartY = GROUND_Y - 80;
+  mm.bossProjectiles.push({ id: 9207, x: mm.player.x + 70, y: GROUND_Y - 14, vx: -50, size: 9 });
+  for (let i = 0; i < 15 && !mm.player.onGround; i++) {
+    stepSimulation(mm, 1 / 60, { ...IDLE_INPUT, duckHeld: true }, rng);
+  }
+  assert.equal(mm.player.slamShockwaveRadius, GROUND_SLAM_RADIUS * 2);
+  assert.equal(mm.bossProjectiles.length, 0, 'Shockwave Slam must clear nearby boss projectiles');
+});
+
+test('v5.0 Pets (Cyber Cat & Phoenix), Shop Heroes (Volt & Golem), Creator v2 inherited perks & palettes, and 16 Achievements', () => {
+  const rng = makeSeededRng(5004);
+
+  // 1. Shop Hero unlocks (Volt 350C, Golem 400C) & 6 Pets (7 entries incl none)
+  assert.equal(HERO_CATALOG.length, 7);
+  assert.equal(PET_CATALOG.length, 7);
+  let shop = addCoinsToBank(createDefaultShopState(), 1800);
+  assert.equal(isHeroUnlocked(shop, 'volt'), false);
+  assert.equal(getHeroPrice('volt'), VOLT_PRICE);
+  assert.equal(getHeroPrice('golem'), GOLEM_PRICE);
+  shop = buyHeroCharacter(shop, 'volt');
+  shop = buyHeroCharacter(shop, 'golem');
+  assert.equal(isHeroUnlocked(shop, 'volt'), true);
+  assert.equal(isHeroUnlocked(shop, 'golem'), true);
+  shop = buyOrEquipPet(shop, 'cyberCat');
+  assert.equal(shop.activePet, 'cyberCat');
+  shop = buyOrEquipPet(shop, 'phoenix');
+  assert.equal(shop.activePet, 'phoenix');
+
+  // 2. Cyber Cat parries incoming BossProjectile every 14s (+60 PARRY!)
+  const catRun = startNewRun(createInitialState(0, 'title'), { petId: 'cyberCat' });
+  catRun.petActionTimer = 0.01;
+  catRun.bossProjectiles.push({ id: 9301, x: catRun.player.x + 60, y: GROUND_Y - 21, vx: -120, size: 9 });
+  stepSimulation(catRun, 1 / 60, IDLE_INPUT, rng);
+  assert.equal(catRun.bossProjectiles.length, 0, 'Cyber Cat must parry incoming boss projectile');
+  assert.equal(catRun.bonusScore, 60);
+  assert.equal(catRun.petActionTimer, 14);
+
+  // 3. Phoenix flame orb grants +2s combo extension + 4s magnet surge + 50 SOLAR!
+  const phxRun = startNewRun(createInitialState(0, 'title'), { petId: 'phoenix' });
+  phxRun.petActionTimer = 0.01;
+  phxRun.comboTimer = 1.5;
+  stepSimulation(phxRun, 1 / 60, IDLE_INPUT, rng);
+  assert.ok(phxRun.comboTimer >= 3.4, 'Phoenix must extend comboTimer by +2.0s');
+  assert.ok(phxRun.player.magnetTimer >= 3.9, 'Phoenix must grant 4.0s magnet surge');
+  assert.equal(phxRun.bonusScore, 50);
+  assert.equal(phxRun.petActionTimer, 18);
+
+  // 4. Creator v2: 4 new career palettes, emotes, and Custom Hero inherits perkHeroId in engine
+  assert.equal(EMOTE_OPTIONS.length, 4);
+  assert.equal(HERO_PERK_OPTIONS.length, 7);
+  assert.ok(HAIR_OPTIONS.some((h) => h.id === 'volt-plasma'));
+  assert.ok(HAIR_OPTIONS.some((h) => h.id === 'solar-phoenix'));
+  assert.ok(OUTFIT_OPTIONS.some((o) => o.id === 'neon-runner'));
+  assert.ok(OUTFIT_OPTIONS.some((o) => o.id === 'terra-armor'));
+
+  const customCfg = {
+    ...createDefaultCustomConfig(),
+    perkHeroId: 'golem' as const,
+    emote: 'backflip' as const,
+  };
+  const customSprite = buildCustomSpriteSet(customCfg);
+  assert.equal(customSprite.perk, 'HEAVY SLAM');
+
+  const baseCustom = createInitialState(0, 'title', 'custom');
+  baseCustom.customCharacter = customCfg;
+  const customRun = startNewRun(baseCustom);
+  assert.equal(getEffectiveHeroPerk(customRun), 'golem');
+  assert.equal(customRun.player.maxHp, 4, 'Custom hero inheriting Golem perk must start with 4 Max HP');
+
+  // 5. 16 Achievements incl. relicHunter, airDasher, slamMaster
+  assert.equal(ACHIEVEMENTS_CATALOG.length, 16);
+  const ach = evaluateAchievements(createDefaultAchievementsState(), shop, {
+    score: 2000,
+    distance: 400,
+    coins: 50,
+    stomps: 5,
+    level: 2,
+    bossesDefeated: 1,
+    isHardcore: false,
+    isStormOrRain: false,
+    isWinter: false,
+    relicsCollected: 3,
+    dashes: 10,
+    slamKos: 3,
+  });
+  assert.ok(ach.next.unlockedIds.includes('relicHunter'));
+  assert.ok(ach.next.unlockedIds.includes('airDasher'));
+  assert.ok(ach.next.unlockedIds.includes('slamMaster'));
+});
+
+test('v5.0 Offline Challenge Codes: golden vector parity, round-trip all modes/heroes, validation, and Challenge Run completion', () => {
+  // 1. Cross-platform golden vector matching Android ChallengeCodec.kt byte-for-byte
+  const goldenSpec = {
+    seed: 20261205,
+    mode: 'endless' as const,
+    startLevel: 1,
+    hero: 'volt' as const,
+    targetScore: 12500,
+  };
+  const goldenCode = encodeChallengeCode(goldenSpec);
+  assert.equal(goldenCode, 'PS5C-AQE1KVUAAQUAADDUUCY');
+  assert.equal(goldenCode.length, 24);
+  assert.deepEqual(decodeChallengeCode(goldenCode), goldenSpec);
+
+  // 2. Round-trip every mode and every hero
+  const modes = ['endless', 'daily', 'hardcore', 'bossRush'] as const;
+  const heroes = ['stride', 'lily', 'knight', 'ninja', 'astro', 'volt', 'golem', 'custom'] as const;
+  for (let i = 0; i < heroes.length; i++) {
+    const spec = {
+      seed: 100000 + i * 7919,
+      mode: modes[i % modes.length],
+      startLevel: (i % 5) + 1,
+      hero: heroes[i],
+      targetScore: 5000 + i * 1234,
+    };
+    const encoded = encodeChallengeCode(spec);
+    assert.equal(encoded.length, 24);
+    assert.ok(encoded.startsWith('PS5C-'));
+    assert.deepEqual(decodeChallengeCode(encoded), spec);
+  }
+
+  // 3. Reject corrupted checksum, wrong prefix, wrong length
+  const corrupted = goldenCode.slice(0, -1) + (goldenCode.endsWith('A') ? 'B' : 'A');
+  assert.equal(decodeChallengeCode(corrupted), null);
+  assert.equal(decodeChallengeCode('PS4C-' + goldenCode.slice(5)), null);
+  assert.equal(decodeChallengeCode('PS5C-SHORT'), null);
+  assert.equal(decodeChallengeCode(''), null);
+
+  // 4. Challenge Run applies spec & marks challengeBeaten when score >= targetScore
+  const challengeSpec = {
+    seed: 20261205,
+    mode: 'endless' as const,
+    startLevel: 3,
+    hero: 'volt' as const,
+    targetScore: 500,
+  };
+  const chRun = startChallengeRun(createInitialState(0, 'title'), challengeSpec);
+  assert.equal(chRun.characterId, 'volt');
+  assert.equal(chRun.level, 3);
+  assert.equal(chRun.challengeBeaten, false);
+  assert.deepEqual(chRun.activeChallenge, challengeSpec);
+
+  chRun.bonusScore = 600;
+  stepSimulation(chRun, 1 / 60, IDLE_INPUT, makeChallengeRng(challengeSpec.seed));
+  assert.equal(chRun.challengeBeaten, true, 'Passing targetScore must mark challengeBeaten = true');
+  const hud = extractHudSnapshot(chRun);
+  assert.equal(hud.challengeBeaten, true);
+  assert.deepEqual(hud.activeChallenge, challengeSpec);
+});
+

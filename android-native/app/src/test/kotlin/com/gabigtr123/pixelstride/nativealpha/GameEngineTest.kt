@@ -1525,4 +1525,34 @@ class GameEngineTest {
         assertTrue(engine.doubleCoinsRunActive)
         assertEquals(GameEngine.TURBO_DASH_DURATION, engine.turboTimer, 0.001f)
     }
+
+    @Test
+    fun runSnapshotCapturesActiveRelicsDashesAndChallengeMetadata() {
+        val fb = RecordingFeedback()
+        val engine = GameEngine(fb)
+        val spec = ChallengeSpec(
+            seed = 20261205,
+            mode = GameMode.HARDCORE,
+            startLevel = 2,
+            hero = HeroId.VOLT,
+            targetScore = 100,
+        )
+        engine.startChallengeRun(spec, RunLoadout(startingRelics = listOf(RelicId.BOUNCY_SOLE, RelicId.MIDAS_MAGNET)))
+        assertTrue(engine.tryAirDash())
+        engine.invulnTimer = 0f
+        engine.dashTimer = 0f
+        engine.score = 150f
+        engine.update(0.016f)
+        assertTrue(engine.challengeBeaten)
+
+        engine.hazards.add(HazardEntity(engine.playerX + 4f, engine.groundY - 16f, 18f, 16f, HazardType.SPIKE))
+        engine.update(0.016f)
+
+        assertEquals(GamePhase.GAME_OVER, engine.phase)
+        val snap = fb.lastSnapshot!!
+        assertEquals(listOf(RelicId.BOUNCY_SOLE, RelicId.MIDAS_MAGNET), snap.activeRelics)
+        assertEquals(1, snap.dashes)
+        assertEquals(ChallengeCodec.encode(spec), snap.challengeCode)
+        assertTrue(snap.challengeBeaten)
+    }
 }

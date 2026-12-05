@@ -64,6 +64,8 @@ data class CustomHeroConfig(
     val bootsIndex: Int = 0,
     val isFemale: Boolean = false,
     val skinIndex: Int = 0,
+    val perkHeroId: HeroId = HeroId.STRIDE,
+    val emote: EmoteId = EmoteId.SALUTE,
 ) {
     private val cachedPalette: Map<Char, Int> = run {
         val hair = HAIR_COLORS[hairIndex.mod(HAIR_COLORS.size)]
@@ -93,6 +95,15 @@ data class CustomHeroConfig(
     fun toPalette(): Map<Char, Int> = cachedPalette
 
     companion object {
+        val PERK_HERO_OPTIONS: List<HeroId> = listOf(
+            HeroId.STRIDE,
+            HeroId.LILY,
+            HeroId.KNIGHT,
+            HeroId.NINJA,
+            HeroId.ASTRO,
+            HeroId.VOLT,
+            HeroId.GOLEM,
+        )
         val SKIN_COLORS = listOf(
             0xFFFFD4A8.toInt(), // Light Peach
             0xFFF2BC8E.toInt(), // Warm Beige
@@ -107,6 +118,8 @@ data class CustomHeroConfig(
             0xFFC87818.toInt() to 0xFFFFE05C.toInt(), // Gold
             0xFF6838B8.toInt() to 0xFFC878FF.toInt(), // Violet
             0xFFD8E4F8.toInt() to 0xFFFFFFFF.toInt(), // Frost
+            0xFFD84820.toInt() to 0xFFFFB838.toInt(), // Solar Flame (Career unlock: 5 runs)
+            0xFF1898B8.toInt() to 0xFF58F8FF.toInt(), // Cyber Neon (Career unlock: 2 bosses)
         )
         val TUNIC_COLORS = listOf(
             0xFFF4F2E8.toInt() to 0xFFB8C2DC.toInt(), // Ivory
@@ -115,6 +128,8 @@ data class CustomHeroConfig(
             0xFFE84858.toInt() to 0xFFA41E34.toInt(), // Crimson
             0xFF3888E8.toInt() to 0xFF1E4C98.toInt(), // Cobalt
             0xFF9848E8.toInt() to 0xFF582098.toInt(), // Arcane
+            0xFFD8A828.toInt() to 0xFF8C6214.toInt(), // Royal Gold (Career unlock: 100 coins)
+            0xFF1A2238.toInt() to 0xFF58E8FF.toInt(), // Obsidian Volt (Career unlock: 15 stomps)
         )
         val SCARF_COLORS = listOf(
             0xFFE83B48.toInt() to 0xFFA41E34.toInt(), // Crimson
@@ -174,6 +189,9 @@ val ALL_ACHIEVEMENTS: List<AchievementDef> = listOf(
     AchievementDef("wardrobe_fan", "STYLE ICON", "Own 2+ Wardrobe items", 75),
     AchievementDef("pet_lover", "PET KEEPER", "Adopt any Pet Companion", 100),
     AchievementDef("holiday_hero", "HOLIDAY HERO", "KO Frost Krampus or 1,500+ in Xmas", 150),
+    AchievementDef("relic_hunter", "RELIC HUNTER", "Pick 3+ Relics in one run", 100),
+    AchievementDef("air_dasher", "SKY DASHER", "Perform 10+ career Air Dashes", 80),
+    AchievementDef("slam_master", "SLAM MASTER", "KO 3+ foes with Ground Slam", 100),
 )
 
 interface KeyValueStore {
@@ -215,9 +233,10 @@ class MetaProgressionManager(
     )
 
     // Wardrobe & Shop 2.0
+    val ownedHeroes = DEFAULT_OWNED_HEROES.toMutableSet()
     val ownedHats = mutableSetOf(HatId.NONE)
     val ownedCapes = mutableSetOf(CapeId.NONE)
-    val ownedPets = mutableSetOf(PetId.NONE) // Fox is FREE (0C) to adopt in Shop; Owl/Dragon buyable!
+    val ownedPets = mutableSetOf(PetId.NONE) // Fox is FREE (0C) to adopt in Shop; Owl/Dragon/Cyber Cat/Phoenix buyable!
     val ownedTrails = mutableSetOf(TrailId.CLASSIC)
     val ownedGadgets = mutableSetOf<GadgetId>()
     val equippedGadgets = mutableListOf<GadgetId>()
@@ -242,6 +261,64 @@ class MetaProgressionManager(
     fun upgradeLevel(id: UpgradeId): Int = upgradeLevels[id] ?: 0
 
     fun upgradePrice(id: UpgradeId): Int = id.basePrice * (upgradeLevel(id) + 1)
+
+    fun isHeroOwned(hero: HeroId): Boolean = ownedHeroes.contains(hero)
+
+    fun heroPrice(hero: HeroId): Int = when (hero) {
+        HeroId.VOLT -> 350
+        HeroId.GOLEM -> 400
+        else -> 0
+    }
+
+    fun buyOrEquipHero(hero: HeroId, engine: GameEngine): String {
+        if (ownedHeroes.contains(hero)) {
+            engine.hero = hero
+            save()
+            return "HERO: ${hero.displayName}"
+        }
+        val price = heroPrice(hero)
+        if (engine.totalCoins < price) return "NEED ${price}C!"
+        engine.totalCoins -= price
+        ownedHeroes.add(hero)
+        engine.hero = hero
+        save()
+        return "UNLOCKED ${hero.displayName}!"
+    }
+
+    fun buyOrEquipHero(hero: HeroId, coinBank: Int): Triple<Int, Boolean, String> {
+        if (ownedHeroes.contains(hero)) {
+            return Triple(coinBank, true, "HERO: ${hero.displayName}")
+        }
+        val price = heroPrice(hero)
+        if (coinBank < price) return Triple(coinBank, false, "NEED ${price}C!")
+        ownedHeroes.add(hero)
+        save()
+        return Triple(coinBank - price, true, "UNLOCKED ${hero.displayName}!")
+    }
+
+    fun isHairColorUnlocked(index: Int): Boolean = when (index.mod(CustomHeroConfig.HAIR_COLORS.size)) {
+        6 -> careerRuns >= 5
+        7 -> careerBosses >= 2
+        else -> true
+    }
+
+    fun isTunicColorUnlocked(index: Int): Boolean = when (index.mod(CustomHeroConfig.TUNIC_COLORS.size)) {
+        6 -> careerCoins >= 100
+        7 -> careerStomps >= 15
+        else -> true
+    }
+
+    fun hairColorUnlockHint(index: Int): String? = when (index.mod(CustomHeroConfig.HAIR_COLORS.size)) {
+        6 -> if (careerRuns >= 5) null else "UNLOCK: 5 RUNS"
+        7 -> if (careerBosses >= 2) null else "UNLOCK: 2 BOSSES"
+        else -> null
+    }
+
+    fun tunicColorUnlockHint(index: Int): String? = when (index.mod(CustomHeroConfig.TUNIC_COLORS.size)) {
+        6 -> if (careerCoins >= 100) null else "UNLOCK: 100 COINS"
+        7 -> if (careerStomps >= 15) null else "UNLOCK: 15 STOMPS"
+        else -> null
+    }
 
     fun buyOrEquipTrail(trail: TrailId, engine: GameEngine): String {
         if (ownedTrails.contains(trail)) {
@@ -285,6 +362,8 @@ class MetaProgressionManager(
     var careerCoins: Int = 0
     var careerStomps: Int = 0
     var careerBosses: Int = 0
+    var careerDashes: Int = 0
+    var careerSlamKos: Int = 0
 
     // Transient game-over banner
     val newlyUnlockedTrophies = mutableListOf<AchievementDef>()
@@ -304,6 +383,8 @@ class MetaProgressionManager(
         PetId.OWL -> 380
         PetId.REINDEER -> 420
         PetId.DRAGON -> 550
+        PetId.CYBER_CAT -> 380
+        PetId.PHOENIX -> 480
     }
 
     fun hasUnclaimedTrophy(): Boolean = unlockedTrophies.any { !claimedTrophies.contains(it) }
@@ -388,6 +469,8 @@ class MetaProgressionManager(
         careerCoins += snap.coins
         careerStomps += snap.stomps
         careerBosses += snap.bossesDefeated
+        careerDashes += snap.dashes
+        careerSlamKos += snap.slamKos
 
         // Top-5 Leaderboard (skip 0-score runs)
         if (snap.score > 0) {
@@ -415,7 +498,7 @@ class MetaProgressionManager(
             }
         }
 
-        // Evaluate 13 Trophies
+        // Evaluate 16 Trophies
         newlyUnlockedTrophies.clear()
         val wardrobeOwnedCount = (ownedHats.size - 1) + (ownedCapes.size - 1) + (ownedTrails.size - 1)
         val checks = mapOf(
@@ -432,6 +515,9 @@ class MetaProgressionManager(
             "wardrobe_fan" to (wardrobeOwnedCount >= 2),
             "pet_lover" to ownedPets.any { it != PetId.NONE },
             "holiday_hero" to (snap.krampusDefeated || (snap.themeMode == ThemeMode.CHRISTMAS && snap.score >= 1500)),
+            "relic_hunter" to (snap.activeRelics.size >= 3),
+            "air_dasher" to (careerDashes >= 10),
+            "slam_master" to (careerSlamKos >= 3),
         )
         for (def in ALL_ACHIEVEMENTS) {
             if (checks[def.id] == true && !unlockedTrophies.contains(def.id)) {
@@ -545,6 +631,8 @@ class MetaProgressionManager(
     }
 
     fun toJson(): JSONObject = JSONObject().apply {
+        put("schemaVersion", SCHEMA_VERSION)
+        put("ownedHeroes", JSONArray().apply { for (h in ownedHeroes) put(h.name) })
         put("ownedHats", JSONArray().apply { for (h in ownedHats) put(h.name) })
         put("ownedCapes", JSONArray().apply { for (c in ownedCapes) put(c.name) })
         put("ownedPets", JSONArray().apply { for (p in ownedPets) put(p.name) })
@@ -567,6 +655,8 @@ class MetaProgressionManager(
         put("cBoots", customHero.bootsIndex)
         put("cFemale", customHero.isFemale)
         put("cSkin", customHero.skinIndex)
+        put("cPerkHero", customHero.perkHeroId.name)
+        put("cEmote", customHero.emote.name)
         put("streakDays", streakDays)
         put("lastPlayDate", lastPlayDate)
         put("dailyDate", dailyDate)
@@ -594,6 +684,8 @@ class MetaProgressionManager(
         put("careerCoins", careerCoins)
         put("careerStomps", careerStomps)
         put("careerBosses", careerBosses)
+        put("careerDashes", careerDashes)
+        put("careerSlamKos", careerSlamKos)
         put(
             "topScores",
             JSONArray().apply {
@@ -616,6 +708,7 @@ class MetaProgressionManager(
     }
 
     private data class ParsedMetaState(
+        val ownedHeroes: Set<HeroId>,
         val ownedHats: Set<HatId>,
         val ownedCapes: Set<CapeId>,
         val ownedPets: Set<PetId>,
@@ -640,11 +733,21 @@ class MetaProgressionManager(
         val careerCoins: Int,
         val careerStomps: Int,
         val careerBosses: Int,
+        val careerDashes: Int,
+        val careerSlamKos: Int,
         val topScores: List<LeaderboardEntry>,
     )
 
     private fun parseMetaJson(raw: String): ParsedMetaState {
         val j = JSONObject(raw)
+
+        val parsedHeroes = DEFAULT_OWNED_HEROES.toMutableSet()
+        j.optJSONArray("ownedHeroes")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val name = arr.opt(i) as? String ?: continue
+                runCatching { parsedHeroes.add(HeroId.valueOf(name)) }
+            }
+        }
 
         val parsedHats = mutableSetOf(HatId.NONE)
         j.optJSONArray("ownedHats")?.let { arr ->
@@ -718,6 +821,12 @@ class MetaProgressionManager(
             BoosterId.EXTRA_HEART to j.optInt("bHeart", 0).coerceAtLeast(0),
             BoosterId.DOUBLE_COINS to j.optInt("bCoins", 0).coerceAtLeast(0),
         )
+        val loadedPerkHero = (j.opt("cPerkHero") as? String)?.let {
+            runCatching { HeroId.valueOf(it) }.getOrNull()
+        }?.takeIf { it != HeroId.CUSTOM } ?: HeroId.STRIDE
+        val loadedEmote = (j.opt("cEmote") as? String)?.let {
+            runCatching { EmoteId.valueOf(it) }.getOrNull()
+        } ?: EmoteId.SALUTE
         val parsedCustomHero = CustomHeroConfig(
             hairIndex = j.optInt("cHair", 0).coerceIn(0, CustomHeroConfig.HAIR_COLORS.lastIndex),
             tunicIndex = j.optInt("cTunic", 0).coerceIn(0, CustomHeroConfig.TUNIC_COLORS.lastIndex),
@@ -725,6 +834,8 @@ class MetaProgressionManager(
             bootsIndex = j.optInt("cBoots", 0).coerceIn(0, CustomHeroConfig.BOOTS_COLORS.lastIndex),
             isFemale = j.optBoolean("cFemale", false),
             skinIndex = j.optInt("cSkin", 0).coerceIn(0, CustomHeroConfig.SKIN_COLORS.lastIndex),
+            perkHeroId = loadedPerkHero,
+            emote = loadedEmote,
         )
         val parsedStreakDays = j.optInt("streakDays", 1).coerceIn(1, 7)
         val parsedLastPlayDate = (j.opt("lastPlayDate") as? String) ?: ""
@@ -773,6 +884,8 @@ class MetaProgressionManager(
         val parsedCareerCoins = j.optInt("careerCoins", 0).coerceAtLeast(0)
         val parsedCareerStomps = j.optInt("careerStomps", 0).coerceAtLeast(0)
         val parsedCareerBosses = j.optInt("careerBosses", 0).coerceAtLeast(0)
+        val parsedCareerDashes = j.optInt("careerDashes", 0).coerceAtLeast(0)
+        val parsedCareerSlamKos = j.optInt("careerSlamKos", 0).coerceAtLeast(0)
 
         val parsedTopScores = mutableListOf<LeaderboardEntry>()
         j.optJSONArray("topScores")?.let { arr ->
@@ -797,6 +910,7 @@ class MetaProgressionManager(
         while (parsedTopScores.size > 5) parsedTopScores.removeAt(parsedTopScores.lastIndex)
 
         return ParsedMetaState(
+            ownedHeroes = parsedHeroes,
             ownedHats = parsedHats,
             ownedCapes = parsedCapes,
             ownedPets = parsedPets,
@@ -821,11 +935,15 @@ class MetaProgressionManager(
             careerCoins = parsedCareerCoins,
             careerStomps = parsedCareerStomps,
             careerBosses = parsedCareerBosses,
+            careerDashes = parsedCareerDashes,
+            careerSlamKos = parsedCareerSlamKos,
             topScores = parsedTopScores,
         )
     }
 
     private fun applyParsedState(state: ParsedMetaState) {
+        ownedHeroes.clear()
+        ownedHeroes.addAll(state.ownedHeroes)
         ownedHats.clear()
         ownedHats.addAll(state.ownedHats)
         ownedCapes.clear()
@@ -861,6 +979,8 @@ class MetaProgressionManager(
         careerCoins = state.careerCoins
         careerStomps = state.careerStomps
         careerBosses = state.careerBosses
+        careerDashes = state.careerDashes
+        careerSlamKos = state.careerSlamKos
         topScores.clear()
         topScores.addAll(state.topScores)
     }
@@ -879,7 +999,7 @@ class MetaProgressionManager(
         val metaStr = toJson().toString()
         store.putString(META_JSON_KEY, metaStr)
         val payload = JSONObject().apply {
-            put("v", 425)
+            put("v", 500)
             put("best", engine.bestScore)
             put("bestDist", engine.bestDistance)
             put("modeBest", JSONObject().apply {
@@ -956,8 +1076,9 @@ class MetaProgressionManager(
             }
             engine.totalCoins = coins
             if (parsedHero != null) {
-                engine.hero = parsedHero
+                engine.hero = if (ownedHeroes.contains(parsedHero)) parsedHero else HeroId.STRIDE
             }
+            if (!ownedHeroes.contains(engine.hero)) engine.hero = HeroId.STRIDE
             if (parsedPet != null) {
                 engine.pet = if (ownedPets.contains(parsedPet)) parsedPet else PetId.NONE
             }
@@ -986,12 +1107,22 @@ class MetaProgressionManager(
 
     companion object {
         private const val TAG = "MetaProgression"
+        const val SCHEMA_VERSION = 5
         const val META_JSON_KEY = "meta_v4_json"
         const val STREAK_SCORE_BONUS = 150f
         const val STREAK_MAGNET_BASE_SEC = 8f
         const val MAGNET_UPGRADE_STEP_SEC = 3f
         const val COIN_UPGRADE_STEP_MULT = 0.20f
         const val INVULN_UPGRADE_STEP_SEC = 0.4f
+
+        val DEFAULT_OWNED_HEROES: Set<HeroId> = setOf(
+            HeroId.STRIDE,
+            HeroId.LILY,
+            HeroId.KNIGHT,
+            HeroId.NINJA,
+            HeroId.ASTRO,
+            HeroId.CUSTOM,
+        )
 
         private val DAILY_MISSION_POOL = listOf(
             DailyMissionItem("score", "SCORE 1,500+ IN A RUN", 1500, 0, 60),

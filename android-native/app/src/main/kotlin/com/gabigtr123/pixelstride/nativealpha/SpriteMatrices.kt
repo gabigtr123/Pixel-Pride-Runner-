@@ -89,6 +89,36 @@ internal object SpriteMatrices {
         'o' to 0xFFB88418.toInt(),
     )
 
+    val VOLT_PALETTE: Map<Char, Int> = mapOf(
+        'K' to 0xFF101424.toInt(),
+        'H' to 0xFF184898.toInt(),
+        'h' to 0xFF58E8FF.toInt(),
+        'V' to 0xFFFFE848.toInt(),
+        'S' to 0xFF285878.toInt(),
+        'R' to 0xFF58F0FF.toInt(),
+        'r' to 0xFF2088C8.toInt(),
+        'T' to 0xFF223058.toInt(),
+        't' to 0xFFFFD848.toInt(),
+        'B' to 0xFF182240.toInt(),
+        'O' to 0xFFFFE048.toInt(),
+        'o' to 0xFF38A8D8.toInt(),
+    )
+
+    val GOLEM_PALETTE: Map<Char, Int> = mapOf(
+        'K' to 0xFF14111C.toInt(),
+        'H' to 0xFF6E7688.toInt(),
+        'h' to 0xFFA4AEC0.toInt(),
+        'V' to 0xFFFFB838.toInt(),
+        'S' to 0xFF4C5466.toInt(),
+        'R' to 0xFFE88828.toInt(),
+        'r' to 0xFF984818.toInt(),
+        'T' to 0xFF7A8294.toInt(),
+        't' to 0xFFFFC848.toInt(),
+        'B' to 0xFF50586A.toInt(),
+        'O' to 0xFFD87828.toInt(),
+        'o' to 0xFF783814.toInt(),
+    )
+
     val RUNNER_RUN_0: List<String> = listOf(
         ".....KKKKKK.....",
         "....KhhhhHHK....",
@@ -893,6 +923,47 @@ internal object SpriteMatrices {
         "............",
     )
 
+    val PET_CYBER_CAT_PALETTE: Map<Char, Int> = mapOf(
+        'K' to 0xFF101424.toInt(),
+        'T' to 0xFF2A3A58.toInt(),
+        'L' to 0xFF4888A8.toInt(),
+        'C' to 0xFF68F0D8.toInt(),
+        'W' to 0xFFFFFFFF.toInt(),
+        'P' to 0xFFFF58B8.toInt(),
+    )
+
+    val PET_CYBER_CAT_SPRITE: List<String> = listOf(
+        ".KK....KK.",
+        "KCKK..KKCK",
+        "KTLKKKKLTK",
+        "KTLTTTTLTK",
+        "KTCCWWCCTK",
+        ".KTTTTTTK.",
+        "KKTPPPTKK.",
+        "KC.KTTK.K.",
+        "....KK....",
+    )
+
+    val PET_PHOENIX_PALETTE: Map<Char, Int> = mapOf(
+        'K' to 0xFF181020.toInt(),
+        'R' to 0xFFE83828.toInt(),
+        'O' to 0xFFFF8828.toInt(),
+        'Y' to 0xFFFFE048.toInt(),
+        'W' to 0xFFFFF8D8.toInt(),
+    )
+
+    val PET_PHOENIX_SPRITE: List<String> = listOf(
+        "...KYYK...",
+        "KK.KOYK.KK",
+        "KRKKOOKKRK",
+        "KROOYWOKRK",
+        ".KROYYOOK.",
+        "..KROOOK..",
+        ".KRYKOYRK.",
+        "KRR..KK.RK",
+        "..........",
+    )
+
     // -------------------------------------------------------------------------
     // UI icon palette & matrices
     // -------------------------------------------------------------------------
@@ -1146,5 +1217,57 @@ internal object SpriteMatrices {
         "..KEEEEK..",
         "...KEEK...",
         "....KK....",
+    )
+
+    val ICON_BOLT: List<String> = listOf(
+        "....KKKK..",
+        "...KCCYK..",
+        "..KCCYYK..",
+        ".KCCYYKK..",
+        "KCCYYYYYK.",
+        "KKKYYYYCK.",
+        "..KYYCCK..",
+        ".KYYCCK...",
+        ".KCCCK....",
+        "..KKK.....",
+    )
+
+    val ICON_RELIC: List<String> = listOf(
+        "....KK....",
+        "...KCCK...",
+        "..KCWWCK..",
+        ".KCWYYWCK.",
+        "KCWYyyYWCK",
+        "KCCYYYYCCK",
+        ".KCCYYCCK.",
+        "..KCCCCK..",
+        "...KccK...",
+        "....KK....",
+    )
+
+    val ICON_CHALLENGE: List<String> = listOf(
+        "..KKKKKK..",
+        ".KRRRRRRK.",
+        "KRWWWWWWRK",
+        "KRWRRRRWRK",
+        "KRWRYYRWRK",
+        "KRWRYYRWRK",
+        "KRWRRRRWRK",
+        "KRWWWWWWRK",
+        ".KRRRRRRK.",
+        "..KKKKKK..",
+    )
+
+    val ICON_LOCK: List<String> = listOf(
+        "...KKKK...",
+        "..KSSSSK..",
+        "..KSKKSK..",
+        "..KSKKSK..",
+        ".KKKKKKKK.",
+        ".KYYYYYYK.",
+        ".KYYKKYYK.",
+        ".KYYKKYYK.",
+        ".KOOOOOOK.",
+        ".KKKKKKKK.",
     )
 }

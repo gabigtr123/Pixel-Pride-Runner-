@@ -42,6 +42,11 @@ export class ChiptuneAudio {
       lead: [659.25, 659.25, 0, 783.99, 739.99, 659.25, 0, 587.33, 659.25, 0, 987.77, 880.0, 783.99, 739.99, 659.25, 0],
       bass: [164.81, 164.81, 164.81, 246.94, 146.83, 146.83, 146.83, 220.0, 130.81, 130.81, 196.0, 130.81, 146.83, 164.81, 196.0, 246.94],
     },
+    // 6: Cyber Neon Skyway (High-energy C-minor synthwave arp)
+    {
+      lead: [523.25, 622.25, 783.99, 1046.5, 932.33, 783.99, 622.25, 0, 587.33, 698.46, 880.0, 932.33, 783.99, 622.25, 523.25, 0],
+      bass: [130.81, 130.81, 196.0, 130.81, 155.56, 155.56, 233.08, 155.56, 174.61, 174.61, 261.63, 174.61, 196.0, 196.0, 233.08, 196.0],
+    },
   ];
 
   public setBiome(zoneIndex: number): void {
@@ -228,6 +233,22 @@ export class ChiptuneAudio {
           break;
         case 'slide':
           this.playNoise(0.065, 0.035);
+          break;
+        case 'dash':
+          this.playTone('sawtooth', 380, 920, 0.095, 0.065);
+          this.playTone('triangle', 640, 1180, 0.075, 0.045, 0.02);
+          this.playNoise(0.06, 0.04);
+          break;
+        case 'slam':
+          this.playTone('triangle', 175, 42, 0.19, 0.11);
+          this.playTone('sawtooth', 125, 48, 0.14, 0.075);
+          this.playNoise(0.11, 0.075);
+          break;
+        case 'relic':
+          this.playTone('square', 523.25, 523.25, 0.065, 0.06, 0);
+          this.playTone('square', 659.25, 659.25, 0.065, 0.06, 0.055);
+          this.playTone('square', 783.99, 783.99, 0.07, 0.065, 0.11);
+          this.playTone('triangle', 1046.5, 1318.51, 0.18, 0.075, 0.165);
           break;
         case 'coin': {
           const boost = 1 + (ev.combo - 1) * 0.09;

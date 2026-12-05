@@ -1,5 +1,6 @@
 import { BIOMES, LEVEL_NAMES } from './constants';
 import { buildCustomSpriteSet } from './creator';
+import { getRelicDef } from './relics';
 import {
   CHARACTER_SPRITES,
   drawPixelGrid,
@@ -11,6 +12,7 @@ import {
   PET_OWL_SPRITE,
   PET_REINDEER_PALETTE,
   PET_REINDEER_SPRITE,
+  type CharacterSpriteSet,
 } from './sprites';
 import { CHRISTMAS_BIOME_PALETTE } from './weather';
 import type {
@@ -319,12 +321,13 @@ export function renderRunCardToCanvas(
   ctx.fillRect(W / 2 - 84, groundTop - 160, 168, 160);
 
   // Draw Hero Sprite at 7x crisp pixel scale + Wardrobe!
+  const spriteTable = CHARACTER_SPRITES as Record<string, CharacterSpriteSet>;
   const spriteSet =
     characterId === 'custom' && customCharacter
       ? buildCustomSpriteSet(customCharacter)
       : characterId === 'custom'
         ? CHARACTER_SPRITES.stride
-        : (CHARACTER_SPRITES[characterId] ?? CHARACTER_SPRITES.stride);
+        : (spriteTable[characterId] ?? CHARACTER_SPRITES.stride);
   const heroGrid = spriteSet.frames.run[0];
   const heroScale = 7;
   const heroW = heroGrid[0].length;
@@ -365,6 +368,28 @@ export function renderRunCardToCanvas(
       drawPixelGrid(ctx, PET_DRAGON_SPRITE, PET_DRAGON_PALETTE, petX, groundTop - 122, petScale, false);
     } else if (petId === 'reindeer') {
       drawPixelGrid(ctx, PET_REINDEER_SPRITE, PET_REINDEER_PALETTE, petX, groundTop - 124, petScale, false);
+    } else if (petId === 'cyberCat') {
+      ctx.fillStyle = 'rgba(10, 12, 24, 0.35)';
+      ctx.fillRect(petX + 6, groundTop - 4, 48, 8);
+      drawPixelGrid(
+        ctx,
+        PET_FOX_SPRITE,
+        { ...PET_FOX_PALETTE, O: '#48E8D8', o: '#1C8898', W: '#E4FFFF' },
+        petX,
+        groundTop - 54,
+        petScale,
+        false,
+      );
+    } else if (petId === 'phoenix') {
+      drawPixelGrid(
+        ctx,
+        PET_OWL_SPRITE,
+        { ...PET_OWL_PALETTE, W: '#FF8838', B: '#E83828', Y: '#FFE858' },
+        petX,
+        groundTop - 132,
+        petScale,
+        false,
+      );
     }
   }
 
@@ -415,13 +440,15 @@ export function renderRunCardToCanvas(
       color: summary.bossesDefeated > 0 ? '#FF6888' : '#78F0A8',
     },
   ];
+  const hasRelics = Array.isArray(summary.activeRelics) && summary.activeRelics.length > 0;
   const cellW = (W - 100 - 16) / 2;
-  const cellH = 74;
+  const cellH = hasRelics ? 66 : 74;
+  const cellGapY = hasRelics ? 10 : 14;
   for (let i = 0; i < stats.length; i++) {
     const col = i % 2;
     const row = Math.floor(i / 2);
     const cx = 50 + col * (cellW + 16);
-    const cy = 654 + row * (cellH + 14);
+    const cy = 650 + row * (cellH + cellGapY);
     ctx.fillStyle = '#182042';
     ctx.fillRect(cx, cy, cellW, cellH);
     ctx.strokeStyle = '#38467C';
@@ -431,11 +458,45 @@ export function renderRunCardToCanvas(
     ctx.font = '10px "Press Start 2P", monospace';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#98ACDC';
-    ctx.fillText(stats[i].label, cx + cellW / 2, cy + 26, cellW - 16);
+    ctx.fillText(stats[i].label, cx + cellW / 2, cy + 24, cellW - 16);
 
     ctx.font = '17px "Press Start 2P", monospace';
     ctx.fillStyle = stats[i].color;
-    ctx.fillText(stats[i].value, cx + cellW / 2, cy + 56, cellW - 18);
+    ctx.fillText(stats[i].value, cx + cellW / 2, cy + (hasRelics ? 50 : 56), cellW - 18);
+  }
+
+  // 6b. Compact Relic Badges Row (v5.0 Relic Rush)
+  if (hasRelics && summary.activeRelics) {
+    const relics = summary.activeRelics;
+    const badgeY = 804;
+    const badgeH = 26;
+    const maxVisible = 5;
+    const visible = relics.slice(0, maxVisible);
+    const overflow = relics.length - visible.length;
+    ctx.font = '8px "Press Start 2P", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#A8B8E8';
+    ctx.fillText('RELICS', 52, badgeY + 17);
+
+    let bx = 122;
+    for (let i = 0; i < visible.length; i++) {
+      const def = getRelicDef(visible[i]);
+      const pillW = 76;
+      ctx.fillStyle = '#141B38';
+      ctx.fillRect(bx, badgeY, pillW, badgeH);
+      ctx.strokeStyle = def.accentColor;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(bx, badgeY, pillW, badgeH);
+      ctx.fillStyle = def.accentColor;
+      ctx.textAlign = 'center';
+      ctx.fillText(`${def.badge}`, bx + pillW / 2, badgeY + 17, pillW - 8);
+      bx += pillW + 8;
+    }
+    if (overflow > 0) {
+      ctx.fillStyle = '#FFE05C';
+      ctx.textAlign = 'left';
+      ctx.fillText(`+${overflow}`, bx + 2, badgeY + 17);
+    }
   }
 
   // 7. Holographic corner sparkles for EPIC / LEGENDARY cards (kept cleanly outside Hero Nameplate)
@@ -464,11 +525,11 @@ export function renderRunCardToCanvas(
   ctx.font = '8px "Press Start 2P", monospace';
   ctx.textAlign = 'left';
   ctx.fillStyle = '#8898C8';
-  ctx.fillText(`PIXEL STRIDE v4.6.0 · ${dateStr}`, 52, H - 50, 290);
+  ctx.fillText(`PIXEL STRIDE v5.0.0 · ${dateStr}`, 52, H - 46, 290);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = rarityInfo.accent;
-  ctx.fillText('PLAY FREE ON WEB & ANDROID', W - 52, H - 50, 224);
+  ctx.fillText('PLAY FREE ON WEB & ANDROID', W - 52, H - 46, 224);
 }
 
 export interface RunCardActionResult {

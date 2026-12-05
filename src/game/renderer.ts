@@ -1,13 +1,16 @@
 import {
+  ASTRO_GLIDE_MAX_FALL,
   BIOMES,
   DISTANCE_PER_ZONE,
   GROUND_Y,
   MAX_FLOATING_TEXTS,
   MAX_PARTICLES,
+  NINJA_SMOKE_DASH_DURATION,
   VIRTUAL_HEIGHT,
   VIRTUAL_WIDTH,
 } from './constants';
 import { buildCustomSpriteSet } from './creator';
+import { getEffectiveHeroPerk } from './engine';
 import {
   BOSS_BEETLE_PALETTE,
   BOSS_BEETLE_SPRITE,
@@ -34,12 +37,16 @@ import {
   HOPPER_PALETTE,
   MAGNET_PALETTE,
   MAGNET_SPRITE,
+  PET_CYBER_CAT_PALETTE,
+  PET_CYBER_CAT_SPRITE,
   PET_DRAGON_PALETTE,
   PET_DRAGON_SPRITE,
   PET_FOX_PALETTE,
   PET_FOX_SPRITE,
   PET_OWL_PALETTE,
   PET_OWL_SPRITE,
+  PET_PHOENIX_PALETTE,
+  PET_PHOENIX_SPRITE,
   PET_REINDEER_PALETTE,
   PET_REINDEER_SPRITE,
   SHIELD_PALETTE,
@@ -279,12 +286,25 @@ function drawSkyAndCelestial(
   }
 
   // Celestial body (pixel sun / sunset disc / crescent moon) anchored to active viewport
+  const isCyberSkyway =
+    !christmasTheme &&
+    (state.zoneIndex % BIOMES.length === 6 || (Math.max(0, state.level - 1) % 5) === 4);
   const cx = view.cameraX + view.width - (view.mode === 'portrait' ? 54 : 82);
   const cy = biome.celestialType === 'sunset' ? 128 : view.mode === 'portrait' ? 16 : 54;
   ctx.fillStyle = biome.celestialColor;
   ctx.fillRect(cx - 10, cy - 14, 20, 28);
   ctx.fillRect(cx - 14, cy - 10, 28, 20);
-  if (biome.celestialType === 'moon') {
+  if (isCyberSkyway) {
+    // Retro synthwave scanline slits across the neon moon/disc + magenta horizon glow
+    ctx.fillStyle = biome.skyTop;
+    ctx.fillRect(cx - 14, cy - 2, 28, 2);
+    ctx.fillRect(cx - 14, cy + 3, 28, 2);
+    ctx.fillRect(cx - 12, cy + 8, 24, 2);
+    ctx.fillStyle = 'rgba(255, 88, 200, 0.22)';
+    ctx.fillRect(left, GROUND_Y - 38, width, 16);
+    ctx.fillStyle = 'rgba(72, 240, 255, 0.25)';
+    ctx.fillRect(left, GROUND_Y - 22, width, 22);
+  } else if (biome.celestialType === 'moon') {
     ctx.fillStyle = biome.skyTop;
     ctx.fillRect(cx - 4, cy - 12, 14, 22);
     ctx.fillRect(cx - 8, cy - 8, 14, 14);
@@ -359,7 +379,9 @@ function drawParallaxWorld(
     ctx.fillRect(x + 12, c.y - 8, Math.max(10, c.w - 26), 6);
   }
 
-  const landscapeIdx = Math.max(0, state.level - 1) % 4;
+  const landscapeIdx = Math.max(0, state.level - 1) % 5;
+  const isCyberSkyway =
+    !christmasTheme && (landscapeIdx === 4 || state.zoneIndex % BIOMES.length === 6);
 
   // 2. Far parallax silhouettes (unique architecture per landscape level)
   const mtnScroll = scroll * 0.2;
@@ -384,6 +406,36 @@ function drawParallaxWorld(
       if (Math.floor(state.elapsed * 4) % 2 === 0) {
         ctx.fillStyle = 'rgba(255, 224, 92, 0.35)';
         ctx.fillRect(bx + 82, GROUND_Y - 54, 22, 12);
+      }
+    } else if (isCyberSkyway) {
+      // Level 5 / BIOMES[6]: Cyber Neon Skyway — cyberpunk neon skyline spires & holograms
+      const cyberTowers = [
+        { ox: 4, w: 22, h: 78, accent: '#58F0FF' },
+        { ox: 30, w: 28, h: 96, accent: '#FF58C8' },
+        { ox: 62, w: 20, h: 66, accent: '#C878FF' },
+        { ox: 86, w: 28, h: 84, accent: '#58F0FF' },
+      ];
+      for (let ti = 0; ti < cyberTowers.length; ti++) {
+        const t = cyberTowers[ti];
+        ctx.fillStyle = '#140C30';
+        ctx.fillRect(bx + t.ox, GROUND_Y - t.h, t.w, t.h);
+        // Glowing neon vertical rim
+        ctx.fillStyle = t.accent;
+        ctx.fillRect(bx + t.ox, GROUND_Y - t.h, 2, t.h);
+        ctx.fillRect(bx + t.ox, GROUND_Y - t.h, t.w, 2);
+        // Spire antenna + pulsing beacon
+        const antX = bx + t.ox + Math.floor(t.w / 2);
+        ctx.fillStyle = '#58F0FF';
+        ctx.fillRect(antX, GROUND_Y - t.h - 12, 2, 12);
+        if ((Math.floor(state.elapsed * 4) + ti) % 2 === 0) {
+          ctx.fillStyle = '#FF58C8';
+          ctx.fillRect(antX - 1, GROUND_Y - t.h - 14, 4, 3);
+        }
+        // Horizontal synthwave window strips
+        ctx.fillStyle = ti % 2 === 0 ? 'rgba(88, 240, 255, 0.72)' : 'rgba(255, 88, 200, 0.68)';
+        for (let wy = GROUND_Y - t.h + 8; wy < GROUND_Y - 14; wy += 8) {
+          ctx.fillRect(bx + t.ox + 5, wy, t.w - 9, 2);
+        }
       }
     } else if (landscapeIdx === 1) {
       // Level 2: Pyramid Canyon — stepped desert mesas & distant twin pyramids
@@ -559,6 +611,39 @@ function drawParallaxWorld(
       ctx.fillRect(bx + 114, GROUND_Y - 26, 6, 5);
       ctx.fillStyle = '#FF3848';
       ctx.fillRect(bx + 116, GROUND_Y - 24, 2, 2);
+    } else if (isCyberSkyway) {
+      // Level 5 / BIOMES[6]: Cyber Neon Skyway — synthwave neon grid & holographic skyway arches
+      ctx.fillStyle = '#181038';
+      ctx.fillRect(bx, GROUND_Y - 24, 160, 24);
+      // Horizontal neon synthwave grid lines
+      ctx.fillStyle = 'rgba(184, 72, 232, 0.45)';
+      ctx.fillRect(bx, GROUND_Y - 22, 160, 1);
+      ctx.fillRect(bx, GROUND_Y - 15, 160, 1);
+      ctx.fillStyle = 'rgba(72, 240, 255, 0.52)';
+      ctx.fillRect(bx, GROUND_Y - 7, 160, 1);
+      // Perspective vertical grid struts
+      for (let gx = 0; gx < 160; gx += 20) {
+        ctx.fillStyle = gx % 40 === 0 ? 'rgba(72, 240, 255, 0.42)' : 'rgba(255, 88, 200, 0.35)';
+        ctx.fillRect(bx + gx, GROUND_Y - 24, 2, 24);
+      }
+      // Cybernetic skyway pylon arch + holo billboard
+      ctx.fillStyle = '#241450';
+      ctx.fillRect(bx + 26, GROUND_Y - 54, 10, 54);
+      ctx.fillRect(bx + 94, GROUND_Y - 54, 10, 54);
+      ctx.fillRect(bx + 22, GROUND_Y - 60, 86, 8);
+      ctx.fillStyle = '#58F0FF';
+      ctx.fillRect(bx + 26, GROUND_Y - 54, 2, 54);
+      ctx.fillRect(bx + 102, GROUND_Y - 54, 2, 54);
+      ctx.fillRect(bx + 22, GROUND_Y - 60, 86, 2);
+      // Pulsing holo sign inside arch
+      const holoColor = blinkPhase % 2 === 0 ? '#FF58C8' : '#58F0FF';
+      ctx.fillStyle = 'rgba(255, 88, 200, 0.25)';
+      ctx.fillRect(bx + 42, GROUND_Y - 50, 46, 14);
+      ctx.fillStyle = holoColor;
+      ctx.fillRect(bx + 44, GROUND_Y - 48, 42, 2);
+      ctx.fillRect(bx + 48, GROUND_Y - 43, 18, 2);
+      ctx.fillRect(bx + 70, GROUND_Y - 43, 12, 2);
+      ctx.fillRect(bx + 44, GROUND_Y - 38, 42, 2);
     } else if (landscapeIdx === 1) {
       // Level 2: Pyramid Canyon — sand dune, pixel cacti & sandstone obelisk
       ctx.fillStyle = biome.nearHill;
@@ -1250,17 +1335,87 @@ function drawPlayer(ctx: CanvasRenderingContext2D, state: GameState): void {
 
   const spriteH = grid.length;
   const spriteW = grid[0].length;
-
-  ctx.save();
+  const effectivePerk = getEffectiveHeroPerk(state);
   const anchorX = Math.round(p.x + p.width * 0.5);
   const anchorY = Math.round(p.y);
+
+  // Air Dash afterimages & electric streaks (drawn behind hero)
+  if (p.dashTimer > 0 && !p.koActive) {
+    const isVoltDash = effectivePerk === 'volt';
+    const ghostOffsets = [6, 12, 18];
+    const ghostAlphas = [0.48, 0.28, 0.14];
+    for (let gi = ghostOffsets.length - 1; gi >= 0; gi--) {
+      ctx.save();
+      ctx.globalAlpha = ghostAlphas[gi];
+      drawPixelGrid(
+        ctx,
+        grid,
+        spriteSet.palette,
+        Math.round(anchorX - spriteW * 0.5 - ghostOffsets[gi]),
+        Math.round(anchorY - spriteH),
+        1,
+        true,
+      );
+      ctx.restore();
+    }
+    ctx.fillStyle = isVoltDash ? '#FFE848' : '#78F0FF';
+    ctx.fillRect(anchorX - 24, anchorY - Math.round(spriteH * 0.72), 14, 2);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(anchorX - 28, anchorY - Math.round(spriteH * 0.44), 18, 2);
+    ctx.fillStyle = isVoltDash ? '#58E8FF' : '#48A8FF';
+    ctx.fillRect(anchorX - 20, anchorY - Math.round(spriteH * 0.2), 12, 2);
+  }
+
+  // Shadow Ninja Smoke Dash purple aura & trailing puffs
+  if (p.smokeDashTimer > 0 && !p.koActive) {
+    const smokeRatio = Math.min(1, p.smokeDashTimer / NINJA_SMOKE_DASH_DURATION);
+    ctx.save();
+    ctx.globalAlpha = 0.25 + smokeRatio * 0.5;
+    ctx.fillStyle = '#7828B8';
+    ctx.fillRect(anchorX - 13, anchorY - spriteH - 1, 26, spriteH + 2);
+    ctx.fillStyle = '#C858FF';
+    for (let si = 0; si < 4; si++) {
+      const sx = anchorX - 10 - si * 6;
+      const sy = anchorY - 4 - ((si * 5 + Math.floor(state.elapsed * 24)) % Math.max(6, spriteH - 2));
+      ctx.fillRect(sx, sy, 5 - (si % 2), 4);
+    }
+    ctx.fillStyle = '#E8B8FF';
+    ctx.fillRect(anchorX - 16, anchorY - Math.round(spriteH * 0.6), 9, 2);
+    ctx.restore();
+  }
+
+  ctx.save();
   ctx.translate(anchorX, anchorY);
   if (p.koActive) {
     ctx.translate(0, -spriteH * 0.5);
     ctx.rotate(p.koRot);
     ctx.translate(0, spriteH * 0.5);
+  } else if (p.emoteTimer > 0 && p.activeEmote === 'backflip') {
+    const progress = Math.max(0, Math.min(1, 1 - p.emoteTimer / 0.9));
+    ctx.translate(0, -spriteH * 0.5);
+    ctx.rotate(-progress * Math.PI * 2);
+    ctx.translate(0, spriteH * 0.5);
   }
   ctx.scale(p.scaleX, p.scaleY);
+
+  // Astro Bot low-G glide thruster plumes beneath boots
+  if (
+    effectivePerk === 'astro' &&
+    !p.onGround &&
+    !p.koActive &&
+    p.vy > 0 &&
+    p.vy <= ASTRO_GLIDE_MAX_FALL + 18
+  ) {
+    const flicker = 4 + (Math.floor(state.elapsed * 28) % 3);
+    ctx.fillStyle = 'rgba(72, 240, 255, 0.35)';
+    ctx.fillRect(-9, -1, 18, 3);
+    ctx.fillStyle = '#48F0FF';
+    ctx.fillRect(-6, 0, 4, flicker);
+    ctx.fillRect(2, 0, 4, flicker);
+    ctx.fillStyle = '#FFF8C0';
+    ctx.fillRect(-5, 0, 2, Math.max(2, flicker - 2));
+    ctx.fillRect(3, 0, 2, Math.max(2, flicker - 2));
+  }
 
   // Equipped Cape / Jetpack / Angel Wings (drawn behind hero)
   if (state.capeId !== 'none' && !p.koActive) {
@@ -1397,6 +1552,106 @@ function drawPlayer(ctx: CanvasRenderingContext2D, state: GameState): void {
     ctx.fillRect(cx + pulse - 2, cy - 2, 2, 4);
     ctx.fillRect(cx - 2, cy - pulse, 4, 2);
   }
+
+  // Ground Slam / Zero-G Thrusters expanding shockwave ring
+  if (p.slamShockwaveTimer > 0) {
+    const progress = Math.max(0, Math.min(1, 1 - p.slamShockwaveTimer / 0.28));
+    const maxR = Math.max(24, p.slamShockwaveRadius || 46);
+    const r = Math.round(8 + progress * maxR);
+    const cx = Math.round(p.x + p.width * 0.5);
+    const cy = Math.round(p.y - 2);
+    ctx.save();
+    ctx.globalAlpha = Math.max(0.15, 1 - progress * 0.85);
+    // Horizontal ground impact wave + twin vertical shock crests
+    ctx.fillStyle = '#FF9828';
+    ctx.fillRect(cx - r, cy - 2, r * 2, 4);
+    ctx.fillStyle = '#FFE858';
+    ctx.fillRect(cx - r, cy - 6, 4, 8);
+    ctx.fillRect(cx + r - 4, cy - 6, 4, 8);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(cx - r + 1, cy - 8, 2, 5);
+    ctx.fillRect(cx + r - 3, cy - 8, 2, 5);
+    // Upper expanding shockwave arc pixels
+    const arcH = Math.max(4, Math.round(14 * (1 - progress * 0.5)));
+    ctx.fillStyle = '#FFE05C';
+    ctx.fillRect(cx - Math.round(r * 0.72), cy - arcH, Math.round(r * 1.44), 2);
+    ctx.restore();
+  }
+
+  // Volt Spark / Chain Lightning jagged 8-bit lightning arc to target
+  if (state.voltArcTimer > 0) {
+    const startX = Math.round(p.x + p.width * 0.5);
+    const startY = Math.round(p.y - p.height * 0.5);
+    const endX = Math.round(state.voltArcTargetX);
+    const endY = Math.round(state.voltArcTargetY);
+    const segments = 6;
+    const jitterSeed = Math.floor(state.elapsed * 45);
+    ctx.save();
+    for (let pass = 0; pass < 2; pass++) {
+      ctx.strokeStyle = pass === 0 ? '#58E8FF' : '#FFFFFF';
+      ctx.lineWidth = pass === 0 ? 3 : 1;
+      ctx.beginPath();
+      ctx.moveTo(startX, startY);
+      for (let s = 1; s < segments; s++) {
+        const t = s / segments;
+        const j = ((s * 17 + jitterSeed * 13) % 11) - 5;
+        const px = Math.round(startX + (endX - startX) * t);
+        const py = Math.round(startY + (endY - startY) * t + j);
+        ctx.lineTo(px, py);
+      }
+      ctx.lineTo(endX, endY);
+      ctx.stroke();
+    }
+    // Electric impact burst at target
+    ctx.fillStyle = '#FFE848';
+    ctx.fillRect(endX - 4, endY - 4, 8, 8);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(endX - 2, endY - 2, 4, 4);
+    ctx.restore();
+  }
+
+  // Hero Victory Emote visual flair (salute, sparkle, crownFlash; backflip handled in transform)
+  if (p.emoteTimer > 0 && p.activeEmote && !p.koActive) {
+    const cx = Math.round(p.x + p.width * 0.5);
+    const topY = Math.round(p.y - p.height);
+    const ratio = Math.min(1, p.emoteTimer / 0.9);
+    if (p.activeEmote === 'salute') {
+      const rise = Math.round((1 - ratio) * 8);
+      ctx.fillStyle = '#FFE858';
+      ctx.fillRect(cx + 3, topY - 6 - rise, 5, 1);
+      ctx.fillRect(cx + 5, topY - 8 - rise, 1, 5);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(cx + 5, topY - 6 - rise, 1, 1);
+    } else if (p.activeEmote === 'sparkle') {
+      const sparkColors = ['#FFE858', '#78F0FF', '#FF98E0', '#FFFFFF'];
+      for (let si = 0; si < 6; si++) {
+        const ang = state.elapsed * 9 + (si * Math.PI) / 3;
+        const rad = 11 + (si % 2) * 5;
+        const sx = Math.round(cx + Math.cos(ang) * rad);
+        const sy = Math.round(topY + p.height * 0.4 + Math.sin(ang) * rad);
+        ctx.fillStyle = sparkColors[si % sparkColors.length];
+        ctx.fillRect(sx - 1, sy, 3, 1);
+        ctx.fillRect(sx, sy - 1, 1, 3);
+      }
+    } else if (p.activeEmote === 'crownFlash') {
+      const bob = Math.round(Math.sin(state.elapsed * 14) * 2);
+      const cy = topY - 11 + bob;
+      ctx.save();
+      ctx.globalAlpha = 0.28 + ratio * 0.45;
+      ctx.fillStyle = '#FFE858';
+      ctx.fillRect(cx - 2, cy - 10, 4, 12);
+      ctx.restore();
+      ctx.fillStyle = '#141224';
+      ctx.fillRect(cx - 6, cy - 1, 12, 7);
+      ctx.fillStyle = '#FFE048';
+      ctx.fillRect(cx - 5, cy + 1, 2, 4);
+      ctx.fillRect(cx - 1, cy, 2, 5);
+      ctx.fillRect(cx + 3, cy + 1, 2, 4);
+      ctx.fillRect(cx - 5, cy + 3, 10, 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(cx - 1, cy + 1, 2, 1);
+    }
+  }
 }
 
 function drawPet(ctx: CanvasRenderingContext2D, state: GameState): void {
@@ -1433,6 +1688,36 @@ function drawPet(ctx: CanvasRenderingContext2D, state: GameState): void {
       ctx.fillRect(rx + 10, ry + 4, 4, 4);
     }
     drawPixelGrid(ctx, PET_REINDEER_SPRITE, PET_REINDEER_PALETTE, rx, ry, 1, false);
+  } else if (state.petId === 'cyberCat') {
+    const hop = Math.abs(Math.sin(state.elapsed * 12)) * 3.5;
+    const cx = Math.round(p.x - 16);
+    const cy = Math.round(GROUND_Y - 9 - hop);
+    ctx.fillStyle = 'rgba(12, 14, 30, 0.35)';
+    ctx.fillRect(cx + 1, GROUND_Y - 1, 8, 2);
+    // Neon cyan parry-ready aura when Cyber Cat's orb parry is charged
+    if (state.petActionTimer < 2.4) {
+      ctx.fillStyle = 'rgba(88, 240, 255, 0.35)';
+      ctx.fillRect(cx - 2, cy - 2, 14, 13);
+      if (Math.floor(state.elapsed * 12) % 2 === 0) {
+        ctx.fillStyle = '#FF48C8';
+        ctx.fillRect(cx + 10, cy + 2, 2, 4);
+      }
+    }
+    drawPixelGrid(ctx, PET_CYBER_CAT_SPRITE, PET_CYBER_CAT_PALETTE, cx, cy, 1, false);
+  } else if (state.petId === 'phoenix') {
+    const hover = Math.sin(state.elapsed * 7.2) * 4;
+    const px = Math.round(p.x - 16);
+    const py = Math.round(p.y - p.height - 10 + hover);
+    // Radiant flame-orb glow & orbiting ember
+    const glowReady = state.petActionTimer < 2.6;
+    ctx.fillStyle = glowReady ? 'rgba(255, 168, 48, 0.42)' : 'rgba(255, 104, 40, 0.24)';
+    ctx.fillRect(px - 2, py - 2, 14, 13);
+    const orbAngle = state.elapsed * 8;
+    const ox = Math.round(px + 5 + Math.cos(orbAngle) * 7);
+    const oy = Math.round(py + 4 + Math.sin(orbAngle) * 5);
+    ctx.fillStyle = '#FFE858';
+    ctx.fillRect(ox, oy, 2, 2);
+    drawPixelGrid(ctx, PET_PHOENIX_SPRITE, PET_PHOENIX_PALETTE, px, py, 1, false);
   }
 }
 
@@ -1476,6 +1761,44 @@ function drawBoss(ctx: CanvasRenderingContext2D, state: GameState): void {
   }
 
   drawPixelGrid(ctx, grid, palette, bx, by, 2, boss.hitFlash > 0);
+}
+
+function drawBossProjectiles(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  christmasTheme = false,
+): void {
+  if (!state.bossProjectiles || state.bossProjectiles.length === 0) return;
+  const isFrost = christmasTheme || state.boss?.kind === 'krampus';
+  const pulse = Math.floor(state.elapsed * 16) % 2 === 0;
+  for (let i = 0; i < state.bossProjectiles.length; i++) {
+    const pr = state.bossProjectiles[i];
+    const sz = Math.max(6, Math.round(pr.size));
+    const x = Math.round(pr.x);
+    const y = Math.round(pr.y);
+    // Outer retro glow halo
+    ctx.fillStyle = isFrost ? 'rgba(88, 240, 255, 0.4)' : 'rgba(255, 72, 168, 0.4)';
+    ctx.fillRect(x - 2, y - 2, sz + 4, sz + 4);
+    // Crisp dark outline
+    ctx.fillStyle = '#121324';
+    ctx.fillRect(x - 1, y - 1, sz + 2, sz + 2);
+    // Energy/frost orb body
+    ctx.fillStyle = isFrost
+      ? pulse
+        ? '#78F4FF'
+        : '#38B8F8'
+      : pulse
+        ? '#FF58A8'
+        : '#FFE048';
+    ctx.fillRect(x, y, sz, sz);
+    // White-hot pixel core glint
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(x + 2, y + 2, Math.max(2, sz - 4), Math.max(2, sz - 4));
+    // Trailing energy tail (orbs travel left)
+    ctx.fillStyle = isFrost ? 'rgba(168, 244, 255, 0.7)' : 'rgba(255, 168, 88, 0.7)';
+    ctx.fillRect(x + sz + 1, y + 2, 4, Math.max(2, sz - 4));
+    ctx.fillRect(x + sz + 5, y + 3, 2, Math.max(1, sz - 6));
+  }
 }
 
 function drawParticlesAndPopups(
@@ -1567,6 +1890,7 @@ export function renderGameWorld(
   drawPickups(ctx, state);
   drawHazards(ctx, state, view, christmasTheme);
   drawBoss(ctx, state);
+  drawBossProjectiles(ctx, state, christmasTheme);
   drawPet(ctx, state);
   drawPlayer(ctx, state);
   drawParticlesAndPopups(ctx, state, view);

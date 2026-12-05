@@ -1,9 +1,18 @@
+import { encodeChallengeCode } from './challenge';
 import {
+  AIR_DASH_COOLDOWN,
+  AIR_DASH_DURATION,
+  AIR_DASH_SPEED_BOOST,
   APEX_GRAVITY,
   APEX_VELOCITY_THRESHOLD,
+  ASTRO_GLIDE_GRAVITY,
+  ASTRO_GLIDE_MAX_FALL,
   BASE_SPEED,
   BEST_FLAG_MIN_DISTANCE,
   BIOMES,
+  BOSS_HIGH_SHOT_OFFSET,
+  BOSS_LOW_SHOT_OFFSET,
+  BOSS_PROJ_COOLDOWN,
   CLOSE_CALL_BONUS_POINTS,
   CLOSE_CALL_DUCK_MARGIN,
   CLOSE_CALL_JUMP_MARGIN,
@@ -18,7 +27,10 @@ import {
   FALL_GRAVITY,
   FAST_FALL_GRAVITY,
   FAST_FALL_MIN_VY,
+  GOLEM_GROUND_SLAM_RADIUS,
   GRAVITY,
+  GROUND_SLAM_MIN_DROP_PX,
+  GROUND_SLAM_RADIUS,
   GROUND_Y,
   JUMP_BUFFER_TIME,
   JUMP_CUT_MIN_VY,
@@ -31,6 +43,7 @@ import {
   MAX_FLOATING_TEXTS,
   MAX_PARTICLES,
   MAX_SPEED,
+  NINJA_SMOKE_DASH_DURATION,
   PLAYER_CEILING_MARGIN,
   PLAYER_DUCK_HEIGHT,
   PLAYER_STAND_HEIGHT,
@@ -44,11 +57,14 @@ import {
   VIRTUAL_HEIGHT,
   VIRTUAL_WIDTH,
 } from './constants';
+import { getRelicDef, hasRelic, RELIC_CATALOG, rollRelicChoices } from './relics';
 import { getTrailColors, type RunModifiers } from './shop';
 import type {
   BossEntity,
   BossKind,
+  ChallengeSpec,
   CharacterId,
+  CustomCharacterConfig,
   FloatingText,
   GamePhase,
   GameState,
@@ -57,8 +73,37 @@ import type {
   InputFrame,
   Particle,
   PlatformKind,
+  PlayableHeroId,
   PlayerState,
+  RelicId,
 } from './types';
+
+export function getEffectiveHeroPerk(
+  state: Pick<GameState, 'characterId' | 'customCharacter'>,
+): PlayableHeroId {
+  if (state.characterId === 'custom') {
+    return state.customCharacter?.perkHeroId ?? 'stride';
+  }
+  return state.characterId;
+}
+
+function getScoreMult(state: GameState): number {
+  const doubleMult = state.player.doubleScoreTimer > 0 ? 2 : 1;
+  const hardcoreMult = state.gameMode === 'hardcore' ? 2 : 1;
+  const owlMult =
+    state.petId === 'owl' ? (hasRelic(state, 'petOverclock') ? 1.23 : 1.1) : 1;
+  const glassMult = hasRelic(state, 'glassCannon') ? 1.5 : 1;
+  return doubleMult * hardcoreMult * owlMult * glassMult;
+}
+
+function getComboDuration(state: GameState): number {
+  return COMBO_DURATION + (hasRelic(state, 'comboKeeper') ? 2.0 : 0);
+}
+
+function triggerHeroEmote(state: GameState): void {
+  state.player.emoteTimer = 0.9;
+  state.player.activeEmote = state.customCharacter?.emote ?? 'salute';
+}
 
 export function makeDateSeededRng(dateKey: string): () => number {
   let h = 2166136261 >>> 0;
@@ -163,8 +208,12 @@ function createTextPool(): FloatingText[] {
   return pool;
 }
 
-export function createInitialPlayer(characterId: CharacterId = 'stride'): PlayerState {
-  const maxHp = characterId === 'knight' ? 4 : 3;
+export function createInitialPlayer(
+  characterId: CharacterId = 'stride',
+  customCharacter?: CustomCharacterConfig,
+): PlayerState {
+  const effectivePerk = getEffectiveHeroPerk({ characterId, customCharacter });
+  const maxHp = effectivePerk === 'knight' || effectivePerk === 'golem' ? 4 : 3;
   return {
     x: PLAYER_X,
     y: GROUND_Y,
@@ -202,6 +251,17 @@ export function createInitialPlayer(characterId: CharacterId = 'stride'): Player
     koActive: false,
     koVy: 0,
     koRot: 0,
+    dashTimer: 0,
+    dashCooldown: 0,
+    dashMaxCooldown: AIR_DASH_COOLDOWN,
+    slamArmed: false,
+    slamFallStartY: GROUND_Y,
+    slamShockwaveTimer: 0,
+    slamShockwaveRadius:
+      effectivePerk === 'golem' ? GOLEM_GROUND_SLAM_RADIUS : GROUND_SLAM_RADIUS,
+    smokeDashTimer: 0,
+    emoteTimer: 0,
+    activeEmote: null,
   };
 }
 
@@ -253,9 +313,22 @@ export function createInitialState(
     dayCycleCount: 0,
     levelBannerTimer: 0,
     boss: null,
+    bossProjectiles: [],
     bossesDefeated: 0,
     krampusDefeated: false,
     bossRushCooldown: 4,
+    activeRelics: [],
+    pendingRelicChoices: [],
+    pendingRelicDraftTimer: 0,
+    vampiricStompCounter: 0,
+    runDashes: 0,
+    runSlamKos: 0,
+    voltArcTimer: 0,
+    voltArcTargetX: 0,
+    voltArcTargetY: 0,
+    activeChallenge: null,
+    challengeBeaten: false,
+    challengeSeed: null,
     hitstopTimer: 0,
     shakeTrauma: 0,
     gameOverDelayTimer: 0,
@@ -283,7 +356,9 @@ export function startNewRun(
 ): GameState {
   const best = Math.max(state.bestScore, state.score);
   const bestDist = Math.max(state.bestDistance, Math.floor(state.distance));
-  const next = createInitialState(best, 'playing', state.characterId);
+  const challenge = modifiers?.activeChallenge ?? null;
+  const runCharacterId = challenge ? challenge.hero : state.characterId;
+  const next = createInitialState(best, 'playing', runCharacterId);
   next.modeBestScores = {
     ...state.modeBestScores,
     [state.gameMode]: Math.max(state.modeBestScores[state.gameMode] ?? 0, Math.floor(state.score)),
@@ -291,6 +366,7 @@ export function startNewRun(
   next.bestDistance = bestDist;
   next.runStartBestDistance = bestDist;
   next.customCharacter = state.customCharacter;
+  next.player = createInitialPlayer(runCharacterId, next.customCharacter);
   next.hatId = state.hatId;
   next.capeId = state.capeId;
   next.petId = state.petId;
@@ -362,6 +438,34 @@ export function startNewRun(
         '#FFE848',
       );
     }
+    if (modifiers.startLevel && modifiers.startLevel > 1) {
+      const clampedLv = Math.max(1, Math.min(5, Math.round(modifiers.startLevel)));
+      next.level = clampedLv;
+      next.zoneIndex = (clampedLv - 1) % BIOMES.length;
+    }
+  }
+  if (challenge) {
+    next.activeChallenge = { ...challenge };
+    next.challengeBeaten = false;
+    next.challengeSeed = challenge.seed;
+    next.gameMode = challenge.mode;
+    const startLv = Math.max(1, Math.min(5, Math.round(challenge.startLevel)));
+    next.level = startLv;
+    next.zoneIndex = (startLv - 1) % BIOMES.length;
+    spawnFloatingText(
+      next,
+      VIRTUAL_WIDTH * 0.5,
+      50,
+      `TARGET ${challenge.targetScore.toLocaleString()}!`,
+      '#FFE05C',
+    );
+  }
+  if (next.petId === 'cyberCat') {
+    next.petActionTimer = 14;
+  } else if (next.petId === 'phoenix') {
+    next.petActionTimer = 18;
+  } else if (next.petId === 'reindeer') {
+    next.petActionTimer = 15;
   }
   if (next.gadgets.includes('springBoots')) {
     next.player.maxJumps = 3;
@@ -401,6 +505,146 @@ export function startNewRun(
   return next;
 }
 
+export function startChallengeRun(
+  state: GameState,
+  spec: ChallengeSpec,
+  modifiers?: Partial<RunModifiers>,
+): GameState {
+  return startNewRun(state, {
+    ...modifiers,
+    activeChallenge: spec,
+  });
+}
+
+export function selectRelic(
+  state: GameState,
+  index: number,
+  rng: () => number = Math.random,
+): RelicId | null {
+  if (state.phase !== 'perkDraft') return null;
+  if (index < 0 || index >= state.pendingRelicChoices.length) return null;
+  const chosen = state.pendingRelicChoices[index];
+  if (!state.activeRelics.includes(chosen)) {
+    state.activeRelics.push(chosen);
+  }
+  if (chosen === 'glassCannon') {
+    state.player.maxHp = Math.max(1, state.player.maxHp - 1);
+    state.player.hp = Math.min(state.player.hp, state.player.maxHp);
+  }
+  state.pendingRelicChoices = [];
+  state.pendingRelicDraftTimer = 0;
+  state.phase = 'playing';
+
+  const def = getRelicDef(chosen);
+  spawnParticles(
+    state,
+    state.player.x + state.player.width * 0.5,
+    state.player.y - state.player.height * 0.5,
+    18,
+    [def.accentColor, '#FFE05C', '#FFFFFF'],
+    45,
+    135,
+    120,
+    rng,
+    -50,
+  );
+  spawnFloatingText(
+    state,
+    state.player.x + 8,
+    state.player.y - state.player.height - 14,
+    `RELIC: ${def.name}!`,
+    def.accentColor,
+  );
+  state.audioQueue.push({ type: 'relic' });
+  return chosen;
+}
+
+export function tryAirDash(
+  state: GameState,
+  rng: () => number = Math.random,
+): boolean {
+  const p = state.player;
+  if (state.phase !== 'playing' || p.koActive) return false;
+  if (p.dashCooldown > 0 || p.dashTimer > 0) return false;
+
+  const effectiveCooldown =
+    AIR_DASH_COOLDOWN * (hasRelic(state, 'zeroGThrusters') ? 0.6 : 1);
+  p.dashTimer = AIR_DASH_DURATION;
+  p.dashCooldown = effectiveCooldown;
+  p.dashMaxCooldown = effectiveCooldown;
+  p.vy = 0;
+  p.invulnTimer = Math.max(p.invulnTimer, AIR_DASH_DURATION + 0.06);
+  p.slamArmed = false;
+  p.scaleX = 1.28;
+  p.scaleY = 0.78;
+  state.runDashes += 1;
+
+  const effectivePerk = getEffectiveHeroPerk(state);
+  const dashColors =
+    effectivePerk === 'volt'
+      ? ['#58E8FF', '#FFE848', '#FFFFFF']
+      : ['#78F0FF', '#FFFFFF', '#58A8FF'];
+  spawnParticles(
+    state,
+    p.x + p.width * 0.3,
+    p.y - p.height * 0.5,
+    12,
+    dashColors,
+    40,
+    120,
+    40,
+    rng,
+    0,
+  );
+  spawnFloatingText(state, p.x + 8, p.y - p.height - 8, 'DASH!', '#78F0FF');
+  state.audioQueue.push({ type: 'dash' });
+
+  // Volt Spark perk: Shock Dash zaps 1 nearest visible hazard ahead for +75 ZAP!
+  if (effectivePerk === 'volt') {
+    let targetIdx = -1;
+    let bestX = Infinity;
+    for (let i = 0; i < state.hazards.length; i++) {
+      const h = state.hazards[i];
+      if (
+        !h.stomped &&
+        !(h.kind === 'swooper' && h.telegraphTimer > 0) &&
+        h.x >= p.x - 4 &&
+        h.x < VIRTUAL_WIDTH &&
+        h.x < bestX
+      ) {
+        bestX = h.x;
+        targetIdx = i;
+      }
+    }
+    if (targetIdx >= 0) {
+      const victim = state.hazards[targetIdx];
+      const pts = Math.round(75 * getScoreMult(state));
+      state.bonusScore += pts;
+      state.stomps += 1;
+      state.voltArcTimer = 0.26;
+      state.voltArcTargetX = victim.x + victim.width * 0.5;
+      state.voltArcTargetY = victim.y + victim.height * 0.5;
+      spawnParticles(
+        state,
+        state.voltArcTargetX,
+        state.voltArcTargetY,
+        16,
+        ['#58E8FF', '#FFE848', '#FFFFFF'],
+        55,
+        150,
+        140,
+        rng,
+        -35,
+      );
+      spawnFloatingText(state, victim.x, victim.y - 8, `+${pts} ZAP!`, '#58E8FF');
+      state.audioQueue.push({ type: 'stomp' });
+      state.hazards.splice(targetIdx, 1);
+    }
+  }
+
+  return true;
+}
+
 export function returnToTitle(state: GameState): GameState {
   const best = Math.max(state.bestScore, state.score);
   const bestDist = Math.max(state.bestDistance, Math.floor(state.distance));
@@ -412,6 +656,7 @@ export function returnToTitle(state: GameState): GameState {
   next.bestDistance = bestDist;
   next.runStartBestDistance = bestDist;
   next.customCharacter = state.customCharacter;
+  next.player = createInitialPlayer(state.characterId, next.customCharacter);
   next.hatId = state.hatId;
   next.capeId = state.capeId;
   next.petId = state.petId;
@@ -458,6 +703,8 @@ export function spawnBoss(state: GameState, pendingLevel: number): BossEntity {
     hitFlash: 0,
     stompCooldown: 0,
     pendingLevel,
+    enraged: false,
+    projTimer: BOSS_PROJ_COOLDOWN,
   };
   state.boss = boss;
   state.audioQueue.push({ type: 'telegraph' });
@@ -520,13 +767,105 @@ export function spawnFloatingText(
   ft.life = ft.maxLife;
 }
 
+function handleStompRelics(
+  state: GameState,
+  originX: number,
+  originY: number,
+  rng: () => number,
+  excludeHazardId?: number,
+): void {
+  const p = state.player;
+  if (hasRelic(state, 'vampiricBoots')) {
+    state.vampiricStompCounter += 1;
+    if (state.vampiricStompCounter % 5 === 0) {
+      if (p.hp < p.maxHp) {
+        p.hp += 1;
+        spawnFloatingText(state, p.x + 8, p.y - p.height - 10, '+1 HP VAMP!', '#FF5874');
+        state.audioQueue.push({ type: 'powerup', kind: 'heart' });
+      } else {
+        p.shieldActive = true;
+        spawnFloatingText(state, p.x + 8, p.y - p.height - 10, 'VAMP SHIELD!', '#78E8FF');
+        state.audioQueue.push({ type: 'powerup', kind: 'shield' });
+      }
+      spawnParticles(
+        state,
+        p.x + p.width * 0.5,
+        p.y - p.height * 0.5,
+        14,
+        ['#FF5874', '#FF98B4', '#FFFFFF'],
+        40,
+        115,
+        110,
+        rng,
+        -30,
+      );
+    }
+  }
+
+  if (hasRelic(state, 'chainLightning')) {
+    let bestIdx = -1;
+    let bestDistSq = 140 * 140;
+    for (let j = 0; j < state.hazards.length; j++) {
+      const h = state.hazards[j];
+      if (
+        h.stomped ||
+        h.id === excludeHazardId ||
+        (h.kind === 'swooper' && h.telegraphTimer > 0) ||
+        h.x < -10 ||
+        h.x > VIRTUAL_WIDTH + 10
+      ) {
+        continue;
+      }
+      const hx = h.x + h.width * 0.5;
+      const hy = h.y + h.height * 0.5;
+      const dx = hx - originX;
+      const dy = hy - originY;
+      const dSq = dx * dx + dy * dy;
+      if (dSq <= bestDistSq) {
+        bestDistSq = dSq;
+        bestIdx = j;
+      }
+    }
+    if (bestIdx >= 0) {
+      const victim = state.hazards[bestIdx];
+      victim.stomped = true;
+      victim.koTimer = 0.36;
+      victim.koVx = 70;
+      victim.vy = -170;
+      victim.hitFlash = 0.1;
+      const zapPts = Math.round(60 * getScoreMult(state));
+      state.bonusScore += zapPts;
+      state.stomps += 1;
+      state.voltArcTimer = 0.22;
+      state.voltArcTargetX = victim.x + victim.width * 0.5;
+      state.voltArcTargetY = victim.y + victim.height * 0.5;
+      spawnParticles(
+        state,
+        state.voltArcTargetX,
+        state.voltArcTargetY,
+        12,
+        ['#58E8FF', '#FFE848', '#FFFFFF'],
+        45,
+        130,
+        150,
+        rng,
+        -30,
+      );
+      spawnFloatingText(state, victim.x, victim.y - 8, `+${zapPts} ZAP!`, '#58E8FF');
+    }
+  }
+}
+
 export function executeJump(state: GameState, rng: () => number = Math.random): boolean {
   const p = state.player;
   if (p.koActive) return false;
 
+  const jumpMult = hasRelic(state, 'bouncySole') ? 1.14 : 1;
+  const effectivePerk = getEffectiveHeroPerk(state);
+
   const canGroundJump = p.onGround || p.coyoteTimer > 0;
   if (canGroundJump) {
-    p.vy = JUMP_VELOCITY;
+    p.vy = JUMP_VELOCITY * jumpMult;
     p.onGround = false;
     p.onPlatform = false;
     p.coyoteTimer = 0;
@@ -535,6 +874,8 @@ export function executeJump(state: GameState, rng: () => number = Math.random): 
     p.jumpsRemaining = p.maxJumps - 1;
     p.isDucking = false;
     p.height = p.standHeight;
+    p.slamArmed = false;
+    p.slamFallStartY = p.y;
     p.scaleX = 0.84;
     p.scaleY = 1.18;
     spawnParticles(state, p.x + p.width * 0.5, p.y - 1, 5, ['#F4EFE0', '#C8D0E4'], 22, 65, 220, rng, -25);
@@ -543,19 +884,39 @@ export function executeJump(state: GameState, rng: () => number = Math.random): 
   }
 
   if (p.jumpsRemaining > 0) {
-    p.vy = DOUBLE_JUMP_VELOCITY;
+    p.vy = DOUBLE_JUMP_VELOCITY * jumpMult;
     p.jumpsRemaining -= 1;
     p.jumpBufferTimer = 0;
     p.jumpCutActive = false;
     p.isDucking = false;
     p.height = p.standHeight;
+    p.slamArmed = false;
+    p.slamFallStartY = p.y;
     p.scaleX = 0.82;
     p.scaleY = 1.22;
-    const djColors =
-      state.characterId === 'lily'
-        ? ['#FFFDF5', '#FF98C8', '#78E8A8']
-        : ['#FFF4A8', '#FFFFFF', '#78E0FF'];
-    spawnParticles(state, p.x + p.width * 0.5, p.y - 2, 8, djColors, 35, 85, 90, rng, 15);
+    if (effectivePerk === 'ninja') {
+      // Shadow Ninja perk: Smoke Dash grants 0.45s invulnerability + purple shadow smoke burst
+      p.invulnTimer = Math.max(p.invulnTimer, NINJA_SMOKE_DASH_DURATION);
+      p.smokeDashTimer = Math.max(p.smokeDashTimer, NINJA_SMOKE_DASH_DURATION);
+      spawnParticles(
+        state,
+        p.x + p.width * 0.5,
+        p.y - p.height * 0.5,
+        12,
+        ['#C878FF', '#8848E8', '#FFFFFF'],
+        35,
+        95,
+        65,
+        rng,
+        -10,
+      );
+    } else {
+      const djColors =
+        effectivePerk === 'lily'
+          ? ['#FFFDF5', '#FF98C8', '#78E8A8']
+          : ['#FFF4A8', '#FFFFFF', '#78E0FF'];
+      spawnParticles(state, p.x + p.width * 0.5, p.y - 2, 8, djColors, 35, 85, 90, rng, 15);
+    }
     state.audioQueue.push({ type: 'doubleJump', pitchScale: 0.93 + rng() * 0.14 });
     return true;
   }
@@ -575,8 +936,19 @@ export function applyDamageToPlayer(state: GameState, rng: () => number = Math.r
     p.hitFlashTimer = 0.06;
     state.hitstopTimer = 0.045;
     state.shakeTrauma = Math.min(1, state.shakeTrauma + 0.5);
+    const hasChrono = hasRelic(state, 'chronoShield');
+    if (hasChrono) {
+      p.slowMoTimer = Math.max(p.slowMoTimer, 3.0);
+      state.bossProjectiles.length = 0;
+    }
     spawnParticles(state, p.x + p.width * 0.5, p.y - p.height * 0.5, 16, ['#78E8FF', '#FFFFFF', '#48A8FF'], 55, 140, 140, rng, -20);
-    spawnFloatingText(state, p.x + 8, p.y - p.height - 6, 'SHIELD SAVED!', '#78E8FF');
+    spawnFloatingText(
+      state,
+      p.x + 8,
+      p.y - p.height - 6,
+      hasChrono ? 'CHRONO SHIELD!' : 'SHIELD SAVED!',
+      '#78E8FF',
+    );
     state.audioQueue.push({ type: 'shieldBreak' });
     return false;
   }
@@ -586,8 +958,13 @@ export function applyDamageToPlayer(state: GameState, rng: () => number = Math.r
   p.hitFlashTimer = 0.065;
   p.hurtAnimationTimer = 0.35;
   p.airStompChain = 0;
-  state.combo = 1;
-  state.comboTimer = 0;
+  if (hasRelic(state, 'comboKeeper')) {
+    state.combo = Math.max(1, Math.floor(state.combo / 2));
+    state.comboTimer = state.combo > 1 ? getComboDuration(state) : 0;
+  } else {
+    state.combo = 1;
+    state.comboTimer = 0;
+  }
   state.hitstopTimer = 0.065;
   state.shakeTrauma = Math.min(1, state.shakeTrauma + 0.78);
   spawnParticles(state, p.x + p.width * 0.5, p.y - p.height * 0.5, 18, ['#FF4858', '#FFA848', '#FFFFFF'], 50, 155, 280, rng, -50);
@@ -601,6 +978,7 @@ export function applyDamageToPlayer(state: GameState, rng: () => number = Math.r
       p.onGround = false;
       p.jumpCutActive = false;
       state.hazards = state.hazards.filter((h) => h.x < p.x - 20 || h.x > p.x + 150);
+      state.bossProjectiles.length = 0;
       spawnParticles(state, p.x + p.width * 0.5, p.y - p.height * 0.5, 24, ['#78F0A8', '#FFE05C', '#FFFFFF'], 70, 180, 160, rng, -60);
       spawnFloatingText(state, p.x + 10, p.y - p.height - 8, 'SECOND WIND!', '#78F0A8');
       state.audioQueue.push({ type: 'powerup', kind: 'heart' });
@@ -756,6 +1134,8 @@ function spawnPlatformAndCoins(state: GameState, rng: () => number): void {
     kind,
   });
 
+  const lucky = hasRelic(state, 'luckyClover');
+
   if (kind === 'spring') {
     // High-altitude bonus coin arc rewarding a Spring Pad launch
     const arcCount = 5;
@@ -763,7 +1143,7 @@ function spawnPlatformAndCoins(state: GameState, rng: () => number): void {
       const t = i / (arcCount - 1);
       const cx = x + width * 0.5 + 18 + i * 18;
       const cy = y - 62 - Math.sin(t * Math.PI) * 34;
-      const isGift = state.christmasTheme && i === 2;
+      const isGift = i === 2 && (state.christmasTheme || (lucky && rng() < 0.36));
       state.pickups.push({
         id: state.nextEntityId++,
         kind: isGift ? 'gift' : 'coin',
@@ -781,7 +1161,7 @@ function spawnPlatformAndCoins(state: GameState, rng: () => number): void {
     const startX = x + (width - coinCount * 16) * 0.5 + 3;
     const centerIdx = Math.floor(coinCount / 2);
     for (let i = 0; i < coinCount; i++) {
-      const isGift = state.christmasTheme && i === centerIdx;
+      const isGift = i === centerIdx && (state.christmasTheme || (lucky && rng() < 0.36));
       state.pickups.push({
         id: state.nextEntityId++,
         kind: isGift ? 'gift' : 'coin',
@@ -803,10 +1183,12 @@ function spawnCoinArc(state: GameState, rng: () => number): void {
   const startX = VIRTUAL_WIDTH + 20;
   const isArc = rng() < 0.6;
   const baseY = isArc ? GROUND_Y - 26 : GROUND_Y - 18;
+  const lucky = hasRelic(state, 'luckyClover');
+  const giftChance = state.christmasTheme ? Math.min(0.95, 0.45 * (lucky ? 1.8 : 1)) : lucky ? 0.22 : 0;
   for (let i = 0; i < count; i++) {
     const t = count > 1 ? i / (count - 1) : 0.5;
     const arcLift = isArc ? Math.sin(t * Math.PI) * 34 : 0;
-    const isGift = state.christmasTheme && i === Math.floor(count / 2) && rng() < 0.45;
+    const isGift = giftChance > 0 && i === Math.floor(count / 2) && rng() < giftChance;
     state.pickups.push({
       id: state.nextEntityId++,
       kind: isGift ? 'gift' : 'coin',
@@ -851,7 +1233,8 @@ function spawnPowerup(state: GameState, rng: () => number): void {
   });
 
   const baseCooldown = Math.max(6.5, 13.5 - state.powerupCooldownReduction);
-  state.powerupCooldown = baseCooldown + rng() * 6.5;
+  const rawCooldown = baseCooldown + rng() * 6.5;
+  state.powerupCooldown = hasRelic(state, 'luckyClover') ? rawCooldown / 1.8 : rawCooldown;
 }
 
 function updateVisualTimers(state: GameState, dt: number): void {
@@ -901,6 +1284,7 @@ export function stepSimulation(
   input: InputFrame,
   rng: () => number = Math.random,
 ): void {
+  if (!Number.isFinite(rawDt)) return;
   const dt = Math.min(Math.max(rawDt, 0), 0.05);
   state.elapsed += dt;
 
@@ -915,7 +1299,7 @@ export function stepSimulation(
     return;
   }
 
-  if (state.phase === 'paused' || state.phase === 'gameover') {
+  if (state.phase === 'paused' || state.phase === 'gameover' || state.phase === 'perkDraft') {
     return;
   }
 
@@ -928,6 +1312,7 @@ export function stepSimulation(
   }
 
   const p = state.player;
+  const effectivePerk = getEffectiveHeroPerk(state);
 
   // Handle KO tumble final beat before freezing Game Over snapshot
   if (p.koActive) {
@@ -954,10 +1339,34 @@ export function stepSimulation(
         zoneIndex: state.zoneIndex,
         level: state.level,
         isNewBest,
+        activeRelics: [...state.activeRelics],
+        dashes: state.runDashes,
+        slamKos: state.runSlamKos,
+        challengeCode: state.activeChallenge ? encodeChallengeCode(state.activeChallenge) : undefined,
+        challengeBeaten: state.challengeBeaten,
       };
       state.phase = 'gameover';
     }
     return;
+  }
+
+  // Boss KO celebration delay -> trigger Mid-Run Relic Draft in all modes
+  if (state.pendingRelicDraftTimer > 0) {
+    state.pendingRelicDraftTimer -= dt;
+    if (state.pendingRelicDraftTimer <= 0) {
+      state.pendingRelicDraftTimer = 0;
+      const choices = rollRelicChoices(rng, state.activeRelics, 3);
+      if (choices.length > 0) {
+        state.pendingRelicChoices = choices;
+        state.phase = 'perkDraft';
+        return;
+      }
+    }
+  }
+
+  // Air Dash input trigger
+  if (input.dashJustPressed) {
+    tryAirDash(state, rng);
   }
 
   // Advance difficulty & biome
@@ -966,12 +1375,12 @@ export function stepSimulation(
   const dashMult = p.turboDashTimer > 0 ? 1.45 : 1;
   const slowMult = p.slowMoTimer > 0 ? 0.65 : 1;
   const hardcoreSpeedMult = state.gameMode === 'hardcore' ? 1.25 : 1;
-  const hardcoreScoreMult = state.gameMode === 'hardcore' ? 2 : 1;
-  const owlScoreMult = state.petId === 'owl' ? 1.1 : 1;
+  const scoreMult = getScoreMult(state);
   const targetSpeed = diff.speed * slowMult * dashMult * hardcoreSpeedMult;
   const speedBlend = 1 - Math.exp(-SPEED_EASING_RATE * dt);
   state.speed += (targetSpeed - state.speed) * speedBlend;
-  const scrollDx = state.speed * dt;
+  const effectiveSpeed = state.speed + (p.dashTimer > 0 ? AIR_DASH_SPEED_BOOST : 0);
+  const scrollDx = effectiveSpeed * dt;
   state.worldScroll += scrollDx;
   const distDelta = scrollDx * 0.085; // ~12-25m per second
   state.distance += distDelta;
@@ -985,6 +1394,7 @@ export function stepSimulation(
     state.distance >= state.runStartBestDistance
   ) {
     state.bestDistanceFlagPassed = true;
+    triggerHeroEmote(state);
     spawnParticles(
       state,
       p.x + p.width * 0.5,
@@ -1007,7 +1417,10 @@ export function stepSimulation(
     state.bonusScore += distDelta * 10;
   }
   if (state.petId === 'owl') {
-    state.bonusScore += distDelta * 1;
+    state.bonusScore += distDelta * (hasRelic(state, 'petOverclock') ? 2.3 : 1);
+  }
+  if (hasRelic(state, 'glassCannon')) {
+    state.bonusScore += distDelta * 5;
   }
 
   // 3 Day/Night cycles (90s) -> Mini-Boss Encounter (defeating Boss advances Level & Landscape!)
@@ -1041,7 +1454,7 @@ export function stepSimulation(
     state.zoneBannerTimer = Math.max(0, state.zoneBannerTimer - dt);
   }
 
-  // Combo decay & power-up timers
+  // Combo decay & power-up / movement-tech timers
   if (state.comboTimer > 0) {
     state.comboTimer = Math.max(0, state.comboTimer - dt);
     if (state.comboTimer === 0) {
@@ -1050,6 +1463,69 @@ export function stepSimulation(
   }
   if (p.invulnTimer > 0) {
     p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+  }
+  if (p.smokeDashTimer > 0) {
+    p.smokeDashTimer = Math.max(0, p.smokeDashTimer - dt);
+  }
+  if (p.emoteTimer > 0) {
+    p.emoteTimer = Math.max(0, p.emoteTimer - dt);
+    if (p.emoteTimer === 0) {
+      p.activeEmote = null;
+    }
+  }
+  if (p.slamShockwaveTimer > 0) {
+    p.slamShockwaveTimer = Math.max(0, p.slamShockwaveTimer - dt);
+  }
+  if (state.voltArcTimer > 0) {
+    state.voltArcTimer = Math.max(0, state.voltArcTimer - dt);
+  }
+  if (p.dashCooldown > 0) {
+    p.dashCooldown = Math.max(0, p.dashCooldown - dt);
+  }
+  if (p.dashTimer > 0) {
+    p.dashTimer = Math.max(0, p.dashTimer - dt);
+    if (p.dashTimer === 0 && hasRelic(state, 'zeroGThrusters')) {
+      // Zero-G Thrusters relic: end-of-dash shockwave clears nearby hazards & boss projectiles!
+      const pulseRadius = GROUND_SLAM_RADIUS;
+      const pcx = p.x + p.width * 0.5;
+      const pcy = p.y - p.height * 0.5;
+      p.slamShockwaveTimer = 0.24;
+      p.slamShockwaveRadius = pulseRadius;
+      for (let hi = state.hazards.length - 1; hi >= 0; hi--) {
+        const h = state.hazards[hi];
+        if (h.stomped) continue;
+        const dx = h.x + h.width * 0.5 - pcx;
+        const dy = h.y + h.height * 0.5 - pcy;
+        if (dx * dx + dy * dy <= (pulseRadius + 14) * (pulseRadius + 14)) {
+          const pts = Math.round(60 * scoreMult);
+          state.bonusScore += pts;
+          state.stomps += 1;
+          spawnParticles(
+            state,
+            h.x + h.width * 0.5,
+            h.y + h.height * 0.5,
+            10,
+            ['#78F0FF', '#FFFFFF'],
+            40,
+            115,
+            140,
+            rng,
+            -30,
+          );
+          spawnFloatingText(state, h.x, h.y - 6, `+${pts} PULSE!`, '#78F0FF');
+          state.hazards.splice(hi, 1);
+        }
+      }
+      for (let pi = state.bossProjectiles.length - 1; pi >= 0; pi--) {
+        const pr = state.bossProjectiles[pi];
+        const dx = pr.x - pcx;
+        const dy = pr.y - pcy;
+        if (dx * dx + dy * dy <= (pulseRadius + 18) * (pulseRadius + 18)) {
+          state.bossProjectiles.splice(pi, 1);
+        }
+      }
+      spawnParticles(state, pcx, pcy, 14, ['#78F0FF', '#FFFFFF', '#58A8FF'], 45, 130, 80, rng, 0);
+    }
   }
   if (p.magnetTimer > 0) {
     p.magnetTimer = Math.max(0, p.magnetTimer - dt);
@@ -1077,16 +1553,20 @@ export function stepSimulation(
       state.audioQueue.push({ type: 'powerup', kind: 'shield' });
     }
   }
-  if (state.trailId !== 'classic' || p.turboDashTimer > 0) {
+  if (state.trailId !== 'classic' || p.turboDashTimer > 0 || p.dashTimer > 0) {
     p.trailTimer -= dt;
     if (p.trailTimer <= 0) {
-      p.trailTimer = p.turboDashTimer > 0 ? 0.03 : 0.065;
+      p.trailTimer = p.turboDashTimer > 0 || p.dashTimer > 0 ? 0.03 : 0.065;
       spawnParticles(
         state,
         p.x + 2,
         p.y - p.height * 0.45,
-        p.turboDashTimer > 0 ? 2 : 1,
-        p.turboDashTimer > 0 ? ['#FFFFFF', '#FFE848', '#FF9820'] : getTrailColors(state.trailId),
+        p.turboDashTimer > 0 || p.dashTimer > 0 ? 2 : 1,
+        p.turboDashTimer > 0
+          ? ['#FFFFFF', '#FFE848', '#FF9820']
+          : p.dashTimer > 0
+            ? ['#FFFFFF', '#78F0FF', '#58A8FF']
+            : getTrailColors(state.trailId),
         10,
         28,
         25,
@@ -1110,23 +1590,25 @@ export function stepSimulation(
   }
 
   // Consume buffered jump when legal
-  if (p.jumpBufferTimer > 0) {
+  if (p.jumpBufferTimer > 0 && p.dashTimer <= 0) {
     if (p.onGround || p.coyoteTimer > 0 || p.jumpsRemaining > 0) {
       executeJump(state, rng);
     }
   }
 
   // Variable jump height cut on early release (skips apex hang-time for crisp short hops)
-  if (input.jumpJustReleased && p.vy < JUMP_CUT_MIN_VY) {
+  if (input.jumpJustReleased && p.vy < JUMP_CUT_MIN_VY && p.dashTimer <= 0) {
     p.vy *= JUMP_CUT_MULTIPLIER;
     p.jumpCutActive = true;
   }
 
-  // Ducking on ground / Fast-fall in air
+  // Ducking on ground / Fast-fall & Ground Slam arming in air
   const wasDucking = p.isDucking;
   if (p.onGround) {
     p.isDucking = input.duckHeld;
     p.height = p.isDucking ? p.duckHeight : p.standHeight;
+    p.slamArmed = false;
+    p.slamFallStartY = p.y;
     if (p.isDucking && !wasDucking) {
       p.scaleX = 1.18;
       p.scaleY = 0.82;
@@ -1142,30 +1624,67 @@ export function stepSimulation(
   } else {
     p.isDucking = false;
     p.height = p.standHeight;
-    if (input.duckJustPressed && p.vy < FAST_FALL_MIN_VY) {
-      p.vy = FAST_FALL_MIN_VY;
+    if (p.dashTimer <= 0) {
+      if (input.duckHeld) {
+        if (input.duckJustPressed || (!p.slamArmed && (p.slamFallStartY <= 0 || p.slamFallStartY > p.y))) {
+          p.slamFallStartY = p.y;
+        }
+        if (input.duckJustPressed && p.vy < FAST_FALL_MIN_VY) {
+          p.vy = FAST_FALL_MIN_VY;
+        }
+        if (
+          effectivePerk === 'golem' ||
+          GROUND_Y - p.slamFallStartY >= GROUND_SLAM_MIN_DROP_PX
+        ) {
+          p.slamArmed = true;
+        }
+      } else {
+        p.slamArmed = false;
+        p.slamFallStartY = p.y;
+      }
     }
   }
 
-  // Vertical integration: 3-phase Celeste/Mario gravity (rise -> apex hang-time -> snappy fall) + exact kinematics
+  // Vertical integration: Air Dash zero-G OR Astro Bot Low-G Glide OR 3-phase Celeste/Mario gravity
   const prevY = p.y;
-  const isFastFalling = !p.onGround && input.duckHeld;
+  const isDashing = p.dashTimer > 0;
+  const isFastFalling = !p.onGround && !isDashing && input.duckHeld;
+  const isAstroGliding =
+    effectivePerk === 'astro' &&
+    input.jumpHeld &&
+    !p.onGround &&
+    !isDashing &&
+    !isFastFalling &&
+    p.vy > 0;
   const isApex =
     !p.onGround &&
+    !isDashing &&
     !isFastFalling &&
+    !isAstroGliding &&
     !p.jumpCutActive &&
     Math.abs(p.vy) < APEX_VELOCITY_THRESHOLD;
-  const activeGravity = isFastFalling
-    ? FAST_FALL_GRAVITY
-    : isApex
-      ? APEX_GRAVITY
-      : p.vy < 0
-        ? GRAVITY
-        : FALL_GRAVITY;
-  const maxFallSpeed = isFastFalling ? MAX_FAST_FALL_SPEED : MAX_FALL_SPEED;
 
-  p.y += p.vy * dt + 0.5 * activeGravity * dt * dt;
-  p.vy = Math.min(maxFallSpeed, p.vy + activeGravity * dt);
+  if (isDashing) {
+    p.vy = 0;
+  } else {
+    const activeGravity = isFastFalling
+      ? FAST_FALL_GRAVITY
+      : isAstroGliding
+        ? ASTRO_GLIDE_GRAVITY
+        : isApex
+          ? APEX_GRAVITY
+          : p.vy < 0
+            ? GRAVITY
+            : FALL_GRAVITY;
+    const maxFallSpeed = isFastFalling
+      ? MAX_FAST_FALL_SPEED
+      : isAstroGliding
+        ? ASTRO_GLIDE_MAX_FALL
+        : MAX_FALL_SPEED;
+
+    p.y += p.vy * dt + 0.5 * activeGravity * dt * dt;
+    p.vy = Math.min(maxFallSpeed, p.vy + activeGravity * dt);
+  }
 
   // Ceiling clamp matching Native Android (prevents multi-jump clipping off top edge)
   const minFeetY = p.height + PLAYER_CEILING_MARGIN;
@@ -1174,29 +1693,61 @@ export function stepSimulation(
     if (p.vy < 0) p.vy = 0;
   }
 
+  // Capture pre-clamp vertical velocity before platform/ground clamping so stomp detection never misses!
+  const preClampVy = p.vy;
+
   let landedThisFrame = false;
   let landingVy = 0;
+  let landedPlatformIndex = -1;
   const wasOnGround = p.onGround;
   p.onGround = false;
   p.onPlatform = false;
 
-  // Check one-way elevated platforms (only when descending and not pressing duck to drop through)
-  if (p.vy >= 0 && !input.duckHeld) {
+  // Check one-way elevated platforms
+  if (p.vy >= 0 && !isDashing) {
     for (let i = 0; i < state.platforms.length; i++) {
       const plat = state.platforms[i];
       if (plat.collapsed) continue;
       const horizontalOverlap = p.x + p.width - 3 > plat.x && p.x + 3 < plat.x + plat.width;
       if (horizontalOverlap && prevY <= plat.y + 4 && p.y >= plat.y) {
+        // Ground Slam shatters crumbling platforms immediately even while holding Duck!
+        if (input.duckHeld) {
+          if (p.slamArmed && plat.kind === 'crumbling') {
+            plat.crumbling = true;
+            plat.crumbleTimer = 0;
+            plat.collapsed = true;
+            plat.fallVy = 40;
+            state.shakeTrauma = Math.min(1, state.shakeTrauma + 0.3);
+            spawnParticles(
+              state,
+              plat.x + plat.width * 0.5,
+              plat.y + 4,
+              14,
+              ['#C8A068', '#8C643C', '#E8D0A8', '#FFE05C'],
+              35,
+              125,
+              260,
+              rng,
+              -35,
+            );
+            spawnFloatingText(state, plat.x + plat.width * 0.5, plat.y - 8, 'SHATTER!', '#FFE05C');
+            state.audioQueue.push({ type: 'slam' });
+          }
+          continue;
+        }
         if (plat.kind === 'spring') {
-          // Spring Pad launches player sky-high!
+          // Spring Pad launches player sky-high! (Bouncy Sole grants +30%)
+          const springMult = hasRelic(state, 'bouncySole') ? 1.3 : 1;
           p.y = plat.y;
-          p.vy = SPRING_LAUNCH_VELOCITY;
+          p.vy = SPRING_LAUNCH_VELOCITY * springMult;
           p.onGround = false;
           p.onPlatform = false;
           p.jumpCutActive = false;
           p.airStompChain = 0;
           p.coyoteTimer = 0;
           p.jumpsRemaining = p.maxJumps - 1;
+          p.slamArmed = false;
+          p.slamFallStartY = plat.y;
           p.scaleX = 0.74;
           p.scaleY = 1.32;
           plat.springAnimTimer = 0.35;
@@ -1225,17 +1776,25 @@ export function stepSimulation(
         p.airStompChain = 0;
         p.jumpsRemaining = p.maxJumps;
         landedThisFrame = !wasOnGround;
+        landedPlatformIndex = i;
         if (plat.kind === 'crumbling' && !plat.crumbling) {
-          plat.crumbling = true;
-          plat.crumbleTimer = CRUMBLE_DELAY;
+          if (p.slamArmed) {
+            plat.crumbling = true;
+            plat.crumbleTimer = 0;
+            plat.collapsed = true;
+            plat.fallVy = 40;
+          } else {
+            plat.crumbling = true;
+            plat.crumbleTimer = CRUMBLE_DELAY;
+          }
         }
         break;
       }
     }
   }
 
-  // Ground collision
-  if (!p.onGround && p.y >= GROUND_Y) {
+  // Ground collision (with vy >= 0 guard matching Native Android v4.6 fix)
+  if (!p.onGround && p.vy >= 0 && p.y >= GROUND_Y) {
     landingVy = p.vy;
     p.y = GROUND_Y;
     p.vy = 0;
@@ -1247,27 +1806,122 @@ export function stepSimulation(
   }
 
   if (landedThisFrame) {
-    const impact = Math.max(0, Math.min(1, (landingVy - 140) / 480));
-    p.scaleX = 1.12 + impact * 0.24;
-    p.scaleY = 0.88 - impact * 0.21;
-    const dustCount = Math.round(3 + impact * 7);
-    spawnParticles(
-      state,
-      p.x + p.width * 0.5,
-      p.y - 1,
-      dustCount,
-      ['#E8E0D0', '#A89880'],
-      18 + impact * 24,
-      54 + impact * 58,
-      180,
-      rng,
-      -16 - impact * 22,
-    );
-    if (impact >= 0.72) {
-      state.shakeTrauma = Math.min(1, state.shakeTrauma + 0.15);
+    if (p.slamArmed) {
+      // Ground Slam impact shockwave!
+      const baseSlamRadius =
+        effectivePerk === 'golem' ? GOLEM_GROUND_SLAM_RADIUS : GROUND_SLAM_RADIUS;
+      const slamRadius = baseSlamRadius * (hasRelic(state, 'shockwaveSlam') ? 2 : 1);
+      p.slamShockwaveTimer = 0.28;
+      p.slamShockwaveRadius = slamRadius;
+      p.slamArmed = false;
+      p.slamFallStartY = p.y;
+      p.scaleX = 1.38;
+      p.scaleY = 0.65;
+      state.shakeTrauma = Math.min(1, state.shakeTrauma + 0.55);
+      spawnParticles(
+        state,
+        p.x + p.width * 0.5,
+        p.y - 2,
+        20,
+        ['#FFE05C', '#FF9838', '#FFFFFF', '#E8D0A8'],
+        50,
+        155,
+        220,
+        rng,
+        -60,
+      );
+      spawnFloatingText(state, p.x + 6, p.y - p.height - 10, 'SLAM!', '#FF9838');
+      state.audioQueue.push({ type: 'slam' });
+
+      // Shatter crumbling platform immediately if landed on one
+      if (landedPlatformIndex >= 0) {
+        const lp = state.platforms[landedPlatformIndex];
+        if (lp && lp.kind === 'crumbling') {
+          lp.crumbling = true;
+          lp.crumbleTimer = 0;
+          lp.collapsed = true;
+          lp.fallVy = 40;
+          p.onGround = false;
+          p.onPlatform = false;
+        }
+      }
+
+      // Auto-stomp grounded Hoppers within slam shockwave radius
+      const playerCenterX = p.x + p.width * 0.5;
+      for (let hi = 0; hi < state.hazards.length; hi++) {
+        const h = state.hazards[hi];
+        if (h.stomped || h.kind !== 'hopper') continue;
+        const hCenterX = h.x + h.width * 0.5;
+        const distX = Math.abs(hCenterX - playerCenterX);
+        const nearGround = h.y + h.height >= p.y - 24;
+        if (distX <= slamRadius + h.width * 0.5 && nearGround) {
+          h.stomped = true;
+          h.koTimer = 0.42;
+          h.koVx = hCenterX >= playerCenterX ? 80 : -80;
+          h.vy = -195;
+          h.hitFlash = 0.1;
+          state.stomps += 1;
+          state.runSlamKos += 1;
+          state.combo = Math.min(5, state.combo + 1);
+          state.comboTimer = getComboDuration(state);
+          const stompBase = effectivePerk === 'stride' ? 188 : 150;
+          const pts = Math.round(stompBase * state.combo * scoreMult);
+          state.bonusScore += pts;
+          spawnParticles(
+            state,
+            hCenterX,
+            h.y + 4,
+            12,
+            ['#FFE05C', '#FF9838', '#FFFFFF'],
+            40,
+            120,
+            220,
+            rng,
+            -50,
+          );
+          spawnFloatingText(state, h.x, h.y - 8, `SLAM KO +${pts}`, '#FFE05C');
+          handleStompRelics(state, hCenterX, h.y + h.height * 0.5, rng, h.id);
+        }
+      }
+
+      // Shockwave Slam relic also clears nearby boss projectiles!
+      if (hasRelic(state, 'shockwaveSlam')) {
+        for (let pi = state.bossProjectiles.length - 1; pi >= 0; pi--) {
+          const pr = state.bossProjectiles[pi];
+          const dx = pr.x - playerCenterX;
+          const dy = pr.y - (p.y - p.height * 0.5);
+          if (dx * dx + dy * dy <= (slamRadius + 16) * (slamRadius + 16)) {
+            spawnParticles(state, pr.x, pr.y, 6, ['#FF9838', '#FFE05C'], 30, 80, 90, rng, -20);
+            state.bossProjectiles.splice(pi, 1);
+          }
+        }
+      }
+    } else {
+      const impact = Math.max(0, Math.min(1, (landingVy - 140) / 480));
+      p.scaleX = 1.12 + impact * 0.24;
+      p.scaleY = 0.88 - impact * 0.21;
+      const dustCount = Math.round(3 + impact * 7);
+      spawnParticles(
+        state,
+        p.x + p.width * 0.5,
+        p.y - 1,
+        dustCount,
+        ['#E8E0D0', '#A89880'],
+        18 + impact * 24,
+        54 + impact * 58,
+        180,
+        rng,
+        -16 - impact * 22,
+      );
+      if (impact >= 0.72) {
+        state.shakeTrauma = Math.min(1, state.shakeTrauma + 0.15);
+      }
+      state.audioQueue.push({ type: 'land' });
     }
-    state.audioQueue.push({ type: 'land' });
   }
+
+  // Effective vertical velocity for stomp detection (uses pre-clamp vy when landing on a hopper!)
+  const effectiveStompVy = wasOnGround && p.onGround ? 0 : preClampVy;
 
   if (p.onGround && !p.isDucking) {
     p.runCycleDist += scrollDx;
@@ -1296,6 +1950,8 @@ export function stepSimulation(
     spawnPowerup(state, rng);
   }
 
+  const petCooldownMult = hasRelic(state, 'petOverclock') ? 0.65 : 1;
+
   // Mini Dragon pet companion: zaps 1 visible hazard ahead every 20s
   if (state.petId === 'dragon') {
     state.petActionTimer -= dt;
@@ -1311,7 +1967,7 @@ export function stepSimulation(
       }
       if (targetIdx >= 0) {
         const victim = state.hazards[targetIdx];
-        const pts = Math.round(75 * (p.doubleScoreTimer > 0 ? 2 : 1) * hardcoreScoreMult * owlScoreMult);
+        const pts = Math.round(75 * scoreMult);
         state.bonusScore += pts;
         state.stomps += 1;
         spawnParticles(
@@ -1329,7 +1985,7 @@ export function stepSimulation(
         spawnFloatingText(state, victim.x, victim.y - 8, `+${pts} ZAP!`, '#FF9838');
         state.audioQueue.push({ type: 'stomp' });
         state.hazards.splice(targetIdx, 1);
-        state.petActionTimer = 20;
+        state.petActionTimer = 20 * petCooldownMult;
       } else {
         state.petActionTimer = 0.4;
       }
@@ -1366,7 +2022,75 @@ export function stepSimulation(
       );
       spawnFloatingText(state, p.x + 8, p.y - p.height - 14, 'RUDOLPH GIFT!', '#FFE05C');
       state.audioQueue.push({ type: 'coin', combo: 2 });
-      state.petActionTimer = 15;
+      state.petActionTimer = 15 * petCooldownMult;
+    }
+  }
+
+  // Cyber Cat pet companion: parries 1 incoming Boss Projectile every 14s (+60 PARRY!)
+  if (state.petId === 'cyberCat') {
+    state.petActionTimer -= dt;
+    if (state.petActionTimer <= 0) {
+      let targetIdx = -1;
+      let bestDist = Infinity;
+      for (let i = 0; i < state.bossProjectiles.length; i++) {
+        const pr = state.bossProjectiles[i];
+        if (pr.x >= p.x - 6 && pr.x <= VIRTUAL_WIDTH) {
+          const d = Math.abs(pr.x - p.x);
+          if (d < bestDist) {
+            bestDist = d;
+            targetIdx = i;
+          }
+        }
+      }
+      if (targetIdx >= 0) {
+        const orb = state.bossProjectiles[targetIdx];
+        const pts = Math.round(60 * scoreMult);
+        state.bonusScore += pts;
+        spawnParticles(
+          state,
+          orb.x,
+          orb.y,
+          14,
+          ['#68F0D8', '#FFFFFF', '#58E8FF'],
+          45,
+          135,
+          120,
+          rng,
+          -20,
+        );
+        spawnFloatingText(state, orb.x, orb.y - 10, `+${pts} PARRY!`, '#68F0D8');
+        state.audioQueue.push({ type: 'stomp' });
+        state.bossProjectiles.splice(targetIdx, 1);
+        state.petActionTimer = 14 * petCooldownMult;
+      } else {
+        state.petActionTimer = 0.25;
+      }
+    }
+  }
+
+  // Phoenix pet companion: Solar Flame Orb every 18s (+2.0s combo & 4.0s magnet surge & +50 SOLAR!)
+  if (state.petId === 'phoenix') {
+    state.petActionTimer -= dt;
+    if (state.petActionTimer <= 0) {
+      const pts = Math.round(50 * scoreMult);
+      state.bonusScore += pts;
+      state.comboTimer = (state.comboTimer > 0 ? state.comboTimer : 0) + 2.0;
+      p.magnetTimer = Math.max(p.magnetTimer, 4.0);
+      spawnParticles(
+        state,
+        p.x + p.width * 0.5,
+        p.y - p.height * 0.5,
+        16,
+        ['#FF8838', '#FFE05C', '#FF4838', '#FFFFFF'],
+        40,
+        120,
+        80,
+        rng,
+        -35,
+      );
+      spawnFloatingText(state, p.x + 8, p.y - p.height - 14, `+${pts} SOLAR!`, '#FF8838');
+      state.audioQueue.push({ type: 'powerup', kind: 'magnet' });
+      state.petActionTimer = 18 * petCooldownMult;
     }
   }
 
@@ -1407,14 +2131,47 @@ export function stepSimulation(
   // Update hazards + collisions
   const playerBox = getPlayerHitbox(p);
 
-  // Capture pre-collision vertical velocity so multi-enemy stomps on the same frame all register cleanly
-  const initialVy = p.vy;
+  // Update active Boss Projectiles (center-anchored AABB matching Native Android)
+  for (let i = state.bossProjectiles.length - 1; i >= 0; i--) {
+    const pr = state.bossProjectiles[i];
+    pr.x += pr.vx * dt;
+    const half = pr.size * 0.5;
+    if (pr.x + half < -20) {
+      state.bossProjectiles.splice(i, 1);
+      continue;
+    }
+    const projBox: Rect = {
+      x: pr.x - half,
+      y: pr.y - half,
+      width: pr.size,
+      height: pr.size,
+    };
+    if (checkAABB(playerBox, projBox)) {
+      state.bossProjectiles.splice(i, 1);
+      if (p.turboDashTimer > 0 || p.dashTimer > 0) {
+        spawnParticles(state, pr.x, pr.y, 8, ['#FFE05C', '#FFFFFF'], 35, 95, 110, rng, -20);
+      } else {
+        if (applyDamageToPlayer(state, rng)) {
+          if (p.koActive || state.phase !== 'playing') return;
+        }
+      }
+    }
+  }
 
   // Update active Mini-Boss encounter
   if (state.boss) {
     const boss = state.boss;
     if (boss.hitFlash > 0) boss.hitFlash = Math.max(0, boss.hitFlash - dt);
     if (boss.stompCooldown > 0) boss.stompCooldown = Math.max(0, boss.stompCooldown - dt);
+
+    // Phase 2 Enraged at <= 50% HP: fires telegraphed energy orbs (high-shot Y = GROUND_Y - 21)
+    if (!boss.enraged && boss.hp <= Math.floor(boss.maxHp / 2)) {
+      boss.enraged = true;
+      if (boss.projTimer === undefined) {
+        boss.projTimer = BOSS_PROJ_COOLDOWN;
+      }
+      spawnFloatingText(state, boss.x, boss.y - 16, 'ENRAGED!', '#FF48D8');
+    }
 
     if (boss.phaseTimer === 0 && boss.x > boss.targetX) {
       boss.x = Math.max(boss.targetX, boss.x - 115 * dt);
@@ -1437,6 +2194,23 @@ export function stepSimulation(
       } else if (cycle >= 3.6) {
         // Recoil smoothly back to arena perch
         boss.x = Math.min(boss.targetX, boss.x + 225 * dt);
+      }
+
+      // Enraged energy orb shots (Android v4.6 high-shot Y parity: GROUND_Y - 21)
+      if (boss.enraged && cycle < 2.2) {
+        boss.projTimer = (boss.projTimer ?? BOSS_PROJ_COOLDOWN) - dt;
+        if (boss.projTimer <= 0) {
+          boss.projTimer = BOSS_PROJ_COOLDOWN;
+          const lowShot = rng() < 0.5;
+          const py = GROUND_Y - (lowShot ? BOSS_LOW_SHOT_OFFSET : BOSS_HIGH_SHOT_OFFSET);
+          state.bossProjectiles.push({
+            id: state.nextEntityId++,
+            x: boss.x - 6,
+            y: py,
+            vx: -(state.speed + 95),
+            size: 9,
+          });
+        }
       }
 
       boss.attackTimer -= dt;
@@ -1502,9 +2276,13 @@ export function stepSimulation(
     };
 
     if (checkAABB(playerBox, bossBox)) {
-      const playerFallingFromAbove = initialVy > 0 && prevY <= boss.y + boss.height * 0.78;
+      const playerFallingFromAbove = effectiveStompVy > 0 && prevY <= boss.y + boss.height * 0.78;
       if (boss.stompCooldown <= 0 && (p.turboDashTimer > 0 || playerFallingFromAbove)) {
-        boss.hp -= 1;
+        const isGroundedBoss =
+          boss.kind === 'beetle' || boss.kind === 'golem' || boss.kind === 'krampus';
+        const isSlamHit = p.slamArmed && isGroundedBoss;
+        const bossDmg = isSlamHit || hasRelic(state, 'glassCannon') ? 2 : 1;
+        boss.hp = Math.max(0, boss.hp - bossDmg);
         boss.hitFlash = 0.2;
         boss.stompCooldown = 0.65;
         // Recoil boss back toward right side after taking a hit
@@ -1517,9 +2295,18 @@ export function stepSimulation(
         p.jumpsRemaining = p.maxJumps - 1;
         p.scaleX = 1.24;
         p.scaleY = 0.78;
+        if (isSlamHit) {
+          const baseRadius =
+            effectivePerk === 'golem' ? GOLEM_GROUND_SLAM_RADIUS : GROUND_SLAM_RADIUS;
+          p.slamShockwaveTimer = 0.28;
+          p.slamShockwaveRadius = baseRadius * (hasRelic(state, 'shockwaveSlam') ? 2 : 1);
+          p.slamArmed = false;
+          state.audioQueue.push({ type: 'slam' });
+        } else {
+          state.audioQueue.push({ type: 'stomp' });
+        }
         state.hitstopTimer = 0.05;
-        state.shakeTrauma = Math.min(1, state.shakeTrauma + 0.45);
-        state.audioQueue.push({ type: 'stomp' });
+        state.shakeTrauma = Math.min(1, state.shakeTrauma + (isSlamHit ? 0.65 : 0.45));
         spawnParticles(
           state,
           boss.x + boss.width * 0.5,
@@ -1538,12 +2325,16 @@ export function stepSimulation(
           if (boss.kind === 'krampus') {
             state.krampusDefeated = true;
           }
-          const bossScoreMult = (p.doubleScoreTimer > 0 ? 2 : 1) * hardcoreScoreMult * owlScoreMult;
-          const bossPts = Math.round(500 * bossScoreMult);
+          const bossPts = Math.round(500 * scoreMult);
           state.bonusScore += bossPts + LEVEL_BONUS_POINTS;
           state.coins += 25;
           state.level = Math.max(state.level + 1, boss.pendingLevel);
           state.levelBannerTimer = 2.8;
+          state.bossProjectiles.length = 0;
+          triggerHeroEmote(state);
+          if (state.activeRelics.length < RELIC_CATALOG.length) {
+            state.pendingRelicDraftTimer = 0.55;
+          }
           const dropKind = p.hp < p.maxHp ? 'heart' : 'shield';
           state.pickups.push({
             id: state.nextEntityId++,
@@ -1608,8 +2399,8 @@ export function stepSimulation(
             state,
             boss.x + 6,
             boss.y - 8,
-            `HIT! ${boss.hp}/${boss.maxHp}`,
-            '#FFE05C',
+            bossDmg >= 2 ? `CRIT -2! ${boss.hp}/${boss.maxHp}` : `HIT! ${boss.hp}/${boss.maxHp}`,
+            bossDmg >= 2 ? '#FF9838' : '#FFE05C',
           );
         }
       } else if (boss.stompCooldown <= 0) {
@@ -1723,11 +2514,10 @@ export function stepSimulation(
 
     if (checkAABB(playerBox, hazardBox)) {
       const stompable = h.kind === 'hopper' || h.kind === 'swooper';
-      const playerFallingFromAbove = initialVy > 0 && prevY <= h.y + h.height * 0.72;
+      const playerFallingFromAbove = effectiveStompVy > 0 && prevY <= h.y + h.height * 0.72;
 
       if (p.turboDashTimer > 0) {
         // Invincible Turbo Dash smashes straight through any hazard!
-        const scoreMult = (p.doubleScoreTimer > 0 ? 2 : 1) * hardcoreScoreMult * owlScoreMult;
         const pts = Math.round(100 * scoreMult);
         state.bonusScore += pts;
         state.stomps += 1;
@@ -1752,15 +2542,9 @@ export function stepSimulation(
         p.scaleY = 0.78;
         state.stomps += 1;
         state.combo = Math.min(5, state.combo + 1);
-        state.comboTimer = COMBO_DURATION;
-        const stompBase =
-          state.characterId === 'stride'
-            ? 188
-            : state.characterId === 'custom'
-              ? 173
-              : 150;
+        state.comboTimer = getComboDuration(state);
+        const stompBase = effectivePerk === 'stride' ? 188 : 150;
         const chainMult = 1 + Math.min(4, p.airStompChain - 1) * 0.25;
-        const scoreMult = (p.doubleScoreTimer > 0 ? 2 : 1) * hardcoreScoreMult * owlScoreMult;
         const pts = Math.round(stompBase * state.combo * scoreMult * chainMult);
         state.bonusScore += pts;
         state.hitstopTimer = 0.04;
@@ -1786,6 +2570,7 @@ export function stepSimulation(
           isChain ? '#78F0FF' : '#FFF4A8',
         );
         state.audioQueue.push({ type: 'stomp' });
+        handleStompRelics(state, h.x + h.width * 0.5, h.y + h.height * 0.5, rng, h.id);
       } else {
         if (applyDamageToPlayer(state, rng)) {
           // Second Wind replaces state.hazards and lethal hits set koActive — exit loop safely!
@@ -1805,15 +2590,17 @@ export function stepSimulation(
         const playerBottom = playerBox.y + playerBox.height;
         const jumpGap = hazardBox.y - playerBottom;
         const duckGap = playerBox.y - (hazardBox.y + hazardBox.height);
-        const closeJump = !p.onGround && jumpGap >= 0 && jumpGap <= CLOSE_CALL_JUMP_MARGIN;
-        const closeDuck = p.isDucking && h.kind === 'swooper' && duckGap >= 0 && duckGap <= CLOSE_CALL_DUCK_MARGIN;
+        const ccExtra = hasRelic(state, 'closeCallKing') ? 6 : 0;
+        const closeJump = !p.onGround && jumpGap >= 0 && jumpGap <= CLOSE_CALL_JUMP_MARGIN + ccExtra;
+        const closeDuck =
+          p.isDucking && h.kind === 'swooper' && duckGap >= 0 && duckGap <= CLOSE_CALL_DUCK_MARGIN + ccExtra;
         if (closeJump || closeDuck) {
           h.nearMissAwarded = true;
           state.closeCalls += 1;
           state.combo = Math.min(5, state.combo + 1);
-          state.comboTimer = COMBO_DURATION;
-          const scoreMult = (p.doubleScoreTimer > 0 ? 2 : 1) * hardcoreScoreMult * owlScoreMult;
-          const pts = Math.round(CLOSE_CALL_BONUS_POINTS * scoreMult);
+          state.comboTimer = getComboDuration(state);
+          const ccMult = hasRelic(state, 'closeCallKing') ? 2 : 1;
+          const pts = Math.round(CLOSE_CALL_BONUS_POINTS * scoreMult * ccMult);
           state.bonusScore += pts;
           spawnParticles(
             state,
@@ -1840,22 +2627,25 @@ export function stepSimulation(
   }
 
   // Update pickups (coins & powerups)
+  const foxPullRadius = hasRelic(state, 'petOverclock') ? 95 * 1.3 : 95;
+  const basePullRadius =
+    p.magnetTimer > 0
+      ? 115
+      : state.petId === 'fox'
+        ? foxPullRadius
+        : state.gadgets.includes('megaMagnet')
+          ? 68
+          : effectivePerk === 'lily'
+            ? 48
+            : 0;
+  const pullRadius = basePullRadius + (hasRelic(state, 'midasMagnet') ? 50 : 0);
+  const midasCoinMult = hasRelic(state, 'midasMagnet') ? 1.35 : 1;
+
   for (let i = state.pickups.length - 1; i >= 0; i--) {
     const item = state.pickups[i];
     item.x -= scrollDx;
     item.bobOffset += dt * 4.5;
 
-    // Coin magnet attraction (Magnet powerup > Pixel Fox pet > Mega Magnet gadget > Lily passive aura)
-    const pullRadius =
-      p.magnetTimer > 0
-        ? 115
-        : state.petId === 'fox'
-          ? 95
-          : state.gadgets.includes('megaMagnet')
-            ? 68
-            : state.characterId === 'lily'
-              ? 48
-              : 0;
     if ((item.kind === 'coin' || item.kind === 'gift') && pullRadius > 0) {
       const cx = p.x + p.width * 0.5;
       const cy = p.y - p.height * 0.5;
@@ -1883,19 +2673,20 @@ export function stepSimulation(
     };
 
     if (checkAABB(playerBox, itemBox)) {
-      const scoreMult = (p.doubleScoreTimer > 0 ? 2 : 1) * hardcoreScoreMult * owlScoreMult;
       if (item.kind === 'coin') {
         state.coins += 1;
         state.combo = Math.min(5, state.comboTimer > 0 ? state.combo + (state.coins % 3 === 0 ? 1 : 0) : 1);
-        state.comboTimer = COMBO_DURATION;
-        const customMult = state.characterId === 'custom' ? 1.15 : 1;
+        state.comboTimer = getComboDuration(state);
+        const customMult =
+          state.characterId === 'custom' && !state.customCharacter?.perkHeroId ? 1.15 : 1;
         const gemBonus =
           state.gadgets.includes('goldenTouch') && state.coins % 5 === 0
             ? Math.round(50 * scoreMult)
             : 0;
         const pts =
-          Math.round((50 + state.coinBonusPoints) * state.combo * scoreMult * customMult) +
-          gemBonus;
+          Math.round(
+            (50 + state.coinBonusPoints) * state.combo * scoreMult * customMult * midasCoinMult,
+          ) + gemBonus;
         state.bonusScore += pts;
         spawnParticles(
           state,
@@ -1920,9 +2711,12 @@ export function stepSimulation(
       } else if (item.kind === 'gift') {
         state.coins += 3;
         state.combo = Math.min(5, state.comboTimer > 0 ? state.combo + 1 : 1);
-        state.comboTimer = COMBO_DURATION;
-        const customMult = state.characterId === 'custom' ? 1.15 : 1;
-        const pts = Math.round((75 + state.coinBonusPoints) * state.combo * scoreMult * customMult);
+        state.comboTimer = getComboDuration(state);
+        const customMult =
+          state.characterId === 'custom' && !state.customCharacter?.perkHeroId ? 1.15 : 1;
+        const pts = Math.round(
+          (75 + state.coinBonusPoints) * state.combo * scoreMult * customMult * midasCoinMult,
+        );
         state.bonusScore += pts;
         spawnParticles(
           state,
@@ -1985,13 +2779,37 @@ export function stepSimulation(
     }
   }
 
-  // Update total score (always exact integer even with fractional 2x/Hardcore/Owl distance bonuses)
+  // Update total score (always exact integer even with fractional 2x/Hardcore/Owl/GlassCannon distance bonuses)
   state.score = Math.floor(state.distance * 10 + state.bonusScore);
   if (state.score > state.bestScore) {
     state.bestScore = state.score;
   }
   if (state.score > (state.modeBestScores[state.gameMode] ?? 0)) {
     state.modeBestScores[state.gameMode] = state.score;
+  }
+
+  // Check Offline Challenge target completion
+  if (
+    state.activeChallenge &&
+    !state.challengeBeaten &&
+    state.score >= state.activeChallenge.targetScore
+  ) {
+    state.challengeBeaten = true;
+    triggerHeroEmote(state);
+    spawnParticles(
+      state,
+      p.x + p.width * 0.5,
+      p.y - p.height * 0.5,
+      22,
+      ['#FFE05C', '#78F0A8', '#58F0FF', '#FFFFFF'],
+      55,
+      165,
+      160,
+      rng,
+      -70,
+    );
+    spawnFloatingText(state, VIRTUAL_WIDTH * 0.5, 58, 'CHALLENGE BEATEN!', '#78F0A8');
+    state.audioQueue.push({ type: 'zoneUp' });
   }
 }
 
@@ -2013,6 +2831,13 @@ export function extractHudSnapshot(state: GameState): HudSnapshot {
     doubleScoreSeconds: Math.ceil(state.player.doubleScoreTimer),
     slowMoSeconds: Math.ceil(state.player.slowMoTimer),
     turboDashSeconds: Math.ceil(state.player.turboDashTimer),
+    dashCooldown: state.player.dashCooldown,
+    dashMaxCooldown: state.player.dashMaxCooldown,
+    dashReady: state.player.dashCooldown <= 0 && state.player.dashTimer <= 0,
+    activeRelics: [...state.activeRelics],
+    pendingRelicChoices: [...state.pendingRelicChoices],
+    activeChallenge: state.activeChallenge ?? null,
+    challengeBeaten: state.challengeBeaten,
     zoneName: BIOMES[state.zoneIndex].name,
     zoneIndex: state.zoneIndex,
     zoneBannerTimer: state.zoneBannerTimer,

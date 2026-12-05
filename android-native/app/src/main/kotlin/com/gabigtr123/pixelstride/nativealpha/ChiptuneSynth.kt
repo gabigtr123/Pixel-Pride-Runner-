@@ -74,6 +74,9 @@ class ChiptuneSynth(context: Context? = null) {
         val hit: ShortArray,
         val bossKo: ShortArray,
         val gameOver: ShortArray,
+        val dash: ShortArray,
+        val slam: ShortArray,
+        val relic: ShortArray,
     )
 
     private class SfxVoice(val pcm: ShortArray, var pos: Int = 0)
@@ -305,6 +308,9 @@ class ChiptuneSynth(context: Context? = null) {
                     floatArrayOf(0.11f, 0.11f, 0.24f),
                     volume = 0.22f,
                 ),
+                dash = bakeDash(),
+                slam = bakeSlam(),
+                relic = bakeRelicFanfare(),
             )
             if (!released) {
                 sfxBank = bank
@@ -561,6 +567,24 @@ class ChiptuneSynth(context: Context? = null) {
         enqueueSfxPcm(bank.gameOver)
     }
 
+    fun playDash() {
+        if (sfxMuted || released) return
+        val bank = sfxBank ?: return
+        enqueueSfxPcm(bank.dash)
+    }
+
+    fun playSlam() {
+        if (sfxMuted || released) return
+        val bank = sfxBank ?: return
+        enqueueSfxPcm(bank.slam)
+    }
+
+    fun playRelic() {
+        if (sfxMuted || released) return
+        val bank = sfxBank ?: return
+        enqueueSfxPcm(bank.relic)
+    }
+
     private fun bakeTone(startFreq: Float, endFreq: Float, durationSec: Float, volume: Float): ShortArray {
         val count = (sampleRateF * durationSec).toInt().coerceAtLeast(1)
         val invCount = 1f / count
@@ -620,6 +644,107 @@ class ChiptuneSynth(context: Context? = null) {
             val env = (1f - t) * (1f - t)
             val n = rng.nextFloat() * 2f - 1f
             pcm[i] = (n * volume * env * 32767f).toInt().toShort()
+        }
+        return pcm
+    }
+
+    /** Crisp upward high-pass noise + square whoosh for Air Dash. */
+    private fun bakeDash(): ShortArray {
+        val count = (sampleRateF * 0.11f).toInt().coerceAtLeast(1)
+        val invCount = 1f / count
+        val invSr = 1f / sampleRateF
+        val pcm = ShortArray(count)
+        val rng = Random(0xDA54)
+        var sqPhase = 0f
+        var prevNoise = 0f
+        for (i in 0 until count) {
+            val t = i * invCount
+            val attack = if (t < 0.06f) t / 0.06f else 1f
+            val env = (1f - t) * (1f - t * 0.5f) * attack
+            val freq = 380f + 720f * t
+            sqPhase += freq * invSr
+            if (sqPhase >= 1f) sqPhase -= 1f
+            val sq = if (sqPhase < 0.35f) 1f else -1f
+            val rawNoise = rng.nextFloat() * 2f - 1f
+            val hpNoise = (rawNoise - prevNoise) * 0.5f
+            prevNoise = rawNoise
+            val noiseEnv = (1f - t * 1.35f).coerceIn(0f, 1f) * attack
+            val mix = sq * 0.15f * env + hpNoise * 0.18f * noiseEnv
+            pcm[i] = (mix.coerceIn(-0.9f, 0.9f) * 32767f).toInt().toShort()
+        }
+        return pcm
+    }
+
+    /** Punchy sub-bass downward pitch sweep + impact thump for Ground Slam. */
+    private fun bakeSlam(): ShortArray {
+        val count = (sampleRateF * 0.20f).toInt().coerceAtLeast(1)
+        val invCount = 1f / count
+        val invSr = 1f / sampleRateF
+        val pcm = ShortArray(count)
+        val rng = Random(0x51A3)
+        var subPhase = 0f
+        var punchPhase = 0f
+        var lpNoise = 0f
+        for (i in 0 until count) {
+            val t = i * invCount
+            val attack = if (t < 0.02f) t / 0.02f else 1f
+            val subEnv = (1f - t) * (1f - t * 0.4f) * attack
+            val subFreq = 185f - 143f * (t * (2f - t))
+            subPhase += subFreq * invSr
+            if (subPhase >= 1f) subPhase -= 1f
+            val tri = 4f * abs(subPhase - 0.5f) - 1f
+
+            val punchFreq = 125f - 78f * t
+            punchPhase += punchFreq * invSr
+            if (punchPhase >= 1f) punchPhase -= 1f
+            val sq = if (punchPhase < 0.5f) 1f else -1f
+            val punchEnv = (1f - t * 1.6f).coerceIn(0f, 1f) * attack
+
+            val raw = rng.nextFloat() * 2f - 1f
+            lpNoise = lpNoise * 0.72f + raw * 0.28f
+            val thumpEnv = (1f - t * 1.9f).coerceIn(0f, 1f) * attack
+
+            val mix = tri * 0.28f * subEnv + sq * 0.11f * punchEnv + lpNoise * 0.19f * thumpEnv
+            pcm[i] = (mix.coerceIn(-0.92f, 0.92f) * 32767f).toInt().toShort()
+        }
+        return pcm
+    }
+
+    /** Bright ascending 8-bit 4-note fanfare chord (C5-E5-G5-C6+E6) for Relic Draft & Pick. */
+    private fun bakeRelicFanfare(): ShortArray {
+        val notes = floatArrayOf(523.25f, 659.25f, 783.99f, 1046.50f)
+        val harmony = floatArrayOf(0f, 0f, 523.25f, 1318.51f)
+        val durs = floatArrayOf(0.055f, 0.055f, 0.060f, 0.165f)
+        var totalSamples = 0
+        for (d in durs) totalSamples += (sampleRateF * d).toInt().coerceAtLeast(1)
+        val pcm = ShortArray(totalSamples)
+        val invSr = 1f / sampleRateF
+        var offset = 0
+        for (n in durs.indices) {
+            val f0 = notes[n]
+            val fH = harmony[n]
+            val count = (sampleRateF * durs[n]).toInt().coerceAtLeast(1)
+            val invCount = 1f / count
+            var phase = 0f
+            var hPhase = 0f
+            for (i in 0 until count) {
+                val t = i * invCount
+                val attack = if (t < 0.05f) t / 0.05f else 1f
+                val release = if (t > 0.88f) (1f - t) / 0.12f else 1f
+                val env = (1f - t * 0.65f).coerceIn(0f, 1f) * attack * release
+                phase += f0 * invSr
+                if (phase >= 1f) phase -= 1f
+                var mix = (if (phase < 0.5f) 1f else -1f) * 0.18f * env
+                if (fH > 0f) {
+                    hPhase += fH * invSr
+                    if (hPhase >= 1f) hPhase -= 1f
+                    mix += (if (hPhase < 0.25f) 1f else -1f) * 0.10f * env
+                }
+                if (offset + i < pcm.size) {
+                    pcm[offset + i] = (mix.coerceIn(-0.9f, 0.9f) * 32767f).toInt().toShort()
+                }
+            }
+            offset += count
         }
         return pcm
     }

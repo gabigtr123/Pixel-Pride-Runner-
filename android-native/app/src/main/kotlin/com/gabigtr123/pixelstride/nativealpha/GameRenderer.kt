@@ -107,6 +107,15 @@ class GameRenderer(
                     musicMuted, sfxMuted, hapticsEnabled, swipeEnabled, lang, leftHanded, showTouchButtons,
                 )
             }
+            GamePhase.PERK_DRAFT -> {
+                overlays.drawPlayingHud(
+                    canvas, vw, vh, topSafe, bottomSafe, leftSafe, rightSafe, engine, muted, lang, leftHanded, showTouchButtons,
+                )
+                ui.buttons.clear() // Prevent background HUD buttons from intercepting Relic Draft taps!
+                overlays.drawRelicDraftOverlay(
+                    canvas, vw, vh, topSafe, bottomSafe, leftSafe, rightSafe, engine, lang,
+                )
+            }
             GamePhase.GAME_OVER -> overlays.drawGameOverOverlay(
                 canvas, vw, vh, topSafe, bottomSafe, leftSafe, rightSafe, engine, meta, lang,
             )
