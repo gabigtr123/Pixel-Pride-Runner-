@@ -306,7 +306,8 @@ class MetaProgressionTest {
 
     @Test
     fun allSixteenAchievementsUnlockAndClaimAndZeroScoreSkippedFromTop5() {
-        assertEquals("Expected 16 achievements in ALL_ACHIEVEMENTS", 16, ALL_ACHIEVEMENTS.size)
+        assertEquals("Expected 24 achievements in ALL_ACHIEVEMENTS (16 legacy + 8 v6)", 24, ALL_ACHIEVEMENTS.size)
+        val legacyAchievements = ALL_ACHIEVEMENTS.take(16)
         val meta = newManager()
 
         // 0-score run counts toward careerRuns/first_run, but MUST NOT enter Top-5 leaderboard
@@ -340,13 +341,15 @@ class MetaProgressionTest {
         bank = meta.buyOrEquipCape(CapeId.HERO, bank).first
         meta.buyOrEquipPet(PetId.FOX, bank)
 
-        // Verify ALL 16 achievements are unlocked & claimable once
-        for (def in ALL_ACHIEVEMENTS) {
+        // Verify all 16 legacy (pre-v6) achievements are unlocked & claimable once
+        for (def in legacyAchievements) {
             assertTrue("Achievement ${def.id} should be unlocked", meta.unlockedTrophies.contains(def.id))
             val reward = meta.claimTrophy(def.id)
             assertEquals("Claiming ${def.id} should award ${def.rewardCoins}", def.rewardCoins, reward)
             assertEquals("Re-claiming ${def.id} must return 0", 0, meta.claimTrophy(def.id))
         }
+        // v6 achievements are covered by the dedicated v6 test; claim any incidentally unlocked ones
+        meta.unlockedTrophies.toList().forEach { meta.claimTrophy(it) }
         assertFalse(meta.hasUnclaimedTrophy())
 
         // Also verify holiday_hero unlocks via krampusDefeated even with score < 1500
