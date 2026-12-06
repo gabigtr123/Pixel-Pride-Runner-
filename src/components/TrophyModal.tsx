@@ -7,6 +7,7 @@ import {
 interface TrophyModalProps {
   achievements: AchievementsStorageState;
   coinsBank: number;
+  odysseyStars?: number;
   onClaim: (id: string) => void;
   onClose: () => void;
 }
@@ -16,6 +17,7 @@ type TrophyTab = 'trophies' | 'stats';
 export function TrophyModal({
   achievements,
   coinsBank,
+  odysseyStars,
   onClaim,
   onClose,
 }: TrophyModalProps) {
@@ -25,6 +27,7 @@ export function TrophyModal({
   const unlockedCount = achievements.unlockedIds.length;
   const unclaimedCount = achievements.unlockedIds.filter((id) => !claimedSet.has(id)).length;
   const s = achievements.stats;
+  const displayOdysseyStars = Math.max(s.bestOdysseyStars ?? 0, odysseyStars ?? 0);
 
   return (
     <div
@@ -150,17 +153,22 @@ export function TrophyModal({
           ) : (
             <div className="grid grid-cols-2 gap-2">
               {[
+                { label: 'ODYSSEY STARS', value: `★ ${displayOdysseyStars}/24`, color: '#FFE05C' },
+                { label: 'OMEGA ECLIPSE KO', value: (s.omegaDefeated ?? 0).toLocaleString(), color: '#FF88F4' },
                 { label: 'TOTAL RUNS', value: s.totalRuns.toLocaleString(), color: '#FFE05C' },
                 { label: 'BEST SCORE', value: s.bestScore.toLocaleString(), color: '#78F0A8' },
                 { label: 'TOTAL DISTANCE', value: `${s.totalDistance.toLocaleString()}M`, color: '#98D8FF' },
                 { label: 'COINS EARNED', value: s.totalCoins.toLocaleString(), color: '#FFE05C' },
                 { label: 'ENEMIES STOMPED', value: s.totalStomps.toLocaleString(), color: '#FF9858' },
                 { label: 'BOSSES KO', value: s.bossesDefeated.toLocaleString(), color: '#FF6888' },
-                { label: 'HIGHEST LEVEL', value: `LV ${s.bestLevel}`, color: '#78F0A8' },
+                { label: 'HIGHEST WORLD', value: `W${s.bestLevel}`, color: '#78F0A8' },
                 { label: 'HARDCORE 1.5K+', value: s.hardcoreRuns.toLocaleString(), color: '#FF5874' },
                 { label: 'BEST RUN RELICS', value: (s.bestRunRelics ?? 0).toLocaleString(), color: '#C878FF' },
                 { label: 'AIR DASHES', value: (s.totalDashes ?? 0).toLocaleString(), color: '#58E8FF' },
                 { label: 'SLAM KOs', value: (s.totalSlamKos ?? 0).toLocaleString(), color: '#FF9838' },
+                { label: 'RAIL GRIND', value: `${(s.totalGrindMeters ?? 0).toLocaleString()}M`, color: '#FFE858' },
+                { label: 'WIND SURVIVED', value: (s.totalWindGustsSurvived ?? 0).toLocaleString(), color: '#78F8E0' },
+                { label: 'GHOSTS BEATEN', value: (s.ghostsBeaten ?? 0).toLocaleString(), color: '#78FFF0' },
               ].map((stat) => (
                 <div
                   key={stat.label}

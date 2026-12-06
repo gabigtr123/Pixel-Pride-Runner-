@@ -1213,3 +1213,125 @@ export const XMAS_SWOOPER_DOWN: PixelGrid = [
   '.....KKrrrrKK.....',
   '.......KKKK.......',
 ];
+
+// --- v6.0 World Odyssey Sprites (Star Coin, Abyss Kraken, Chrono Automaton, Omega Eclipse) ---
+
+// Odyssey Star Coin (14x14 gleaming star medallion)
+export const STAR_COIN_PALETTE: Record<string, string> = {
+  K: '#181020',
+  Y: '#FFE048',
+  L: '#FFFDF0',
+  O: '#F09820',
+  D: '#A85410',
+  C: '#78F8FF',
+};
+
+export const STAR_COIN_SPRITE: PixelGrid = [
+  '....KKKKKK....',
+  '..KKLLYYYYKK..',
+  '.KLLYYYYYYOOK.',
+  '.KLYYLYYYYOOK.',
+  'KLYYLLLYYYOOOK',
+  'KLYLLLLLYYOOOK',
+  'KLYYLLLYYCOOOK',
+  'KLYYLYLYYCOOOK',
+  'KLYYLYYYLYOOOK',
+  'KLYYYYYYYDOOOK',
+  '.KYYYYYYDDOOK.',
+  '.KOOYYYYDDDOK.',
+  '..KKOODDDDKK..',
+  '....KKKKKK....',
+];
+
+// World 6 Boss: Abyss Kraken (20x16, rendered at 2x -> 40x32px)
+export const BOSS_KRAKEN_PALETTE: Record<string, string> = {
+  K: '#0A1224',
+  T: '#1888A4', // deep sea teal mantle
+  L: '#58F8E8', // bioluminescent cyan glow
+  D: '#0E4868', // abyssal shade
+  P: '#7848B8', // purple sucker/mantle trim
+  G: '#FFE058', // abyssal gold crown crest
+  W: '#FFFFFF', // eye glint
+};
+
+export const BOSS_KRAKEN_SPRITE: PixelGrid = [
+  '.......KKKKKK.......',
+  '.....KKGLLLLGKK.....',
+  '....KGTTTTTTTTGK....',
+  '...KTLTTTTTTTTDDK...',
+  '..KTLTTLLTTLLTTDDK..',
+  '..KTTTTTTTTTTTTDDK..',
+  '.KTTTPPPPPPPPPPDDTK.',
+  '.KTTKWWLKKKKLWWKTDK.',
+  '.KTTKLLLKKKKLLLKTDK.',
+  '..KTTTTTTTTTTTTDDK..',
+  '..KKPPTTTTTTPPDDKK..',
+  '.KTKKPTTTTTTPKKDDTK.',
+  'KTLK.KTPKKPTK..KDDTK',
+  'KDK.KTLK..KTDK..KDDK',
+  '.KK.KDK....KDK...KK.',
+  '....KK......KK......',
+];
+
+// World 7 Boss: Chrono Automaton (19x16, rendered at 2x -> 38x32px)
+export const BOSS_AUTOMATON_PALETTE: Record<string, string> = {
+  K: '#181014',
+  B: '#D89838', // polished brass chassis
+  L: '#FFF098', // gleaming brass highlight
+  D: '#784418', // dark bronze shadow
+  C: '#58F8E8', // chrono furnace core
+  W: '#FFFFFF', // lens glint
+  R: '#E84838', // copper clock hand / gauge
+};
+
+export const BOSS_AUTOMATON_SPRITE: PixelGrid = [
+  '....KK..KKK..KK....',
+  '...KLLKKLLLKKLLK...',
+  '..KBBBBBBBBBBBBBK..',
+  '.KKBBLBBBBBBBLBBKK.',
+  'KLLBBKCCCCCCKBBBDLK',
+  'KDBBBKCWCCWCKBBBDDK',
+  '.KKBBKCCCCCCKBBKKK.',
+  '..KBBBDDDDDDBBBDK..',
+  '.KKBBLBBRRBBBLBBKK.',
+  'KLBBBBBRCCCRBBBBDDK',
+  'KDBBBBBCWWWCBBBBDDK',
+  '.KKBBBBRCCCRBBBKKK.',
+  '..KDDDDDDDDDDDDDK..',
+  '...KBBBK...KBBBK...',
+  '..KDDDDK...KDDDDK..',
+  '..KKKKKK...KKKKKK..',
+];
+
+// World 8 Final Boss: Omega Eclipse (22x18, rendered at 2x -> 44x36px)
+export const BOSS_OMEGA_PALETTE: Record<string, string> = {
+  K: '#0A0618',
+  V: '#582098', // cosmic void armor
+  M: '#D858F8', // astral magenta energy
+  L: '#FF98FF', // radiant pink highlight
+  G: '#FFE858', // solar eclipse gold ring
+  W: '#FFFFFF', // blinding eclipse core
+  C: '#78F8FF', // starlight accents
+};
+
+export const BOSS_OMEGA_SPRITE: PixelGrid = [
+  '.....KK..KKKK..KK.....',
+  '....KGGKKGLLGKKGGK....',
+  '...KGMVVVVVVVVVVMGK...',
+  '..KGMVVVGGGGGGVVVMGK..',
+  '.KMVVVGGLLLLLLGGVVMGK.',
+  'KMMVVGLLWWWWWWLLGVVMMK',
+  'KLVVGLWWCCCCCCWWLGVVLK',
+  'KMVVGLWCCWWWWCCWLGVVMK',
+  'KMVVGLWCCWWWWCCWLGVVMK',
+  'KLVVGLWWCCCCCCWWLGVVLK',
+  'KMMVVGLLWWWWWWLLGVVMMK',
+  '.KMVVVGGLLLLLLGGVVMGK.',
+  '..KGMVVVGGGGGGVVVMGK..',
+  '...KKMVVVMGGMVVVMKK...',
+  '..KCCKVVVVVVVVVVKCCK..',
+  '.KCCK.KMVVKKVVMK.KCCK.',
+  '..KK...KMK..KMK...KK..',
+  '........K....K........',
+];
+

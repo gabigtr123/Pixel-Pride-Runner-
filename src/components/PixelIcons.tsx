@@ -105,6 +105,43 @@ export function DashIcon({ className = 'w-4 h-4' }: { className?: string }) {
   );
 }
 
+export function StarCoinIcon({
+  filled = true,
+  className = 'w-4 h-4',
+}: {
+  filled?: boolean;
+  className?: string;
+}) {
+  return (
+    <svg viewBox="0 0 12 12" className={className} shapeRendering="crispEdges" aria-hidden="true">
+      <path
+        d="M5 0h2v3h3v2H8v2h1v3H7V9H5v1H3V7h1V5H2V3h3V0z"
+        fill="#141020"
+      />
+      <rect x="5" y="1" width="2" height="2" fill={filled ? '#FFFDF0' : '#3A4468'} />
+      <rect x="3" y="3" width="6" height="2" fill={filled ? '#FFE048' : '#2C3454'} />
+      <rect x="4" y="5" width="4" height="2" fill={filled ? '#F09820' : '#242B48'} />
+      <rect x="3" y="7" width="2" height="2" fill={filled ? '#FFE048' : '#2C3454'} />
+      <rect x="7" y="7" width="2" height="2" fill={filled ? '#F09820' : '#242B48'} />
+      {filled && <rect x="5" y="3" width="2" height="2" fill="#FFFDF0" />}
+    </svg>
+  );
+}
+
+export function GhostIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 12 12" className={className} shapeRendering="crispEdges" aria-hidden="true">
+      <path d="M3 1h6v1h1v8H9V9H7v1H5V9H3v1H2V2h1V1z" fill="#0A1E2E" />
+      <rect x="3" y="2" width="6" height="6" fill="#58F0FF" />
+      <rect x="4" y="2" width="4" height="2" fill="#D8FFFF" />
+      <rect x="3" y="8" width="2" height="1" fill="#58F0FF" />
+      <rect x="7" y="8" width="2" height="1" fill="#58F0FF" />
+      <rect x="4" y="4" width="1" height="2" fill="#0B1E30" />
+      <rect x="7" y="4" width="1" height="2" fill="#0B1E30" />
+    </svg>
+  );
+}
+
 export function HeartSocketIcon({ state }: { state: 'full' | 'cracked' | 'empty' }) {
   return (
     <svg

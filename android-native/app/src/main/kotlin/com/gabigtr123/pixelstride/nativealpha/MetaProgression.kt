@@ -192,6 +192,14 @@ val ALL_ACHIEVEMENTS: List<AchievementDef> = listOf(
     AchievementDef("relic_hunter", "RELIC HUNTER", "Pick 3+ Relics in one run", 100),
     AchievementDef("air_dasher", "SKY DASHER", "Perform 10+ career Air Dashes", 80),
     AchievementDef("slam_master", "SLAM MASTER", "KO 3+ foes with Ground Slam", 100),
+    AchievementDef("atlantis_diver", "ATLANTIS DIVER", "Reach Sunken Atlantis (World 6)", 100),
+    AchievementDef("rail_grinder", "RAIL GRINDER", "Grind 150m+ on Zip-Rails", 100),
+    AchievementDef("wind_walker", "WIND WALKER", "Survive 5+ Astral Wind Gusts", 100),
+    AchievementDef("kraken_slayer", "KRAKEN SLAYER", "Defeat the Abyss Kraken", 120),
+    AchievementDef("chrono_breaker", "CHRONO BREAKER", "Defeat the Chrono Automaton", 150),
+    AchievementDef("omega_vanquisher", "OMEGA VANQUISHER", "Defeat Omega Eclipse", 250),
+    AchievementDef("odyssey_master", "ODYSSEY MASTER", "Earn 18+ Odyssey Campaign Stars", 300),
+    AchievementDef("ghost_racer", "GHOST RACER", "Finish ahead of a Ghost Replay", 120),
 )
 
 interface KeyValueStore {
@@ -364,6 +372,18 @@ class MetaProgressionManager(
     var careerBosses: Int = 0
     var careerDashes: Int = 0
     var careerSlamKos: Int = 0
+    var careerGrindMeters: Int = 0
+    var careerWindGusts: Int = 0
+    var careerKrakens: Int = 0
+    var careerAutomatons: Int = 0
+    var careerOmegas: Int = 0
+    var careerGhostWins: Int = 0
+
+    // v6.0 World Odyssey, Jukebox & Offline Ghost Storage
+    val odysseyStars: IntArray = IntArray(OdysseyCampaign.STAGE_COUNT)
+    var odysseyPlusUnlocked: Boolean = false
+    var selectedMusicTrack: MusicTrack = MusicTrack.AUTO
+    val pbGhosts: MutableMap<String, String> = mutableMapOf()
 
     // Transient game-over banner
     val newlyUnlockedTrophies = mutableListOf<AchievementDef>()
@@ -371,6 +391,61 @@ class MetaProgressionManager(
     init {
         load()
         ensureDailyState()
+    }
+
+    fun isOdysseyStageUnlocked(stage: Int): Boolean {
+        if (stage == 1) return true
+        if (stage !in 2..OdysseyCampaign.STAGE_COUNT) return false
+        return odysseyStars[stage - 2] >= 1
+    }
+
+    fun totalOdysseyStars(): Int {
+        var total = 0
+        for (i in odysseyStars.indices) {
+            total += odysseyStars[i].coerceIn(0, 3)
+        }
+        return total
+    }
+
+    fun recordOdysseyResult(stage: Int, stars: Int, omegaCleared: Boolean = false) {
+        if (stage !in 1..OdysseyCampaign.STAGE_COUNT) return
+        val idx = stage - 1
+        val clamped = stars.coerceIn(0, 3)
+        if (clamped > odysseyStars[idx]) {
+            odysseyStars[idx] = clamped
+        }
+        if (omegaCleared || (stage == OdysseyCampaign.STAGE_COUNT && clamped >= 1)) {
+            odysseyPlusUnlocked = true
+        }
+        if (omegaCleared || odysseyPlusUnlocked) {
+            unlockedTrophies.add("omega_vanquisher")
+        }
+        if (totalOdysseyStars() >= 18) {
+            unlockedTrophies.add("odyssey_master")
+        }
+        save()
+    }
+
+    fun setMusicTrack(track: MusicTrack) {
+        selectedMusicTrack = track
+        save()
+    }
+
+    fun getGhost(key: String): GhostData? {
+        val code = pbGhosts[key] ?: return null
+        return GhostReplayCodec.decode(code)
+    }
+
+    fun saveGhostIfBetter(key: String, ghost: GhostData): Boolean {
+        if (!GhostReplayCodec.isValidGhostKey(key)) return false
+        val existing = getGhost(key)
+        if (existing != null && existing.finalDistance >= ghost.finalDistance) {
+            return false
+        }
+        pbGhosts[key] = GhostReplayCodec.encode(ghost)
+        pruneGhostMapInPlace(pbGhosts)
+        save()
+        return true
     }
 
     fun maxGadgetSlots(): Int = if (thirdSlotUnlocked) 3 else 2
@@ -471,6 +546,30 @@ class MetaProgressionManager(
         careerBosses += snap.bossesDefeated
         careerDashes += snap.dashes
         careerSlamKos += snap.slamKos
+        careerGrindMeters += snap.grindMeters.coerceAtLeast(0)
+        careerWindGusts += snap.windGustsSurvived.coerceAtLeast(0)
+        careerKrakens += snap.krakensDefeated.coerceAtLeast(0)
+        careerAutomatons += snap.automatonsDefeated.coerceAtLeast(0)
+        careerOmegas += snap.omegasDefeated.coerceAtLeast(0)
+        if (snap.omegaDefeated && snap.omegasDefeated == 0) {
+            careerOmegas++
+        }
+        if (snap.ghostBeaten) {
+            careerGhostWins++
+        }
+
+        if (snap.odysseyCleared && snap.odysseyStage in 1..OdysseyCampaign.STAGE_COUNT) {
+            val idx = snap.odysseyStage - 1
+            val clamped = snap.odysseyStarsEarned.coerceIn(0, 3)
+            if (clamped > odysseyStars[idx]) {
+                odysseyStars[idx] = clamped
+            }
+            if (snap.omegaDefeated || (snap.odysseyStage == OdysseyCampaign.STAGE_COUNT && clamped >= 1)) {
+                odysseyPlusUnlocked = true
+            }
+        } else if (snap.omegaDefeated) {
+            odysseyPlusUnlocked = true
+        }
 
         // Top-5 Leaderboard (skip 0-score runs)
         if (snap.score > 0) {
@@ -498,7 +597,7 @@ class MetaProgressionManager(
             }
         }
 
-        // Evaluate 16 Trophies
+        // Evaluate all 24 Trophies
         newlyUnlockedTrophies.clear()
         val wardrobeOwnedCount = (ownedHats.size - 1) + (ownedCapes.size - 1) + (ownedTrails.size - 1)
         val checks = mapOf(
@@ -518,6 +617,14 @@ class MetaProgressionManager(
             "relic_hunter" to (snap.activeRelics.size >= 3),
             "air_dasher" to (careerDashes >= 10),
             "slam_master" to (careerSlamKos >= 3),
+            "atlantis_diver" to (snap.atlantisReached || snap.level >= 6 || snap.zoneIndex >= 7 || snap.odysseyStage >= 6),
+            "rail_grinder" to (careerGrindMeters >= 150),
+            "wind_walker" to (careerWindGusts >= 5),
+            "kraken_slayer" to (careerKrakens >= 1),
+            "chrono_breaker" to (careerAutomatons >= 1),
+            "omega_vanquisher" to (careerOmegas >= 1 || snap.omegaDefeated || odysseyPlusUnlocked),
+            "odyssey_master" to (totalOdysseyStars() >= 18),
+            "ghost_racer" to (careerGhostWins >= 1 || snap.ghostBeaten),
         )
         for (def in ALL_ACHIEVEMENTS) {
             if (checks[def.id] == true && !unlockedTrophies.contains(def.id)) {
@@ -686,6 +793,23 @@ class MetaProgressionManager(
         put("careerBosses", careerBosses)
         put("careerDashes", careerDashes)
         put("careerSlamKos", careerSlamKos)
+        put("careerGrindMeters", careerGrindMeters)
+        put("careerWindGusts", careerWindGusts)
+        put("careerKrakens", careerKrakens)
+        put("careerAutomatons", careerAutomatons)
+        put("careerOmegas", careerOmegas)
+        put("careerGhostWins", careerGhostWins)
+        put("odysseyStars", JSONArray().apply { for (s in odysseyStars) put(s.coerceIn(0, 3)) })
+        put("odysseyPlusUnlocked", odysseyPlusUnlocked)
+        put("selectedMusicTrack", selectedMusicTrack.name)
+        put(
+            "pbGhosts",
+            JSONObject().apply {
+                for ((k, v) in pbGhosts) {
+                    put(k, v)
+                }
+            },
+        )
         put(
             "topScores",
             JSONArray().apply {
@@ -735,6 +859,16 @@ class MetaProgressionManager(
         val careerBosses: Int,
         val careerDashes: Int,
         val careerSlamKos: Int,
+        val careerGrindMeters: Int,
+        val careerWindGusts: Int,
+        val careerKrakens: Int,
+        val careerAutomatons: Int,
+        val careerOmegas: Int,
+        val careerGhostWins: Int,
+        val odysseyStars: List<Int>,
+        val odysseyPlusUnlocked: Boolean,
+        val selectedMusicTrack: MusicTrack,
+        val pbGhosts: Map<String, String>,
         val topScores: List<LeaderboardEntry>,
     )
 
@@ -886,6 +1020,37 @@ class MetaProgressionManager(
         val parsedCareerBosses = j.optInt("careerBosses", 0).coerceAtLeast(0)
         val parsedCareerDashes = j.optInt("careerDashes", 0).coerceAtLeast(0)
         val parsedCareerSlamKos = j.optInt("careerSlamKos", 0).coerceAtLeast(0)
+        val parsedCareerGrindMeters = j.optInt("careerGrindMeters", 0).coerceAtLeast(0)
+        val parsedCareerWindGusts = j.optInt("careerWindGusts", 0).coerceAtLeast(0)
+        val parsedCareerKrakens = j.optInt("careerKrakens", 0).coerceAtLeast(0)
+        val parsedCareerAutomatons = j.optInt("careerAutomatons", 0).coerceAtLeast(0)
+        val parsedCareerOmegas = j.optInt("careerOmegas", 0).coerceAtLeast(0)
+        val parsedCareerGhostWins = j.optInt("careerGhostWins", 0).coerceAtLeast(0)
+
+        val parsedOdysseyStars = MutableList(OdysseyCampaign.STAGE_COUNT) { 0 }
+        j.optJSONArray("odysseyStars")?.let { arr ->
+            val count = minOf(arr.length(), OdysseyCampaign.STAGE_COUNT)
+            for (i in 0 until count) {
+                parsedOdysseyStars[i] = arr.optInt(i, 0).coerceIn(0, 3)
+            }
+        }
+        val parsedOdysseyPlus = j.optBoolean("odysseyPlusUnlocked", false) ||
+            parsedOdysseyStars[OdysseyCampaign.STAGE_COUNT - 1] >= 1
+        val parsedMusicTrack = (j.opt("selectedMusicTrack") as? String)?.let {
+            runCatching { MusicTrack.valueOf(it) }.getOrNull()
+        } ?: MusicTrack.AUTO
+        val parsedGhosts = mutableMapOf<String, String>()
+        j.optJSONObject("pbGhosts")?.let { gObj ->
+            val keysIter = gObj.keys()
+            while (keysIter.hasNext()) {
+                val k = keysIter.next()
+                val v = gObj.opt(k) as? String ?: continue
+                if (GhostReplayCodec.isValidGhostKey(k) && v.startsWith(GhostReplayCodec.PREFIX)) {
+                    parsedGhosts[k] = v
+                }
+            }
+        }
+        pruneGhostMapInPlace(parsedGhosts)
 
         val parsedTopScores = mutableListOf<LeaderboardEntry>()
         j.optJSONArray("topScores")?.let { arr ->
@@ -937,6 +1102,16 @@ class MetaProgressionManager(
             careerBosses = parsedCareerBosses,
             careerDashes = parsedCareerDashes,
             careerSlamKos = parsedCareerSlamKos,
+            careerGrindMeters = parsedCareerGrindMeters,
+            careerWindGusts = parsedCareerWindGusts,
+            careerKrakens = parsedCareerKrakens,
+            careerAutomatons = parsedCareerAutomatons,
+            careerOmegas = parsedCareerOmegas,
+            careerGhostWins = parsedCareerGhostWins,
+            odysseyStars = parsedOdysseyStars,
+            odysseyPlusUnlocked = parsedOdysseyPlus,
+            selectedMusicTrack = parsedMusicTrack,
+            pbGhosts = parsedGhosts,
             topScores = parsedTopScores,
         )
     }
@@ -981,8 +1156,36 @@ class MetaProgressionManager(
         careerBosses = state.careerBosses
         careerDashes = state.careerDashes
         careerSlamKos = state.careerSlamKos
+        careerGrindMeters = state.careerGrindMeters
+        careerWindGusts = state.careerWindGusts
+        careerKrakens = state.careerKrakens
+        careerAutomatons = state.careerAutomatons
+        careerOmegas = state.careerOmegas
+        careerGhostWins = state.careerGhostWins
+        for (i in odysseyStars.indices) {
+            odysseyStars[i] = state.odysseyStars.getOrElse(i) { 0 }.coerceIn(0, 3)
+        }
+        odysseyPlusUnlocked = state.odysseyPlusUnlocked
+        selectedMusicTrack = state.selectedMusicTrack
+        pbGhosts.clear()
+        pbGhosts.putAll(state.pbGhosts)
         topScores.clear()
         topScores.addAll(state.topScores)
+    }
+
+    private fun pruneGhostMapInPlace(map: MutableMap<String, String>) {
+        val invalidKeys = map.keys.filter { k ->
+            val v = map[k]
+            !GhostReplayCodec.isValidGhostKey(k) || v == null || !v.startsWith(GhostReplayCodec.PREFIX)
+        }
+        for (k in invalidKeys) map.remove(k)
+
+        val dailyKeys = map.keys.filter { it.startsWith("daily_") }.sortedDescending()
+        if (dailyKeys.size > MAX_DAILY_GHOSTS) {
+            for (i in MAX_DAILY_GHOSTS until dailyKeys.size) {
+                map.remove(dailyKeys[i])
+            }
+        }
     }
 
     private fun load() {
@@ -999,7 +1202,7 @@ class MetaProgressionManager(
         val metaStr = toJson().toString()
         store.putString(META_JSON_KEY, metaStr)
         val payload = JSONObject().apply {
-            put("v", 500)
+            put("v", 600)
             put("best", engine.bestScore)
             put("bestDist", engine.bestDistance)
             put("modeBest", JSONObject().apply {
@@ -1107,8 +1310,9 @@ class MetaProgressionManager(
 
     companion object {
         private const val TAG = "MetaProgression"
-        const val SCHEMA_VERSION = 5
+        const val SCHEMA_VERSION = 6
         const val META_JSON_KEY = "meta_v4_json"
+        const val MAX_DAILY_GHOSTS = 3
         const val STREAK_SCORE_BONUS = 150f
         const val STREAK_MAGNET_BASE_SEC = 8f
         const val MAGNET_UPGRADE_STEP_SEC = 3f

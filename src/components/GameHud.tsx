@@ -5,12 +5,14 @@ import type { HudSnapshot, OrientationMode } from '../game/types';
 import {
   CoinIcon,
   DashIcon,
+  GhostIcon,
   HeartSocketIcon,
   MagnetIcon,
   PauseIcon,
   RestartIcon,
   ShieldIcon,
   SoundIcon,
+  StarCoinIcon,
 } from './PixelIcons';
 
 interface GameHudProps {
@@ -66,6 +68,12 @@ export const GameHud = memo(function GameHud({
     challengeTarget > 0
       ? Math.max(0, Math.min(100, Math.round((hud.score / challengeTarget) * 100)))
       : 100;
+  const isOdyssey = hud.gameMode === 'odyssey' || hud.odysseyStage !== null;
+  const showWind =
+    hud.windDirection !== 0 && (hud.windTelegraphTimer > 0 || hud.windActiveTimer > 0);
+  const ghostSplitRounded =
+    hud.ghostSplitMeters !== null ? Math.round(hud.ghostSplitMeters) : null;
+  const ghostAhead = ghostSplitRounded !== null && ghostSplitRounded >= 0;
 
   return (
     <div
@@ -86,12 +94,33 @@ export const GameHud = memo(function GameHud({
               </div>
 
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                <span className="font-pixel-display text-[10px] sm:text-xs text-[#78F0A8] pixel-text-shadow tracking-wider whitespace-nowrap">
-                  LV {hud.level}
-                  <span className="font-pixel-ui text-[10px] text-[#FFE89C] ml-1">
-                    {hud.dayCycleCount % CYCLES_PER_LEVEL}/{CYCLES_PER_LEVEL}
+                {isOdyssey ? (
+                  <span
+                    data-testid="hud-odyssey-stage"
+                    className="font-pixel-display text-[10px] sm:text-xs text-[#FFE05C] pixel-text-shadow tracking-wider whitespace-nowrap"
+                  >
+                    STAGE {hud.odysseyStage ?? hud.level}
+                    {hud.odysseyRemix ? '+' : ''}
                   </span>
-                </span>
+                ) : (
+                  <span className="font-pixel-display text-[10px] sm:text-xs text-[#78F0A8] pixel-text-shadow tracking-wider whitespace-nowrap">
+                    LV {hud.level}
+                    <span className="font-pixel-ui text-[10px] text-[#FFE89C] ml-1">
+                      {hud.dayCycleCount % CYCLES_PER_LEVEL}/{CYCLES_PER_LEVEL}
+                    </span>
+                  </span>
+                )}
+
+                {isOdyssey && (
+                  <span
+                    data-testid="hud-star-coins"
+                    aria-label={`Star Coins ${hud.runStarCoins} of 3`}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#241A08]/85 border border-[#FFE05C] font-pixel-display text-[8px] sm:text-[9px] text-[#FFE05C] whitespace-nowrap"
+                  >
+                    <StarCoinIcon className="w-3 h-3 shrink-0" />
+                    <span>{hud.runStarCoins}/3</span>
+                  </span>
+                )}
 
                 <span className="font-pixel-ui text-[11px] sm:text-xs text-[#FFF9E8] pixel-text-shadow tracking-wider whitespace-nowrap">
                   {hud.distance}M
@@ -126,6 +155,42 @@ export const GameHud = memo(function GameHud({
                     />
                   </span>
                 </span>
+
+                {/* Live Offline Ghost Split Badge */}
+                {hud.activeGhost && ghostSplitRounded !== null && (
+                  <span
+                    data-testid="hud-ghost-split"
+                    aria-label={`Ghost split ${ghostAhead ? 'ahead' : 'behind'} by ${Math.abs(ghostSplitRounded)} meters`}
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 border font-pixel-display text-[8px] sm:text-[9px] tracking-wider whitespace-nowrap ${
+                      ghostAhead
+                        ? 'bg-[#0E2C22]/85 border-[#78F0A8] text-[#78F0A8]'
+                        : 'bg-[#361420]/85 border-[#FF7888] text-[#FF8898]'
+                    }`}
+                  >
+                    <GhostIcon className="w-3 h-3 shrink-0" />
+                    <span>
+                      GHOST {ghostAhead ? `+${ghostSplitRounded}m` : `${ghostSplitRounded}m`}
+                      {hud.ghostBeaten ? ' ★' : ''}
+                    </span>
+                  </span>
+                )}
+
+                {/* Directional Wind Gust Warning / Active Badge */}
+                {showWind && (
+                  <span
+                    data-testid="hud-wind-badge"
+                    aria-label={hud.windDirection > 0 ? 'Tailwind gust' : 'Headwind gust'}
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 border font-pixel-display text-[8px] sm:text-[9px] tracking-wider whitespace-nowrap ${
+                      hud.windTelegraphTimer > 0 ? 'animate-pulse' : ''
+                    } ${
+                      hud.windDirection > 0
+                        ? 'bg-[#0E2838]/90 border-[#78F8E0] text-[#78F8E0]'
+                        : 'bg-[#321230]/90 border-[#FF88D8] text-[#FF98E0]'
+                    }`}
+                  >
+                    <span>WIND {hud.windDirection > 0 ? '>>>' : '<<<'}</span>
+                  </span>
+                )}
 
                 {hud.shieldActive && (
                   <span className="inline-flex items-center gap-1 font-pixel-ui text-[11px] sm:text-xs text-[#78E8FF] pixel-text-shadow whitespace-nowrap">
@@ -303,18 +368,31 @@ export const GameHud = memo(function GameHud({
         {/* Active Mini-Boss HP Bar OR transient level/biome banner */}
         {hud.bossName ? (
           <div
-            className="self-center mt-2 flex flex-col items-center gap-1 px-3 py-1.5 bg-[#141224]/85 border-2 border-[#FF5874]"
+            className={`self-center mt-2 flex flex-col items-center gap-1 px-3 py-1.5 bg-[#141224]/85 border-2 ${
+              hud.omegaPhase > 0 ? 'border-[#FF88F4]' : 'border-[#FF5874]'
+            }`}
             data-testid="boss-hp-bar"
           >
             <span className="font-pixel-display text-[9px] sm:text-[10px] text-[#FFE05C] tracking-wider whitespace-nowrap">
-              🐉 {hud.bossName} ({hud.bossHp}/{hud.bossMaxHp})
+              {hud.omegaPhase > 0 ? '👑' : '🐉'} {hud.bossName} ({hud.bossHp}/{hud.bossMaxHp})
+              {hud.omegaPhase > 0 && (
+                <span className="ml-1.5 text-[#FF88F4]">P{hud.omegaPhase}/3</span>
+              )}
             </span>
             <div className="flex items-center gap-1">
               {Array.from({ length: hud.bossMaxHp }, (_, idx) => (
                 <span
                   key={idx}
-                  className={`h-2.5 w-6 sm:w-8 border border-[#121324] ${
-                    idx < hud.bossHp ? 'bg-[#FF4858]' : 'bg-[#2A2238]'
+                  className={`h-2.5 ${
+                    hud.bossMaxHp > 6 ? 'w-4 sm:w-6' : 'w-6 sm:w-8'
+                  } border border-[#121324] ${
+                    idx < hud.bossHp
+                      ? hud.omegaPhase === 3
+                        ? 'bg-[#FFE858]'
+                        : hud.omegaPhase > 0
+                          ? 'bg-[#D858F8]'
+                          : 'bg-[#FF4858]'
+                      : 'bg-[#2A2238]'
                   }`}
                 />
               ))}
@@ -369,7 +447,9 @@ export const GameHud = memo(function GameHud({
                 ? 'HARDCORE 2X'
                 : hud.gameMode === 'bossRush'
                   ? 'BOSS RUSH'
-                  : 'DAILY SEED'}
+                  : hud.gameMode === 'odyssey'
+                    ? `${hud.odysseyRemix ? 'ODYSSEY+ STAGE ' : 'ODYSSEY STAGE '}${hud.odysseyStage ?? hud.level}`
+                    : 'DAILY SEED'}
             </span>
           </div>
         )}

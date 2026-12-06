@@ -1,12 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import type { AchievementDef } from '../game/achievements';
+import { JUKEBOX_TRACKS } from '../game/audio';
 import { encodeChallengeCode } from '../game/challenge';
 import type { ColorOption } from '../game/creator';
 import type { DailyMission } from '../game/daily';
 import { getRelicDef } from '../game/relics';
 import { renderRunCardToCanvas, saveRunCardPng, shareRunCardPng } from '../game/runCard';
-import type { CapeId, CustomCharacterConfig, GameMode, HatId, HudSnapshot, PetId } from '../game/types';
-import { CoinIcon } from './PixelIcons';
+import type {
+  CapeId,
+  CustomCharacterConfig,
+  GameMode,
+  HatId,
+  HudSnapshot,
+  MusicTrackId,
+  PetId,
+} from '../game/types';
+import { CoinIcon, StarCoinIcon } from './PixelIcons';
 
 function formatGameModeLabel(mode: GameMode): string {
   switch (mode) {
@@ -16,7 +25,9 @@ function formatGameModeLabel(mode: GameMode): string {
       return 'BOSS RUSH';
     case 'daily':
       return 'DAILY SEED';
-    default:
+    case 'odyssey':
+      return 'ODYSSEY';
+    case 'endless':
       return 'ENDLESS';
   }
 }
@@ -24,6 +35,8 @@ function formatGameModeLabel(mode: GameMode): string {
 interface StatusModalProps {
   hud: HudSnapshot;
   challengeSeed: number | null;
+  recordedGhostCode: string | null;
+  jukeboxTrack: MusicTrackId;
   customCharacter: CustomCharacterConfig;
   hatId: HatId;
   capeId: CapeId;
@@ -31,6 +44,7 @@ interface StatusModalProps {
   hasGoldenTouch: boolean;
   showTouchControls: boolean;
   onToggleTouchControls: () => void;
+  onSelectJukeboxTrack: (track: MusicTrackId) => void;
   newlyCompletedMissions: DailyMission[];
   newlyUnlockedCosmetics: ColorOption[];
   newlyUnlockedTrophies: AchievementDef[];
@@ -40,6 +54,8 @@ interface StatusModalProps {
   onRunCardOpenChange: (open: boolean) => void;
   onOpenDaily: () => void;
   onOpenTrophy: () => void;
+  onOpenWorldMap?: () => void;
+  onNextOdysseyStage?: () => void;
   onResume: () => void;
   onRestart: () => void;
   onTitle: () => void;
@@ -48,6 +64,8 @@ interface StatusModalProps {
 export function StatusModal({
   hud,
   challengeSeed,
+  recordedGhostCode,
+  jukeboxTrack,
   customCharacter,
   hatId,
   capeId,
@@ -55,6 +73,7 @@ export function StatusModal({
   hasGoldenTouch,
   showTouchControls,
   onToggleTouchControls,
+  onSelectJukeboxTrack,
   newlyCompletedMissions,
   newlyUnlockedCosmetics,
   newlyUnlockedTrophies,
@@ -64,6 +83,8 @@ export function StatusModal({
   onRunCardOpenChange,
   onOpenDaily,
   onOpenTrophy,
+  onOpenWorldMap,
+  onNextOdysseyStage,
   onResume,
   onRestart,
   onTitle,
@@ -92,6 +113,14 @@ export function StatusModal({
     isNewBest: false,
     activeRelics: hud.activeRelics,
     challengeBeaten: hud.challengeBeaten,
+    odysseyStage: hud.odysseyStage ?? undefined,
+    odysseyRemix: hud.odysseyRemix || undefined,
+    odysseyCleared: hud.odysseyCleared || undefined,
+    odysseyStarsEarned: hud.odysseyStage !== null ? hud.odysseyStarsEarned : undefined,
+    runStarCoins: hud.runStarCoins,
+    omegaDefeated: hud.omegaDefeated || undefined,
+    ghostBeaten: hud.ghostBeaten || undefined,
+    ghostCode: recordedGhostCode ?? undefined,
   };
 
   const shareableChallengeCode =
@@ -99,10 +128,12 @@ export function StatusModal({
     encodeChallengeCode({
       seed: challengeSeed ?? hud.activeChallenge?.seed ?? 20261205,
       mode: summary.gameMode,
-      startLevel: hud.activeChallenge?.startLevel ?? Math.max(1, Math.min(5, summary.level)),
+      startLevel: hud.activeChallenge?.startLevel ?? Math.max(1, Math.min(8, summary.level)),
       hero: hud.characterId,
       targetScore: Math.max(1, Math.round(summary.score)),
     });
+
+  const shareableGhostCode = summary.ghostCode ?? recordedGhostCode;
 
   useEffect(() => {
     if (!isGameOver) {
@@ -161,11 +192,11 @@ export function StatusModal({
     }, 2400);
   };
 
-  const handleCopyChallengeCode = async () => {
+  const copyTextToClipboard = async (value: string, label: string) => {
     let copied = false;
     try {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        await navigator.clipboard.writeText(shareableChallengeCode);
+        await navigator.clipboard.writeText(value);
         copied = true;
       }
     } catch {
@@ -174,7 +205,7 @@ export function StatusModal({
     if (!copied && typeof document !== 'undefined') {
       try {
         const ta = document.createElement('textarea');
-        ta.value = shareableChallengeCode;
+        ta.value = value;
         ta.setAttribute('readonly', '');
         ta.style.position = 'fixed';
         ta.style.opacity = '0';
@@ -189,13 +220,20 @@ export function StatusModal({
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current);
     }
-    setCopyStatus(
-      copied ? `✓ COPIED: ${shareableChallengeCode}` : `CODE: ${shareableChallengeCode}`,
-    );
+    setCopyStatus(copied ? `✓ COPIED ${label}: ${value}` : `${label}: ${value}`);
     copyTimerRef.current = window.setTimeout(() => {
       setCopyStatus(null);
       copyTimerRef.current = null;
     }, 3200);
+  };
+
+  const handleCopyChallengeCode = async () => {
+    await copyTextToClipboard(shareableChallengeCode, 'CODE');
+  };
+
+  const handleCopyGhostCode = async () => {
+    if (!shareableGhostCode) return;
+    await copyTextToClipboard(shareableGhostCode, 'GHOST');
   };
 
   const handleSaveCardPng = async () => {
@@ -304,6 +342,21 @@ export function StatusModal({
   const totalCoinMult = hardcoreMult * goldenMult;
   const bankedCoins = Math.ceil(summary.coins * totalCoinMult);
   const runRelics = summary.activeRelics ?? hud.activeRelics;
+  const odysseyStage = summary.odysseyStage ?? hud.odysseyStage ?? null;
+  const isOdysseyCleared = Boolean(summary.odysseyCleared ?? hud.odysseyCleared);
+  const omegaDefeated = Boolean(summary.omegaDefeated ?? hud.omegaDefeated);
+  const ghostBeaten = Boolean(summary.ghostBeaten ?? hud.ghostBeaten);
+  const odysseyStarsEarned = Math.max(
+    0,
+    Math.min(3, Math.round(summary.odysseyStarsEarned ?? hud.odysseyStarsEarned ?? 0)),
+  );
+  const runStarCoins = summary.runStarCoins ?? hud.runStarCoins;
+  const canAdvanceOdyssey =
+    isGameOver &&
+    isOdysseyCleared &&
+    odysseyStage !== null &&
+    odysseyStage < 8 &&
+    Boolean(onNextOdysseyStage);
 
   return (
     <div
@@ -321,11 +374,73 @@ export function StatusModal({
           <h2
             id="status-modal-title"
             className={`font-pixel-display text-xl sm:text-2xl tracking-wider pixel-text-shadow ${
-              isGameOver ? 'text-[#FF6878]' : 'text-[#FFE05C]'
+              !isGameOver
+                ? 'text-[#FFE05C]'
+                : omegaDefeated
+                  ? 'text-[#FFE05C]'
+                  : isOdysseyCleared
+                    ? 'text-[#78F0A8]'
+                    : 'text-[#FF6878]'
             }`}
           >
-            {isGameOver ? 'RUN OVER' : 'PAUSED'}
+            {!isGameOver
+              ? 'PAUSED'
+              : omegaDefeated
+                ? 'ODYSSEY VICTORY!'
+                : isOdysseyCleared
+                  ? 'STAGE CLEARED!'
+                  : 'RUN OVER'}
           </h2>
+
+          {isGameOver && omegaDefeated && (
+            <div
+              data-testid="omega-crown-badge"
+              className="w-full bg-[#322208] border-2 border-[#FFE05C] px-3 py-1.5 flex flex-col items-center gap-0.5"
+            >
+              <span className="font-pixel-display text-[9px] sm:text-[10px] text-[#FFE858] tracking-wider">
+                👑 ODYSSEY CROWN · OMEGA ECLIPSE VANQUISHED!
+              </span>
+            </div>
+          )}
+
+          {isGameOver && isOdysseyCleared && odysseyStage !== null && (
+            <div
+              data-testid="odyssey-cleared-banner"
+              className="w-full bg-[#122C24] border-2 border-[#78F0A8] px-3 py-2 flex flex-col items-center gap-1.5"
+            >
+              <span className="font-pixel-display text-[9px] sm:text-[10px] text-[#78F0A8] tracking-wider">
+                ODYSSEY STAGE {odysseyStage}
+                {summary.odysseyRemix ? '+' : ''} CLEARED!
+              </span>
+              <div
+                className="flex items-center justify-center gap-1.5"
+                aria-label={`${odysseyStarsEarned} of 3 stars earned`}
+              >
+                {[0, 1, 2].map((starIdx) => (
+                  <StarCoinIcon
+                    key={starIdx}
+                    filled={starIdx < odysseyStarsEarned}
+                    className="w-5 h-5"
+                  />
+                ))}
+                <span className="font-pixel-display text-[10px] text-[#FFE05C] ml-1">
+                  {odysseyStarsEarned}/3 ★
+                </span>
+              </div>
+              <span className="font-pixel-ui text-[10px] text-[#C8F8E0]">
+                STAR COINS: {runStarCoins}/3
+              </span>
+            </div>
+          )}
+
+          {isGameOver && ghostBeaten && (
+            <p
+              data-testid="ghost-beaten-badge"
+              className="font-pixel-display text-[9px] tracking-wider px-2.5 py-1 bg-[#0C2E38] border-2 border-[#78FFF0] text-[#78FFF0]"
+            >
+              👻 GHOST BEATEN! ★
+            </p>
+          )}
 
           {isGameOver && summary.isNewBest && (
             <p className="font-pixel-ui text-xs text-[#78F0A8] tracking-widest">
@@ -346,7 +461,10 @@ export function StatusModal({
             </p>
           )}
           <p className="font-pixel-ui text-xs text-[#B8C4E4] tracking-wider">
-            LV {summary.level} · {summary.zoneName}
+            {odysseyStage !== null
+              ? `STAGE ${odysseyStage}${summary.odysseyRemix ? '+' : ''}`
+              : `LV ${summary.level}`}{' '}
+            · {summary.zoneName}
             {summary.gameMode !== 'endless' ? ` · ${formatGameModeLabel(summary.gameMode)}` : ''}
           </p>
         </div>
@@ -440,6 +558,19 @@ export function StatusModal({
               >
                 📋 COPY CHALLENGE CODE
               </button>
+              {shareableGhostCode && (
+                <button
+                  type="button"
+                  data-testid="copy-ghost-code-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    void handleCopyGhostCode();
+                  }}
+                  className="px-3 py-2 font-pixel-display text-[9px] sm:text-[10px] bg-[#0E2A38] border-2 border-[#78FFF0] text-[#78FFF0] hover:bg-[#163C4E] cursor-pointer"
+                >
+                  👻 COPY GHOST CODE
+                </button>
+              )}
             </div>
             {copyStatus && (
               <span className="font-pixel-ui text-[10px] text-[#78F0A8] break-all">
@@ -496,21 +627,58 @@ export function StatusModal({
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onOpenDaily();
-              }}
-              className="font-pixel-ui text-[11px] text-[#FFE05C] underline underline-offset-4 cursor-pointer hover:text-[#FFF4A8]"
-            >
-              DAILY MISSIONS: {completedMissions}/{totalMissions} — VIEW
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenDaily();
+                }}
+                className="font-pixel-ui text-[11px] text-[#FFE05C] underline underline-offset-4 cursor-pointer hover:text-[#FFF4A8]"
+              >
+                DAILY MISSIONS: {completedMissions}/{totalMissions} — VIEW
+              </button>
+              {odysseyStage !== null && onOpenWorldMap && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onOpenWorldMap();
+                  }}
+                  className="font-pixel-ui text-[11px] text-[#FF98FF] underline underline-offset-4 cursor-pointer hover:text-[#FFE05C]"
+                >
+                  🗺️ WORLD MAP
+                </button>
+              )}
+            </div>
           </div>
         )}
 
         {!isGameOver && (
-          <div className="flex flex-col items-center gap-2">
+          <div className="w-full flex flex-col items-center gap-2.5">
+            {/* Compact Chiptune Jukebox Track Selector in Pause Menu */}
+            <label className="w-full flex items-center justify-between gap-2 bg-[#141A36] border-2 border-[#4C5C96] px-2.5 py-1.5">
+              <span className="font-pixel-display text-[9px] text-[#FFE05C] whitespace-nowrap">
+                🎵 JUKEBOX
+              </span>
+              <select
+                aria-label="Pause Chiptune Jukebox Track"
+                data-testid="pause-jukebox-select"
+                value={jukeboxTrack}
+                onChange={(e) => {
+                  e.currentTarget.blur();
+                  onSelectJukeboxTrack(e.target.value as MusicTrackId);
+                }}
+                className="flex-1 min-w-0 bg-[#0B0E1D] border border-[#3A4A78] px-2 py-1 font-pixel-ui text-[10px] text-[#FFF9E8] focus:border-[#FFE05C] focus:outline-none cursor-pointer"
+              >
+                {JUKEBOX_TRACKS.map((t) => (
+                  <option key={t.id} value={t.id} className="bg-[#141830] text-[#FFF9E8]">
+                    {t.label} — {t.mood}
+                  </option>
+                ))}
+              </select>
+            </label>
+
             <div className="flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
@@ -556,6 +724,20 @@ export function StatusModal({
             </button>
           )}
 
+          {canAdvanceOdyssey && (
+            <button
+              type="button"
+              data-testid="modal-next-stage"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onNextOdysseyStage?.();
+              }}
+              className="pixel-btn-primary font-pixel-display text-xs px-5 py-3 cursor-pointer"
+            >
+              NEXT STAGE ▶
+            </button>
+          )}
+
           <button
             type="button"
             data-testid="modal-restart"
@@ -564,10 +746,10 @@ export function StatusModal({
               onRestart();
             }}
             className={`${
-              isGameOver ? 'pixel-btn-primary' : 'pixel-btn-secondary'
+              isGameOver && !canAdvanceOdyssey ? 'pixel-btn-primary' : 'pixel-btn-secondary'
             } font-pixel-display text-xs px-5 py-3 cursor-pointer`}
           >
-            {isGameOver ? 'TRY AGAIN' : 'RESTART'}
+            {isGameOver ? (isOdysseyCleared ? 'REPLAY' : 'TRY AGAIN') : 'RESTART'}
           </button>
 
           <button

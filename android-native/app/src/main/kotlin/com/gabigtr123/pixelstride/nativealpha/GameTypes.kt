@@ -12,6 +12,7 @@ enum class GamePhase {
     CREATOR,
     DAILY,
     TROPHY,
+    WORLD_MAP,
 }
 
 enum class HeroId(val displayName: String, val perk: String, val maxHp: Int, val accentColor: Int) {
@@ -73,6 +74,7 @@ enum class GameMode(val label: String, val shortLabel: String) {
     DAILY("DAILY SEED", "DAILY"),
     HARDCORE("HARDCORE 2X", "HARDCORE"),
     BOSS_RUSH("BOSS RUSH", "BOSS RUSH"),
+    ODYSSEY("ODYSSEY", "ODYSSEY"),
 }
 
 enum class HazardType {
@@ -91,6 +93,7 @@ enum class CollectibleType {
     DOUBLE_SCORE,
     SLOW_MO,
     TURBO_DASH,
+    STAR_COIN,
 }
 
 enum class BossKind(val displayName: String, val maxHp: Int, val bodyColor: Int, val accentColor: Int) {
@@ -99,6 +102,24 @@ enum class BossKind(val displayName: String, val maxHp: Int, val bodyColor: Int,
     NEON_DRONE("NEON DRONE", 4, 0xFF7848E8.toInt(), 0xFF58F0FF.toInt()),
     CRYSTAL_WYRM("CRYSTAL WYRM", 5, 0xFF48C8E8.toInt(), 0xFFFF78D8.toInt()),
     FROST_KRAMPUS("FROST KRAMPUS", 5, 0xFF3A78B8.toInt(), 0xFFE83848.toInt()),
+    ABYSS_KRAKEN("ABYSS KRAKEN", 5, 0xFF1C6888.toInt(), 0xFF58F8E8.toInt()),
+    CHRONO_AUTOMATON("CHRONO AUTOMATON", 6, 0xFFC89438.toInt(), 0xFFFFE878.toInt()),
+    OMEGA_ECLIPSE("OMEGA ECLIPSE", 8, 0xFF2C1854.toInt(), 0xFFFF58D8.toInt()),
+}
+
+enum class MusicTrack(val label: String) {
+    AUTO("AUTO"),
+    HIGHLANDS("HIGHLANDS"),
+    CANYON("CANYON"),
+    STARLIGHT("STARLIGHT"),
+    PEAKS("PEAKS"),
+    CYBER("CYBER"),
+    ATLANTIS("ATLANTIS"),
+    CLOCKWORK("CLOCKWORK"),
+    ASTRAL("ASTRAL"),
+    XMAS("XMAS"),
+    BOSS("MINI-BOSS"),
+    OMEGA_BOSS("OMEGA"),
 }
 
 enum class CelestialType { SUN, SUNSET, MOON, DAWN }
@@ -312,14 +333,86 @@ val BIOMES: List<BiomePalette> = listOf(
         dirtDark = 0xFF100C22.toInt(),
         dirtAccent = 0xFFB848E8.toInt(),
     ),
+    BiomePalette(
+        name = "SUNKEN ATLANTIS",
+        skyTop = 0xFF062038.toInt(),
+        skyMid = 0xFF0E4868.toInt(),
+        skyHorizon = 0xFF208898.toInt(),
+        celestialType = CelestialType.MOON,
+        celestialColor = 0xFF98FFF4.toInt(),
+        starAlpha = 0.45f,
+        cloudMain = 0xFF48C8D8.toInt(),
+        cloudShadow = 0xFF1A6880.toInt(),
+        farMountain = 0xFF0A3854.toInt(),
+        nearHill = 0xFF12586C.toInt(),
+        ruinColor = 0xFF1E6478.toInt(),
+        ruinHighlight = 0xFF58F8E8.toInt(),
+        grassTop = 0xFF38E8C8.toInt(),
+        grassTrim = 0xFF149888.toInt(),
+        dirtMain = 0xFF183C54.toInt(),
+        dirtDark = 0xFF0C2234.toInt(),
+        dirtAccent = 0xFF48A8B8.toInt(),
+        weather = "bubbles",
+    ),
+    BiomePalette(
+        name = "CLOCKWORK SKYSHIP",
+        skyTop = 0xFF382218.toInt(),
+        skyMid = 0xFF8C4E28.toInt(),
+        skyHorizon = 0xFFE8A854.toInt(),
+        celestialType = CelestialType.SUNSET,
+        celestialColor = 0xFFFFF0A0.toInt(),
+        starAlpha = 0.15f,
+        cloudMain = 0xFFFFE0B0.toInt(),
+        cloudShadow = 0xFFC48448.toInt(),
+        farMountain = 0xFF543424.toInt(),
+        nearHill = 0xFF784828.toInt(),
+        ruinColor = 0xFF6C4828.toInt(),
+        ruinHighlight = 0xFFF4C860.toInt(),
+        grassTop = 0xFFE4B444.toInt(),
+        grassTrim = 0xFFA46C20.toInt(),
+        dirtMain = 0xFF5C3A24.toInt(),
+        dirtDark = 0xFF361E14.toInt(),
+        dirtAccent = 0xFFC88844.toInt(),
+    ),
+    BiomePalette(
+        name = "ASTRAL CITADEL",
+        skyTop = 0xFF08041C.toInt(),
+        skyMid = 0xFF240E4C.toInt(),
+        skyHorizon = 0xFF682488.toInt(),
+        celestialType = CelestialType.MOON,
+        celestialColor = 0xFFFF88F4.toInt(),
+        starAlpha = 1f,
+        cloudMain = 0xFF8848C8.toInt(),
+        cloudShadow = 0xFF3C1A68.toInt(),
+        farMountain = 0xFF1C0E3C.toInt(),
+        nearHill = 0xFF30165C.toInt(),
+        ruinColor = 0xFF442078.toInt(),
+        ruinHighlight = 0xFFFF78E8.toInt(),
+        grassTop = 0xFFB878FF.toInt(),
+        grassTrim = 0xFF6834B8.toInt(),
+        dirtMain = 0xFF241444.toInt(),
+        dirtDark = 0xFF120826.toInt(),
+        dirtAccent = 0xFFD868F0.toInt(),
+    ),
 )
 
-val LEVEL_NAMES = listOf("HIGHLAND MEADOWS", "PYRAMID CANYON", "STARLIGHT CITY", "CRYSTAL PEAKS", "CYBER SKYWAY")
+val LEVEL_NAMES = listOf(
+    "HIGHLAND MEADOWS",
+    "PYRAMID CANYON",
+    "STARLIGHT CITY",
+    "CRYSTAL PEAKS",
+    "CYBER SKYWAY",
+    "SUNKEN ATLANTIS",
+    "CLOCKWORK SKYSHIP",
+    "ASTRAL CITADEL",
+)
 
 enum class PlatformKind {
     SOLID,
     SPRING,
     CRUMBLING,
+    MOVING,
+    ZIP_RAIL,
 }
 
 data class PlatformEntity(
@@ -334,13 +427,29 @@ data class PlatformEntity(
     var collapsed: Boolean = false,
     var fallVy: Float = 0f,
     var springAnimTimer: Float = 0f,
+    var originX: Float = x,
+    var originY: Float = y,
+    val patrolAxis: Int = 0, // 0=horizontal, 1=vertical
+    val patrolAmp: Float = 0f,
+    val patrolSpeed: Float = 2.0f,
+    var patrolPhase: Float = 0f,
+)
+
+data class GeyserEntity(
+    var x: Float,
+    val width: Float = 24f,
+    var cycleTimer: Float = 0f,
+    var active: Boolean = false,
 )
 
 data class BossProjectile(
     var x: Float,
     var y: Float,
-    val vx: Float,
+    var vx: Float,
     val size: Float = 9f,
+    val returning: Boolean = false,
+    var age: Float = 0f,
+    var reversed: Boolean = false,
 )
 
 data class HazardEntity(
@@ -382,6 +491,7 @@ data class BossEntity(
     var anchorX: Float = 210f,
     var enraged: Boolean = false,
     var projTimer: Float = 1.6f,
+    var omegaPhase: Int = 1,
 )
 
 data class Particle(
@@ -428,4 +538,18 @@ data class RunSnapshot(
     val slamKos: Int = 0,
     val challengeCode: String? = null,
     val challengeBeaten: Boolean = false,
+    val odysseyStage: Int = 0,
+    val odysseyStarsEarned: Int = 0,
+    val odysseyCleared: Boolean = false,
+    val omegaDefeated: Boolean = false,
+    val odysseyLoop: Int = 1,
+    val ghostBeaten: Boolean = false,
+    val ghostCode: String? = null,
+    val grindMeters: Int = 0,
+    val windGustsSurvived: Int = 0,
+    val krakensDefeated: Int = 0,
+    val automatonsDefeated: Int = 0,
+    val omegasDefeated: Int = 0,
+    val starCoins: Int = 0,
+    val atlantisReached: Boolean = false,
 )

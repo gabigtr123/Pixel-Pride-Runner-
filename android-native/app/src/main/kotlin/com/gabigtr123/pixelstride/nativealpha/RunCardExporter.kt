@@ -52,7 +52,7 @@ object RunCardExporter {
         }
 
         val (rarity, borderOuter, borderInner, accent) = when {
-            snapshot.score >= 10000 || snapshot.bossesDefeated >= 2 || (snapshot.mode == GameMode.HARDCORE && snapshot.score >= 2500) ->
+            snapshot.omegaDefeated || snapshot.score >= 10000 || snapshot.bossesDefeated >= 2 || (snapshot.mode == GameMode.HARDCORE && snapshot.score >= 2500) ->
                 Quad("LEGENDARY", 0xFFFFE05C.toInt(), 0xFFFF9828.toInt(), 0xFFFFE878.toInt())
             snapshot.score >= 4000 || snapshot.bossesDefeated >= 1 || snapshot.isNewBest ->
                 Quad("EPIC", 0xFFC878FF.toInt(), 0xFF7848E8.toInt(), 0xFFE8A8FF.toInt())
@@ -224,23 +224,82 @@ object RunCardExporter {
         textPaint.color = 0xFFFFFFFF.toInt()
         c.drawText(heroName, artX + 28f, artY + 39f, textPaint)
 
-        // Emerald Challenge Beaten Stamp inside top-right of Illustration Window
-        if (snapshot.challengeBeaten) {
+        // Top-right Stamps inside Illustration Window: Golden ODYSSEY CROWN / Challenge Beaten / Ghost Beaten
+        var stampTop = artY + 12f
+        if (snapshot.omegaDefeated) {
+            val stampLabel = "ODYSSEY CROWN"
+            textPaint.textAlign = Paint.Align.LEFT
+            textPaint.textSize = 10f
+            val stampW = (textPaint.measureText(stampLabel) + 46f).coerceIn(186f, 240f)
+            val stampR = artX + artW - 12f
+            val stampL = stampR - stampW
+            val stampB = stampTop + 34f
+            paint.color = 0xEE261844.toInt()
+            c.drawRect(stampL, stampTop, stampR, stampB, paint)
+            strokePaint.color = 0xFFFFE05C.toInt()
+            strokePaint.strokeWidth = 2.5f
+            c.drawRect(stampL, stampTop, stampR, stampB, strokePaint)
+            PixelSprites.drawUiIcon(c, PixelSprites.UiIcon.CROWN, stampL + 8f, stampTop + 7f, 2.0f)
+            textPaint.color = 0xFFFFE05C.toInt()
+            c.drawText(stampLabel, stampL + 34f, stampTop + 22f, textPaint)
+            stampTop = stampB + 6f
+        } else if (snapshot.challengeBeaten) {
             val stampLabel = "★ CHALLENGE BEATEN"
             textPaint.textAlign = Paint.Align.CENTER
             textPaint.textSize = 10f
             val stampW = (textPaint.measureText(stampLabel) + 24f).coerceIn(180f, 240f)
             val stampR = artX + artW - 12f
             val stampL = stampR - stampW
-            val stampT = artY + 12f
-            val stampB = artY + 44f
+            val stampB = stampTop + 32f
             paint.color = 0xE8102A20.toInt()
-            c.drawRect(stampL, stampT, stampR, stampB, paint)
+            c.drawRect(stampL, stampTop, stampR, stampB, paint)
             strokePaint.color = 0xFF78F0A8.toInt()
             strokePaint.strokeWidth = 2.5f
-            c.drawRect(stampL, stampT, stampR, stampB, strokePaint)
+            c.drawRect(stampL, stampTop, stampR, stampB, strokePaint)
             textPaint.color = 0xFF78F0A8.toInt()
-            c.drawText(stampLabel, (stampL + stampR) / 2f, stampT + 21f, textPaint)
+            c.drawText(stampLabel, (stampL + stampR) / 2f, stampTop + 21f, textPaint)
+            stampTop = stampB + 6f
+        }
+        if (snapshot.ghostBeaten) {
+            val ghostLabel = "★ GHOST BEATEN"
+            textPaint.textAlign = Paint.Align.CENTER
+            textPaint.textSize = 9.5f
+            val gW = (textPaint.measureText(ghostLabel) + 22f).coerceIn(158f, 224f)
+            val gR = artX + artW - 12f
+            val gL = gR - gW
+            val gB = stampTop + 28f
+            paint.color = 0xE80E2236.toInt()
+            c.drawRect(gL, stampTop, gR, gB, paint)
+            strokePaint.color = 0xFF78F4FF.toInt()
+            strokePaint.strokeWidth = 2f
+            c.drawRect(gL, stampTop, gR, gB, strokePaint)
+            textPaint.color = 0xFF78F4FF.toInt()
+            c.drawText(ghostLabel, (gL + gR) / 2f, stampTop + 18f, textPaint)
+        }
+
+        // Odyssey Stage + Stars badge pinned cleanly below Hero Nameplate inside Illustration Window
+        if (snapshot.odysseyStage > 0) {
+            val earned = snapshot.odysseyStarsEarned.coerceIn(0, 3)
+            val starGlyphs = buildString(5) {
+                for (s in 1..3) {
+                    if (s > 1) append(' ')
+                    append(if (s <= earned) '★' else '☆')
+                }
+            }
+            val odBadge = "ODYSSEY STG ${snapshot.odysseyStage} · $starGlyphs"
+            textPaint.textAlign = Paint.Align.LEFT
+            textPaint.textSize = 9.5f
+            val bW = (textPaint.measureText(odBadge) + 22f).coerceIn(160f, 260f)
+            val bL = artX + 12f
+            val bT = artY + 60f
+            val bB = bT + 28f
+            paint.color = 0xE4141834.toInt()
+            c.drawRect(bL, bT, bL + bW, bB, paint)
+            strokePaint.color = 0xFFFFE05C.toInt()
+            strokePaint.strokeWidth = 2f
+            c.drawRect(bL, bT, bL + bW, bB, strokePaint)
+            textPaint.color = 0xFFFFE05C.toInt()
+            c.drawText(odBadge, bL + 11f, bT + 18f, textPaint)
         }
 
         // Holographic sparkles for EPIC / LEGENDARY (kept cleanly outside Hero Nameplate)
@@ -275,7 +334,11 @@ object RunCardExporter {
         textPaint.textSize = 11f
         textPaint.color = 0xFF78F0A8.toInt()
         val levelName = LEVEL_NAMES[(snapshot.level - 1).coerceAtLeast(0) % LEVEL_NAMES.size]
-        val bannerLabel = "LV ${snapshot.level} $levelName · ${snapshot.zoneName}"
+        val bannerLabel = if (snapshot.odysseyStage > 0) {
+            "STAGE ${snapshot.odysseyStage} $levelName · ${snapshot.zoneName}"
+        } else {
+            "LV ${snapshot.level} $levelName · ${snapshot.zoneName}"
+        }
         val bannerMeas = textPaint.measureText(bannerLabel)
         if (bannerMeas > (w - 124f) && bannerMeas > 0f) {
             textPaint.textSize *= (w - 124f) / bannerMeas

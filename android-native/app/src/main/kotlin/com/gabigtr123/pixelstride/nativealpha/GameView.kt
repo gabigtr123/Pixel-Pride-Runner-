@@ -71,6 +71,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     private var lastFrameNs: Long = 0L
     private var lastObservedPhase: GamePhase = engine.phase
     private var runCardPreview: Bitmap? = null
+    private var lastGhostCode: String? = null
     private var shopTab: ShopTab = ShopTab.WARDROBE
     private var trophyPage: Int = 0
     private var hapticsEnabled: Boolean = true
@@ -259,6 +260,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 else -> ThemeMode.CLASSIC
             }
             synth.setChristmasMode(engine.christmasTheme)
+            synth.jukeboxOverride = meta.selectedMusicTrack
             val legacyMuted = prefs.getBoolean("muted", false)
             synth.musicMuted = prefs.getBoolean("music_muted", legacyMuted)
             synth.sfxMuted = prefs.getBoolean("sfx_muted", legacyMuted)
@@ -423,7 +425,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         val handled = synchronized(engine) {
             renderDirty = true
             val res = when (engine.phase) {
-                GamePhase.SHOP, GamePhase.CREATOR, GamePhase.DAILY, GamePhase.TROPHY, GamePhase.WEATHER -> {
+                GamePhase.SHOP, GamePhase.CREATOR, GamePhase.DAILY, GamePhase.TROPHY, GamePhase.WEATHER, GamePhase.WORLD_MAP -> {
                     engine.phase = GamePhase.TITLE
                     true
                 }
@@ -659,6 +661,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 val isStaticPhase = engine.phase == GamePhase.PAUSED ||
                     engine.phase == GamePhase.PERK_DRAFT ||
                     engine.phase == GamePhase.RUN_CARD ||
+                    engine.phase == GamePhase.WORLD_MAP ||
                     (engine.phase == GamePhase.GAME_OVER && engine.screenShake <= 0f && renderer.toastTimer <= 0f)
                 if (isStaticPhase && !renderDirty) {
                     shouldRender = false
@@ -747,15 +750,54 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     }
 
     private fun beginRunLocked() {
+        if (engine.mode == GameMode.ODYSSEY) {
+            val stage = if (engine.odysseyStage in 1..OdysseyCampaign.STAGE_COUNT) engine.odysseyStage else 1
+            startOdysseyStageLocked(stage)
+            return
+        }
         resetTouchPointersLocked()
         runCardPreview?.recycle()
         runCardPreview = null
-        engine.startNewRun(meta)
+        engine.activeGhost = null
+        val baseLoadout = meta.buildRunLoadout(engine.mode)
+        val loadout = if (engine.mode == GameMode.DAILY) {
+            val pbGhost = meta.getGhost(GhostReplayCodec.dailyGhostKey(LocalDate.now().toString()))
+            baseLoadout.copy(ghost = pbGhost)
+        } else {
+            baseLoadout
+        }
+        engine.startNewRun(loadout)
         syncPhaseTransitionLocked()
         renderDirty = true
         persistSave(saveMeta = false)
+        syncMusicForActiveRunLocked()
+    }
+
+    private fun startOdysseyStageLocked(stage: Int) {
+        if (stage !in 1..OdysseyCampaign.STAGE_COUNT) return
+        if (!meta.isOdysseyStageUnlocked(stage)) {
+            showToastLocked(Strings.stageLocked(lang))
+            vibrate(10, 50)
+            return
+        }
+        resetTouchPointersLocked()
+        runCardPreview?.recycle()
+        runCardPreview = null
+        engine.activeGhost = null
+        val pbGhost = meta.getGhost(GhostReplayCodec.odysseyGhostKey(stage))
+        val loadout = meta.buildRunLoadout(GameMode.ODYSSEY).copy(ghost = pbGhost)
+        val remix = meta.odysseyPlusUnlocked && renderer.odysseyRemixEnabled
+        engine.startOdysseyStage(stage, loadout, remix = remix)
+        syncPhaseTransitionLocked()
+        renderDirty = true
+        persistSave(saveMeta = false)
+        syncMusicForActiveRunLocked()
+    }
+
+    private fun syncMusicForActiveRunLocked() {
         synth.setBiome(engine.zoneIndex)
         synth.setChristmasMode(engine.christmasTheme)
+        synth.isOmegaBossActive = engine.activeBoss?.kind == BossKind.OMEGA_ECLIPSE
         synth.setBossMode(engine.activeBoss != null)
         synth.startMusic()
     }
@@ -907,7 +949,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                         val panelRect = renderer.activeModalPanelRect
                         if (panelRect != null && !panelRect.contains(x, y)) {
                             val dismissed = when (engine.phase) {
-                                GamePhase.SHOP, GamePhase.CREATOR, GamePhase.DAILY, GamePhase.TROPHY, GamePhase.WEATHER -> {
+                                GamePhase.SHOP, GamePhase.CREATOR, GamePhase.DAILY, GamePhase.TROPHY, GamePhase.WEATHER, GamePhase.WORLD_MAP -> {
                                     engine.phase = GamePhase.TITLE
                                     true
                                 }
@@ -1403,10 +1445,13 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                                 val wasPaused = engine.phase == GamePhase.PAUSED
                                 val msg = meta.importSaveCode(clip, engine)
                                 val restored = msg.startsWith("SAVE RESTORED")
-                                if (restored && wasPaused) {
-                                    synth.stopMusic()
-                                    engine.returnToTitle()
-                                    syncPhaseTransitionLocked()
+                                if (restored) {
+                                    synth.jukeboxOverride = meta.selectedMusicTrack
+                                    if (wasPaused) {
+                                        synth.stopMusic()
+                                        engine.returnToTitle()
+                                        syncPhaseTransitionLocked()
+                                    }
                                 }
                                 renderDirty = true
                                 persistSave(saveMeta = true)
@@ -1586,9 +1631,10 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                         val cm = context.getSystemService(ClipboardManager::class.java)
                         cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() ?: ""
                     }.getOrDefault("")
-                    val spec = ChallengeCodec.decode(clip)
-                    if (spec == null) {
-                        showToast(Strings.invalidChallengeCode(currentLang))
+                    val decodedGhost = GhostReplayCodec.decode(clip)
+                    val spec = if (decodedGhost == null) ChallengeCodec.decode(clip) else null
+                    if (decodedGhost == null && spec == null) {
+                        showToast(Strings.invalidCode(currentLang))
                         return@post
                     }
                     var started = false
@@ -1597,17 +1643,51 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                             resetTouchPointersLocked()
                             runCardPreview?.recycle()
                             runCardPreview = null
-                            val loadout = meta.buildRunLoadout(spec.mode)
-                            engine.startChallengeRun(spec, loadout)
-                            syncPhaseTransitionLocked()
-                            renderDirty = true
-                            persistSave(saveMeta = false)
-                            synth.setBiome(engine.zoneIndex)
-                            synth.setChristmasMode(engine.christmasTheme)
-                            synth.setBossMode(engine.activeBoss != null)
-                            synth.startMusic()
-                            showToastLocked(Strings.challengeStarted(lang))
-                            started = true
+                            engine.activeGhost = null
+                            if (decodedGhost != null) {
+                                val loadout = meta.buildRunLoadout(decodedGhost.mode).copy(ghost = decodedGhost)
+                                when (decodedGhost.mode) {
+                                    GameMode.ODYSSEY -> {
+                                        val stageSpec = OdysseyCampaign.getStage(decodedGhost.stageOrLevel)
+                                        val isRemixSeed = decodedGhost.seed == stageSpec.seed + 10000
+                                        engine.startOdysseyStage(stageSpec.stage, loadout, remix = isRemixSeed)
+                                    }
+                                    GameMode.DAILY -> {
+                                        engine.mode = GameMode.DAILY
+                                        engine.startNewRun(loadout)
+                                    }
+                                    else -> {
+                                        if (decodedGhost.seed != 0) {
+                                            val ghostSpec = ChallengeSpec(
+                                                seed = decodedGhost.seed,
+                                                mode = decodedGhost.mode,
+                                                startLevel = decodedGhost.stageOrLevel.coerceIn(1, 8),
+                                                hero = engine.hero,
+                                                targetScore = 500,
+                                            )
+                                            engine.startChallengeRun(ghostSpec, loadout)
+                                        } else {
+                                            engine.mode = decodedGhost.mode
+                                            engine.startNewRun(loadout)
+                                        }
+                                    }
+                                }
+                                syncPhaseTransitionLocked()
+                                renderDirty = true
+                                persistSave(saveMeta = false)
+                                syncMusicForActiveRunLocked()
+                                showToastLocked(Strings.ghostRaceStarted(lang))
+                                started = true
+                            } else if (spec != null) {
+                                val loadout = meta.buildRunLoadout(spec.mode)
+                                engine.startChallengeRun(spec, loadout)
+                                syncPhaseTransitionLocked()
+                                renderDirty = true
+                                persistSave(saveMeta = false)
+                                syncMusicForActiveRunLocked()
+                                showToastLocked(Strings.challengeStarted(lang))
+                                started = true
+                            }
                         }
                     }
                     if (started) {
@@ -1616,6 +1696,60 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                     }
                 }
                 vibrate(10, 50)
+            }
+            UiAction.OPEN_WORLD_MAP -> {
+                engine.phase = GamePhase.WORLD_MAP
+                syncPhaseTransitionLocked()
+                vibrate(10, 50)
+            }
+            UiAction.TOGGLE_ODYSSEY_REMIX -> {
+                if (meta.odysseyPlusUnlocked) {
+                    renderer.odysseyRemixEnabled = !renderer.odysseyRemixEnabled
+                    showToastLocked(Strings.odysseyRemixState(lang, renderer.odysseyRemixEnabled))
+                    vibrate(12, 65)
+                } else {
+                    showToastLocked(Strings.stageLocked(lang))
+                    vibrate(10, 50)
+                }
+            }
+            UiAction.START_ODYSSEY_STAGE, UiAction.NEXT_ODYSSEY_STAGE -> {
+                val stage = hit.payload.toIntOrNull() ?: return
+                startOdysseyStageLocked(stage)
+                if (engine.phase == GamePhase.PLAYING) {
+                    vibrate(14, 70)
+                }
+            }
+            UiAction.CYCLE_JUKEBOX -> {
+                val delta = hit.payload.toIntOrNull()?.let { if (it < 0) -1 else 1 } ?: 1
+                val tracks = MusicTrack.entries
+                val curIdx = tracks.indexOf(meta.selectedMusicTrack).let { if (it < 0) 0 else it }
+                val nextTrack = tracks[(curIdx + delta).mod(tracks.size)]
+                meta.setMusicTrack(nextTrack)
+                synth.jukeboxOverride = nextTrack
+                showToastLocked(Strings.jukeboxTrack(lang, nextTrack.label))
+                persistSave(saveMeta = false)
+                vibrate(10, 50)
+            }
+            UiAction.COPY_GHOST -> {
+                val code = lastGhostCode
+                    ?: engine.lastRun?.ghostCode
+                    ?: GhostReplayCodec.encode(engine.buildRecordedGhost())
+                val currentLang = lang
+                mainHandler.post {
+                    if (destroyed) return@post
+                    runCatching {
+                        val cm = context.getSystemService(ClipboardManager::class.java)
+                        if (cm != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText("Pixel Stride Ghost", code))
+                            showToast(Strings.ghostCodeCopied(currentLang))
+                        } else {
+                            showToast(Strings.exportFailed(currentLang))
+                        }
+                    }.onFailure {
+                        showToast(Strings.exportFailed(currentLang))
+                    }
+                }
+                vibrate(12, 65)
             }
         }
     }
@@ -1642,7 +1776,10 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         val hero = snap?.hero ?: engine.hero
         val rawScore = snap?.score ?: maxOf(engine.score.toInt(), engine.bestScoreForMode(mode))
         val targetScore = rawScore.coerceAtLeast(500)
-        val startLevel = existing?.startLevel?.coerceIn(1, 5) ?: 1
+        val startLevel = when {
+            engine.odysseyStage in 1..OdysseyCampaign.STAGE_COUNT -> engine.odysseyStage
+            else -> existing?.startLevel?.coerceIn(1, 8) ?: 1
+        }
         val seed = existing?.seed ?: computeDeterministicChallengeSeed(mode, hero, targetScore)
         return ChallengeSpec(
             seed = seed,
@@ -1784,11 +1921,37 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         requestRender()
     }
 
+    override fun onRailGrind() {
+        synth.playGrind()
+        vibrate(8, 45)
+    }
+
+    override fun onStarCoin() {
+        synth.playStarCoin()
+        vibrate(18, 100)
+    }
+
+    override fun onWindGust() {
+        synth.playWind()
+    }
+
+    override fun onOdysseyVictory() {
+        synth.playVictory()
+        vibrate(55, 200)
+    }
+
+    override fun onOmegaPhaseChange(phase: Int) {
+        synth.isOmegaBossActive = true
+        synth.playBossAlert()
+        vibrate(35, 160)
+    }
+
     override fun onBiomeChanged(zoneIndex: Int) {
         synth.setBiome(zoneIndex)
     }
 
     override fun onBossActiveChanged(active: Boolean) {
+        synth.isOmegaBossActive = active && engine.activeBoss?.kind == BossKind.OMEGA_ECLIPSE
         synth.setBossMode(active)
     }
 
@@ -1797,9 +1960,33 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         syncPhaseTransitionLocked()
         renderDirty = true
         synth.stopMusic()
-        synth.playGameOver()
-        vibrate(80, 200)
-        meta.recordRunCompleted(snapshot)
+        if (!snapshot.odysseyCleared) {
+            synth.playGameOver()
+            vibrate(80, 200)
+        }
+        val recorded = engine.buildRecordedGhost()
+        val ghostCode = snapshot.ghostCode ?: GhostReplayCodec.encode(recorded)
+        lastGhostCode = ghostCode
+        val finalSnapshot = if (snapshot.ghostCode == null) {
+            snapshot.copy(ghostCode = ghostCode).also { engine.lastRun = it }
+        } else {
+            snapshot
+        }
+        meta.recordRunCompleted(finalSnapshot)
+        if (engine.mode == GameMode.ODYSSEY && engine.odysseyStage in 1..OdysseyCampaign.STAGE_COUNT) {
+            meta.recordOdysseyResult(
+                engine.odysseyStage,
+                engine.odysseyStarsEarned,
+                engine.omegaDefeatedThisRun,
+            )
+            if (recorded.frames.isNotEmpty() || recorded.finalDistance > 0) {
+                meta.saveGhostIfBetter(GhostReplayCodec.odysseyGhostKey(engine.odysseyStage), recorded)
+            }
+        } else if (engine.mode == GameMode.DAILY) {
+            if (recorded.frames.isNotEmpty() || recorded.finalDistance > 0) {
+                meta.saveGhostIfBetter(GhostReplayCodec.dailyGhostKey(LocalDate.now().toString()), recorded)
+            }
+        }
         persistSave(saveMeta = false)
     }
 
@@ -2099,6 +2286,26 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                     "${Strings.chooseRelic(lang)} ${hit.payload}"
                 }
             }
+            UiAction.OPEN_WORLD_MAP -> Strings.odysseyMap(lang)
+            UiAction.START_ODYSSEY_STAGE -> {
+                val stageNum = hit.payload.toIntOrNull()
+                if (stageNum != null && stageNum in 1..OdysseyCampaign.STAGE_COUNT) {
+                    val spec = OdysseyCampaign.getStage(stageNum)
+                    val unlocked = meta.isOdysseyStageUnlocked(stageNum)
+                    val stars = meta.odysseyStars.getOrElse(stageNum - 1) { 0 }
+                    if (unlocked) {
+                        "Stage ${spec.stage}: ${spec.name}, $stars of 3 stars"
+                    } else {
+                        "Stage ${spec.stage}: ${spec.name}, ${Strings.stageLocked(lang)}"
+                    }
+                } else {
+                    "Stage ${hit.payload}"
+                }
+            }
+            UiAction.TOGGLE_ODYSSEY_REMIX -> Strings.odysseyRemix(lang)
+            UiAction.NEXT_ODYSSEY_STAGE -> "${Strings.nextStage(lang)} ${hit.payload}".trim()
+            UiAction.CYCLE_JUKEBOX -> "${Strings.jukebox(lang)} ${meta.selectedMusicTrack.label}"
+            UiAction.COPY_GHOST -> Strings.copyGhost(lang)
         }
     }
 

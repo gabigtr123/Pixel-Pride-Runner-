@@ -139,4 +139,24 @@ object Strings {
     fun emote(l: AppLang) = if (l == AppLang.RO) "EMOTE" else "EMOTE"
     fun shareCode(l: AppLang) = if (l == AppLang.RO) "COD PROVOCARE" else "SHARE CODE"
     fun challenge(l: AppLang) = if (l == AppLang.RO) "PROVOCARE" else "CHALLENGE"
+
+    // v6.0 ("World Odyssey") localized labels & toasts
+    fun odysseyMap(l: AppLang) = if (l == AppLang.RO) "HARTA ODYSSEY" else "ODYSSEY MAP"
+    fun odysseyRemix(l: AppLang) = if (l == AppLang.RO) "REMIX ODYSSEY+" else "ODYSSEY+ REMIX"
+    fun odysseyRemixState(l: AppLang, enabled: Boolean) = if (l == AppLang.RO) {
+        if (enabled) "REMIX ODYSSEY+ PORNIT!" else "REMIX ODYSSEY+ OPRIT"
+    } else {
+        if (enabled) "ODYSSEY+ REMIX ON!" else "ODYSSEY+ REMIX OFF"
+    }
+    fun stageCleared(l: AppLang) = if (l == AppLang.RO) "NIVEL COMPLETAT!" else "STAGE CLEARED!"
+    fun nextStage(l: AppLang) = if (l == AppLang.RO) "NIVELUL URMATOR" else "NEXT STAGE"
+    fun omegaVanquished(l: AppLang) = if (l == AppLang.RO) "OMEGA INVINS!" else "OMEGA VANQUISHED!"
+    fun ghostBeaten(l: AppLang) = if (l == AppLang.RO) "FANTOMA INVINSA!" else "GHOST BEATEN!"
+    fun ghostCodeCopied(l: AppLang) = if (l == AppLang.RO) "COD FANTOMA COPIAT!" else "GHOST CODE COPIED!"
+    fun ghostRaceStarted(l: AppLang) = if (l == AppLang.RO) "CURSA FANTOMA PORNITA!" else "GHOST RACE STARTED!"
+    fun invalidCode(l: AppLang) = if (l == AppLang.RO) "COD INVALID" else "INVALID CODE"
+    fun jukebox(l: AppLang) = if (l == AppLang.RO) "TONOMAT" else "JUKEBOX"
+    fun jukeboxTrack(l: AppLang, trackLabel: String) = if (l == AppLang.RO) "TONOMAT: $trackLabel" else "JUKEBOX: $trackLabel"
+    fun copyGhost(l: AppLang) = if (l == AppLang.RO) "COPIA FANTOMA" else "COPY GHOST"
+    fun stageLocked(l: AppLang) = if (l == AppLang.RO) "NIVEL BLOCAT" else "STAGE LOCKED"
 }

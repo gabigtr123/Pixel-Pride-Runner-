@@ -140,7 +140,14 @@ internal class ParallaxRenderer(
         val groundY = engine.groundY
         val christmasTheme = engine.christmasTheme
         val winterTheme = engine.winterTheme
-        val landscapeIdx = (engine.level - 1).coerceAtLeast(0) % 5
+        val landscapeIdx = when {
+            engine.odysseyStage in 1..8 -> engine.odysseyStage - 1
+            engine.zoneIndex == 7 -> 5
+            engine.zoneIndex == 8 -> 6
+            engine.zoneIndex == 9 -> 7
+            engine.zoneIndex == 6 -> 4
+            else -> (engine.level - 1).coerceAtLeast(0) % 8
+        }
         val band1Y = groundY - 150f
         val band2Y = groundY - 74f
 
@@ -186,6 +193,12 @@ internal class ParallaxRenderer(
         // 2b. Christmas Theme: Animated Aurora Borealis curtains + Santa's Sleigh & 2 Reindeer in the sky!
         if (christmasTheme) {
             drawChristmasSky(c, engine.elapsed, band1Y, worldLeft, worldRight)
+        } else {
+            when (landscapeIdx) {
+                5 -> drawAtlantisCaustics(c, engine.elapsed, worldLeft, worldTop, worldRight, groundY)
+                6 -> drawClockworkAirships(c, engine.elapsed, engine.scrollX, band1Y, worldLeft, worldRight)
+                7 -> drawAstralNebula(c, engine.elapsed, band1Y, band2Y, worldLeft, worldTop, worldRight)
+            }
         }
 
         // 3. Exact v3.0.3 Pixel Sun / Sunset Disc / Crescent Moon
@@ -210,8 +223,137 @@ internal class ParallaxRenderer(
         // 5. Exact v3.0.3 Far Parallax Silhouettes (100% stepped pixel art — zero smooth triangles!)
         drawFarParallax(c, engine, biome, landscapeIdx, christmasTheme, winterTheme, groundY, worldLeft, worldRight)
 
-        // 6. Exact v3.0.3 Midground Pixel Scenery (rolling hills, pines, ruins, cacti, obelisks, neon bridges, crystal arches)
+        // 6. Exact v3.0.3 Midground Pixel Scenery (rolling hills, pines, ruins, cacti, obelisks, neon bridges, crystal arches, Worlds 6-8)
         drawMidgroundScenery(c, engine, biome, landscapeIdx, christmasTheme, winterTheme, groundY, worldLeft, worldRight)
+    }
+
+    private fun drawAtlantisCaustics(
+        c: Canvas,
+        elapsed: Float,
+        worldLeft: Float,
+        worldTop: Float,
+        worldRight: Float,
+        groundY: Float,
+    ) {
+        val shaftSpan = 64f
+        var sx = floor(worldLeft / shaftSpan) * shaftSpan
+        var idx = 0
+        while (sx < worldRight + shaftSpan) {
+            val sway = sin(elapsed * 1.4f + idx * 1.1f) * 8f
+            val alpha = (24f + 16f * sin(elapsed * 2.1f + idx * 0.8f)).toInt().coerceIn(12, 48)
+            paint.color = Color.argb(alpha, 128, 255, 240)
+            // Stepped diagonal underwater caustic light shaft (zero rotated polygons)
+            val steps = 8
+            val stepH = ((groundY - worldTop) / steps).coerceAtLeast(16f)
+            for (s in 0 until steps) {
+                val x0 = (sx + sway + s * 4f).roundToInt().toFloat()
+                val y0 = worldTop + s * stepH
+                val wShaft = (14f + s * 1.6f)
+                c.drawRect(x0, y0, x0 + wShaft, y0 + stepH + 1f, paint)
+            }
+            sx += shaftSpan
+            idx++
+        }
+    }
+
+    private fun drawClockworkAirships(
+        c: Canvas,
+        elapsed: Float,
+        scrollX: Float,
+        band1Y: Float,
+        worldLeft: Float,
+        worldRight: Float,
+    ) {
+        val span = maxOf(520f, (worldRight - worldLeft) + 180f)
+        val origin = worldLeft - 90f
+        for (i in 0 until 2) {
+            val baseX = i * 260f + 40f
+            val speed = if (i == 0) 0.08f else 0.05f
+            val ax = (origin + ((((baseX - scrollX * speed - elapsed * (4f + i * 3f)) % span) + span) % span)).roundToInt().toFloat()
+            val ay = (band1Y - 34f + i * 24f + sin(elapsed * 1.5f + i * 2.1f) * 3f).roundToInt().toFloat()
+            // Stepped brass/brown zeppelin hull silhouette
+            paint.color = 0xFF4C2C1E.toInt()
+            c.drawRect(ax + 6f, ay, ax + 46f, ay + 14f, paint)
+            c.drawRect(ax + 2f, ay + 3f, ax + 50f, ay + 11f, paint)
+            c.drawRect(ax, ay + 5f, ax + 52f, ay + 9f, paint)
+            // Tail fins & brass rib stripe
+            c.drawRect(ax + 44f, ay - 3f, ax + 52f, ay + 2f, paint)
+            c.drawRect(ax + 44f, ay + 12f, ax + 52f, ay + 17f, paint)
+            paint.color = 0xFFC88C38.toInt()
+            c.drawRect(ax + 4f, ay + 6f, ax + 48f, ay + 8f, paint)
+            // Suspended gondola + glowing cabin portholes
+            paint.color = 0xFF361E14.toInt()
+            c.drawRect(ax + 16f, ay + 14f, ax + 18f, ay + 18f, paint)
+            c.drawRect(ax + 34f, ay + 14f, ax + 36f, ay + 18f, paint)
+            c.drawRect(ax + 14f, ay + 18f, ax + 38f, ay + 23f, paint)
+            paint.color = 0xFFFFE878.toInt()
+            c.drawRect(ax + 18f, ay + 19f, ax + 21f, ay + 21f, paint)
+            c.drawRect(ax + 25f, ay + 19f, ax + 28f, ay + 21f, paint)
+            c.drawRect(ax + 32f, ay + 19f, ax + 35f, ay + 21f, paint)
+        }
+    }
+
+    private fun drawAstralNebula(
+        c: Canvas,
+        elapsed: Float,
+        band1Y: Float,
+        band2Y: Float,
+        worldLeft: Float,
+        worldTop: Float,
+        worldRight: Float,
+    ) {
+        // Cosmic nebula bands using the static ALPHA_8 dither shader (zero allocations!)
+        val driftX = (elapsed * 3f) % 4f
+        ditherMatrix.setTranslate(driftX, worldTop)
+        ditherShader1.setLocalMatrix(ditherMatrix)
+        ditherPaint1.color = Color.argb(46, 216, 88, 240)
+        c.drawRect(worldLeft, band1Y - 42f, worldRight, band1Y + 14f, ditherPaint1)
+
+        ditherMatrix.setTranslate(2f - driftX, band1Y)
+        ditherShader2.setLocalMatrix(ditherMatrix)
+        ditherPaint2.color = Color.argb(38, 104, 216, 255)
+        c.drawRect(worldLeft, band1Y + 8f, worldRight, band2Y - 8f, ditherPaint2)
+    }
+
+    private fun drawSteppedGear(
+        c: Canvas,
+        cx: Float,
+        cy: Float,
+        outerR: Float,
+        angleDeg: Float,
+        bodyColor: Int,
+        highlightColor: Int,
+        holeColor: Int,
+    ) {
+        c.save()
+        c.translate(cx, cy)
+        c.rotate(angleDeg)
+        val innerR = outerR * 0.72f
+        val hubR = outerR * 0.28f
+        val toothW = (outerR * 0.24f).coerceAtLeast(3f)
+        // 8 stepped teeth along cardinal & 45-deg axes
+        paint.color = bodyColor
+        c.drawRect(-toothW, -outerR - 3f, toothW, outerR + 3f, paint)
+        c.drawRect(-outerR - 3f, -toothW, outerR + 3f, toothW, paint)
+        c.save()
+        c.rotate(45f)
+        c.drawRect(-toothW, -outerR - 2f, toothW, outerR + 2f, paint)
+        c.drawRect(-outerR - 2f, -toothW, outerR + 2f, toothW, paint)
+        c.restore()
+        // Stepped octagon gear body
+        c.drawRect(-innerR, -innerR * 0.85f, innerR, innerR * 0.85f, paint)
+        c.drawRect(-innerR * 0.85f, -innerR, innerR * 0.85f, innerR, paint)
+        // Brass inner rim highlight
+        paint.color = highlightColor
+        val rimR = innerR * 0.68f
+        c.drawRect(-rimR, -rimR, rimR, -rimR + 2f, paint)
+        c.drawRect(-rimR, rimR - 2f, rimR, rimR, paint)
+        c.drawRect(-rimR, -rimR, -rimR + 2f, rimR, paint)
+        c.drawRect(rimR - 2f, -rimR, rimR, rimR, paint)
+        // Center axle hole
+        paint.color = holeColor
+        c.drawRect(-hubR, -hubR, hubR, hubR, paint)
+        c.restore()
     }
 
     private fun drawChristmasSky(
@@ -427,6 +569,73 @@ internal class ParallaxRenderer(
                         paint.color = 0xFFFFE478.toInt()
                         c.drawRect(tx + 11f, groundY - th + 16f, tx + tw - 9f, groundY - th + 18f, paint)
                     }
+                }
+                5 -> {
+                    // World 6: Sunken Atlantis — distant marble temple domes & coral arches
+                    paint.color = biome.farMountain
+                    c.drawRect(bx + 8f, groundY - 54f, bx + 18f, groundY, paint)
+                    c.drawRect(bx + 46f, groundY - 54f, bx + 56f, groundY, paint)
+                    c.drawRect(bx + 4f, groundY - 62f, bx + 60f, groundY - 52f, paint)
+                    c.drawRect(bx + 14f, groundY - 72f, bx + 50f, groundY - 62f, paint)
+                    c.drawRect(bx + 24f, groundY - 78f, bx + 40f, groundY - 72f, paint)
+                    // Glowing teal Atlantis temple glyphs
+                    paint.color = 0xFF58F8E8.toInt()
+                    c.drawRect(bx + 28f, groundY - 68f, bx + 36f, groundY - 65f, paint)
+                    c.drawRect(bx + 12f, groundY - 40f, bx + 14f, groundY - 18f, paint)
+                    c.drawRect(bx + 50f, groundY - 40f, bx + 52f, groundY - 18f, paint)
+                    // Far stepped coral arch on right half of tile
+                    paint.color = 0xFF14566E.toInt()
+                    c.drawRect(bx + 72f, groundY - 38f, bx + 80f, groundY, paint)
+                    c.drawRect(bx + 104f, groundY - 38f, bx + 112f, groundY, paint)
+                    c.drawRect(bx + 76f, groundY - 46f, bx + 108f, groundY - 36f, paint)
+                    c.drawRect(bx + 82f, groundY - 52f, bx + 102f, groundY - 46f, paint)
+                    paint.color = 0xFF38D8C8.toInt()
+                    c.drawRect(bx + 84f, groundY - 52f, bx + 100f, groundY - 50f, paint)
+                }
+                6 -> {
+                    // World 7: Clockwork Skyship — rotating stepped brass gears & industrial tower frame
+                    paint.color = biome.farMountain
+                    c.drawRect(bx + 8f, groundY - 62f, bx + 20f, groundY, paint)
+                    c.drawRect(bx + 94f, groundY - 48f, bx + 106f, groundY, paint)
+                    c.drawRect(bx + 4f, groundY - 30f, bx + 112f, groundY - 24f, paint)
+                    val gearAngle = (engine.elapsed * 28f) % 360f
+                    drawSteppedGear(
+                        c, bx + 44f, groundY - 46f, 22f, gearAngle,
+                        bodyColor = 0xFF8C5424.toInt(),
+                        highlightColor = 0xFFE8B44C.toInt(),
+                        holeColor = biome.skyHorizon,
+                    )
+                    drawSteppedGear(
+                        c, bx + 80f, groundY - 26f, 15f, -gearAngle * 1.45f,
+                        bodyColor = 0xFF6E3E1C.toInt(),
+                        highlightColor = 0xFFD8983C.toInt(),
+                        holeColor = biome.skyHorizon,
+                    )
+                }
+                7 -> {
+                    // World 8: Astral Citadel — floating obsidian monoliths with glowing magenta/cyan runes
+                    val bob1 = (sin(engine.elapsed * 1.9f + bx * 0.03f) * 5f).roundToInt().toFloat()
+                    val bob2 = (sin(engine.elapsed * 2.3f + bx * 0.05f + 1.8f) * 6f).roundToInt().toFloat()
+                    // Left tall floating monolith
+                    val m1Top = groundY - 84f + bob1
+                    paint.color = biome.farMountain
+                    c.drawRect(bx + 18f, m1Top, bx + 44f, m1Top + 56f, paint)
+                    c.drawRect(bx + 24f, m1Top - 8f, bx + 38f, m1Top, paint)
+                    c.drawRect(bx + 24f, m1Top + 56f, bx + 38f, m1Top + 64f, paint)
+                    paint.color = 0xFFFF68E8.toInt()
+                    c.drawRect(bx + 29f, m1Top + 8f, bx + 33f, m1Top + 44f, paint)
+                    paint.color = 0xFF78F4FF.toInt()
+                    c.drawRect(bx + 23f, m1Top + 22f, bx + 39f, m1Top + 24f, paint)
+                    // Right twin floating crystal obelisk
+                    val m2Top = groundY - 68f + bob2
+                    paint.color = biome.farMountain
+                    c.drawRect(bx + 76f, m2Top, bx + 98f, m2Top + 44f, paint)
+                    c.drawRect(bx + 82f, m2Top - 6f, bx + 92f, m2Top, paint)
+                    c.drawRect(bx + 82f, m2Top + 44f, bx + 92f, m2Top + 50f, paint)
+                    paint.color = 0xFF78F4FF.toInt()
+                    c.drawRect(bx + 85f, m2Top + 10f, bx + 89f, m2Top + 34f, paint)
+                    paint.color = 0xFFFFE068.toInt()
+                    c.drawRect(bx + 86f, m2Top - 12f, bx + 88f, m2Top - 8f, paint)
                 }
                 else -> {
                     // Level 1: Highland Meadows — stepped 8-bit mountain peaks
@@ -658,6 +867,92 @@ internal class ParallaxRenderer(
                     c.drawRect(bx + 46f, groundY - 48f, bx + 50f, groundY - 46f, paint)
                     c.drawRect(bx + 46f, groundY - 43f, bx + 50f, groundY - 41f, paint)
                 }
+                5 -> {
+                    // World 6: Sunken Atlantis — coral arches, swaying kelp fronds, and rising pearl bubbles
+                    paint.color = biome.nearHill
+                    c.drawRect(bx + 4f, groundY - 18f, bx + 92f, groundY, paint)
+                    c.drawRect(bx + 16f, groundY - 26f, bx + 78f, groundY - 18f, paint)
+                    // Bright pink/amber pixel coral branches
+                    paint.color = 0xFFFF6898.toInt()
+                    c.drawRect(bx + 20f, groundY - 30f, bx + 25f, groundY - 14f, paint)
+                    c.drawRect(bx + 15f, groundY - 26f, bx + 20f, groundY - 22f, paint)
+                    c.drawRect(bx + 25f, groundY - 28f, bx + 30f, groundY - 24f, paint)
+                    // Swaying emerald kelp stalks
+                    val sway = (sin(engine.elapsed * 3.1f + bx * 0.05f) * 2f).roundToInt().toFloat()
+                    paint.color = 0xFF22B888.toInt()
+                    c.drawRect(bx + 54f, groundY - 14f, bx + 57f, groundY, paint)
+                    c.drawRect(bx + 54f + sway, groundY - 28f, bx + 57f + sway, groundY - 14f, paint)
+                    c.drawRect(bx + 62f - sway, groundY - 22f, bx + 65f - sway, groundY, paint)
+                    // Sunken Atlantis coral-encrusted archway
+                    paint.color = biome.ruinColor
+                    c.drawRect(bx + 102f, groundY - 46f, bx + 112f, groundY, paint)
+                    c.drawRect(bx + 138f, groundY - 46f, bx + 148f, groundY, paint)
+                    c.drawRect(bx + 98f, groundY - 54f, bx + 152f, groundY - 44f, paint)
+                    paint.color = biome.ruinHighlight
+                    c.drawRect(bx + 105f, groundY - 40f, bx + 108f, groundY - 10f, paint)
+                    c.drawRect(bx + 141f, groundY - 40f, bx + 144f, groundY - 10f, paint)
+                    c.drawRect(bx + 112f, groundY - 51f, bx + 138f, groundY - 48f, paint)
+                }
+                6 -> {
+                    // World 7: Clockwork Skyship — riveted brass airship walkway, counter-rotating gears & steam vents
+                    paint.color = biome.nearHill
+                    c.drawRect(bx, groundY - 24f, bx + 160f, groundY, paint)
+                    paint.color = biome.ruinColor
+                    c.drawRect(bx, groundY - 30f, bx + 160f, groundY - 22f, paint)
+                    paint.color = 0xFFF4C860.toInt()
+                    c.drawRect(bx, groundY - 30f, bx + 160f, groundY - 28f, paint)
+                    // Brass rivets along deck rail
+                    var rx = bx + 8f
+                    while (rx < bx + 156f) {
+                        c.drawRect(rx, groundY - 26f, rx + 3f, groundY - 24f, paint)
+                        rx += 18f
+                    }
+                    val midAngle = -(engine.elapsed * 42f) % 360f
+                    drawSteppedGear(
+                        c, bx + 42f, groundY - 14f, 12f, midAngle,
+                        bodyColor = 0xFFB8782C.toInt(),
+                        highlightColor = 0xFFFFE878.toInt(),
+                        holeColor = 0xFF361E14.toInt(),
+                    )
+                    // Steam vent pipe + rhythmic steam puff
+                    paint.color = 0xFF4C2C1C.toInt()
+                    c.drawRect(bx + 114f, groundY - 46f, bx + 124f, groundY - 28f, paint)
+                    paint.color = 0xFFE8B44C.toInt()
+                    c.drawRect(bx + 112f, groundY - 48f, bx + 126f, groundY - 44f, paint)
+                    val steamCycle = (engine.elapsed * 1.3f + bx * 0.01f) % 1f
+                    val puffY = groundY - 52f - steamCycle * 22f
+                    val puffA = ((1f - steamCycle) * 145f).toInt().coerceIn(0, 255)
+                    paint.color = Color.argb(puffA, 255, 244, 224)
+                    c.drawRect(bx + 115f, puffY, bx + 123f, puffY + 6f, paint)
+                }
+                7 -> {
+                    // World 8: Astral Citadel — luminous starlight bridges & arched plasma pylons
+                    paint.color = biome.nearHill
+                    c.drawRect(bx + 10f, groundY - 38f, bx + 20f, groundY, paint)
+                    c.drawRect(bx + 132f, groundY - 38f, bx + 142f, groundY, paint)
+                    // Starlight bridge deck spanning across tile
+                    paint.color = 0xFF5828A8.toInt()
+                    c.drawRect(bx, groundY - 34f, bx + 160f, groundY - 28f, paint)
+                    paint.color = 0xFFFF78E8.toInt()
+                    c.drawRect(bx, groundY - 35f, bx + 160f, groundY - 33f, paint)
+                    // Shimmering starlight bridge nodes
+                    val pulse = ((engine.elapsed * 6f).toInt() % 2) == 0
+                    paint.color = if (pulse) 0xFF78F4FF.toInt() else 0xFFFFE878.toInt()
+                    var nx = bx + 14f
+                    while (nx < bx + 150f) {
+                        c.drawRect(nx, groundY - 32f, nx + 5f, groundY - 30f, paint)
+                        nx += 24f
+                    }
+                    // Center hovering astral diamond shrine
+                    val hover = (sin(engine.elapsed * 3.4f + bx * 0.04f) * 3f).roundToInt().toFloat()
+                    val cy = groundY - 52f + hover
+                    paint.color = 0xFF442078.toInt()
+                    c.drawRect(bx + 70f, cy - 8f, bx + 84f, cy + 8f, paint)
+                    paint.color = 0xFFFF78E8.toInt()
+                    c.drawRect(bx + 74f, cy - 12f, bx + 80f, cy + 12f, paint)
+                    paint.color = 0xFFFFFFFF.toInt()
+                    c.drawRect(bx + 76f, cy - 4f, bx + 78f, cy + 4f, paint)
+                }
                 else -> {
                     // Level 1: Highland Meadows — rolling hills, pixel pine trees, winter snowman & ancient aqueduct ruin
                     paint.color = biome.nearHill
@@ -731,7 +1026,7 @@ internal class ParallaxRenderer(
         val curr = BIOMES[currIdx]
         val next = BIOMES[nextIdx]
         val zoneProgress = (engine.distance % 400f) / 400f
-        if (zoneProgress < 0.85f || engine.phase == GamePhase.TITLE) {
+        if (zoneProgress < 0.85f || engine.phase == GamePhase.TITLE || engine.odysseyStage > 0) {
             out.copyFrom(curr)
             return
         }

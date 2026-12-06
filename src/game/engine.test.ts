@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyDamageToPlayer,
+  buildRecordedGhost,
   checkAABB,
   computeDifficulty,
   createInitialState,
@@ -13,7 +14,9 @@ import {
   selectRelic,
   spawnBoss,
   startChallengeRun,
+  startGhostRun,
   startNewRun,
+  startOdysseyStage,
   stepSimulation,
   tryAirDash,
 } from './engine';
@@ -23,6 +26,7 @@ import {
   createDefaultAchievementsState,
   evaluateAchievements,
 } from './achievements';
+import { ChiptuneAudio, JUKEBOX_TRACKS } from './audio';
 import {
   decodeChallengeCode,
   encodeChallengeCode,
@@ -34,17 +38,26 @@ import {
   ASTRO_GLIDE_MAX_FALL,
   BIOMES,
   BOSS_HIGH_SHOT_OFFSET,
+  CHRONO_BOOMERANG_RETURN_AGE,
   COMBO_DURATION,
+  GEYSER_MAX_UP_VY,
+  GHOST_SAMPLE_INTERVAL,
   GOLEM_GROUND_SLAM_RADIUS,
   GROUND_SLAM_RADIUS,
   GROUND_Y,
   JUMP_VELOCITY,
   LEVEL_NAMES,
   NINJA_SMOKE_DASH_DURATION,
+  OMEGA_BOSS_BONUS_COINS,
+  OMEGA_BOSS_BONUS_POINTS,
+  OMEGA_BOSS_HP,
   PLAYER_DUCK_HEIGHT,
   PLAYER_STAND_HEIGHT,
   PLAYER_X,
   SPRING_LAUNCH_VELOCITY,
+  WIND_ACTIVE_SECONDS,
+  WIND_TELEGRAPH_SECONDS,
+  ZIP_RAIL_JUMP_VELOCITY,
 } from './constants';
 import {
   buildCustomSpriteSet,
@@ -66,6 +79,25 @@ import {
   getStreakPerks,
   syncDailyStateForDate,
 } from './daily';
+import {
+  decodeGhostCode,
+  encodeGhostCode,
+  getDailyGhostKey,
+  getOdysseyGhostKey,
+  loadAllGhostCodes,
+  loadGhost,
+  sampleGhostPlayback,
+  saveGhostIfBetter,
+} from './ghost';
+import {
+  computeStageStars,
+  createDefaultOdysseyProgress,
+  getOdysseyStage,
+  getTotalOdysseyStars,
+  isStageUnlocked,
+  ODYSSEY_STAGES,
+  recordOdysseyStageResult,
+} from './odyssey';
 import { getRelicDef, RELIC_CATALOG, rollRelicChoices } from './relics';
 import { getRenderViewport } from './renderer';
 import {
@@ -91,7 +123,7 @@ import {
   recordLeaderboardRun,
   VOLT_PRICE,
 } from './shop';
-import type { InputFrame } from './types';
+import type { GhostData, InputFrame } from './types';
 import {
   CHRISTMAS_BIOME_PALETTE,
   computeNightFactor,
@@ -1457,11 +1489,11 @@ test('Christmas seasonal theme resolves snow weather, Gift Box pickups (+3 coins
 });
 
 test('v5.0 Parity Catch-Up: CYBER NEON SKYWAY biome, Level 5 CYBER SKYWAY, Shadow Ninja smoke dash, Astro Bot low-G glide, and v4.6 physics fixes', () => {
-  // 1. 7th Biome & Level 5
-  assert.equal(BIOMES.length, 7);
+  // 1. 7th Biome & Level 5 (expanded to 10 biomes & 8 worlds in v6.0)
+  assert.ok(BIOMES.length >= 7);
   assert.equal(BIOMES[6].name, 'CYBER NEON SKYWAY');
   assert.equal(BIOMES[6].skyTop, '#0A0820');
-  assert.equal(LEVEL_NAMES.length, 5);
+  assert.ok(LEVEL_NAMES.length >= 5);
   assert.equal(LEVEL_NAMES[4], 'CYBER SKYWAY');
 
   // 2. Shadow Ninja double-jump grants 0.45s invulnTimer + smokeDashTimer
@@ -1923,8 +1955,8 @@ test('v5.0 Pets (Cyber Cat & Phoenix), Shop Heroes (Volt & Golem), Creator v2 in
   assert.equal(getEffectiveHeroPerk(customRun), 'golem');
   assert.equal(customRun.player.maxHp, 4, 'Custom hero inheriting Golem perk must start with 4 Max HP');
 
-  // 5. 16 Achievements incl. relicHunter, airDasher, slamMaster
-  assert.equal(ACHIEVEMENTS_CATALOG.length, 16);
+  // 5. Achievements incl. relicHunter, airDasher, slamMaster (expanded to 24 in v6.0)
+  assert.ok(ACHIEVEMENTS_CATALOG.length >= 16);
   const ach = evaluateAchievements(createDefaultAchievementsState(), shop, {
     score: 2000,
     distance: 400,
@@ -1959,13 +1991,13 @@ test('v5.0 Offline Challenge Codes: golden vector parity, round-trip all modes/h
   assert.deepEqual(decodeChallengeCode(goldenCode), goldenSpec);
 
   // 2. Round-trip every mode and every hero
-  const modes = ['endless', 'daily', 'hardcore', 'bossRush'] as const;
+  const modes = ['endless', 'daily', 'hardcore', 'bossRush', 'odyssey'] as const;
   const heroes = ['stride', 'lily', 'knight', 'ninja', 'astro', 'volt', 'golem', 'custom'] as const;
   for (let i = 0; i < heroes.length; i++) {
     const spec = {
       seed: 100000 + i * 7919,
       mode: modes[i % modes.length],
-      startLevel: (i % 5) + 1,
+      startLevel: (i % 8) + 1,
       hero: heroes[i],
       targetScore: 5000 + i * 1234,
     };
@@ -2004,3 +2036,566 @@ test('v5.0 Offline Challenge Codes: golden vector parity, round-trip all modes/h
   assert.deepEqual(hud.activeChallenge, challengeSpec);
 });
 
+test('v6.0 Worlds 6-8 & Biomes 8-10 lockstep hex palettes and Challenge Codec startLevel 1..8 + odyssey mode', () => {
+  assert.equal(LEVEL_NAMES.length, 8);
+  assert.equal(LEVEL_NAMES[5], 'SUNKEN ATLANTIS');
+  assert.equal(LEVEL_NAMES[6], 'CLOCKWORK SKYSHIP');
+  assert.equal(LEVEL_NAMES[7], 'ASTRAL CITADEL');
+
+  assert.equal(BIOMES.length, 10);
+  // Exact cross-platform lockstep hex palettes (#51)
+  assert.equal(BIOMES[7].name, 'SUNKEN ATLANTIS');
+  assert.equal(BIOMES[7].skyTop, '#062038');
+  assert.equal(BIOMES[7].skyMid, '#0E4868');
+  assert.equal(BIOMES[7].skyHorizon, '#208898');
+  assert.equal(BIOMES[7].grassTop, '#38E8C8');
+  assert.equal(BIOMES[7].weather, 'bubbles');
+
+  assert.equal(BIOMES[8].name, 'CLOCKWORK SKYSHIP');
+  assert.equal(BIOMES[8].skyTop, '#382218');
+  assert.equal(BIOMES[8].skyMid, '#8C4E28');
+  assert.equal(BIOMES[8].skyHorizon, '#E8A854');
+  assert.equal(BIOMES[8].grassTop, '#E4B444');
+
+  assert.equal(BIOMES[9].name, 'ASTRAL CITADEL');
+  assert.equal(BIOMES[9].skyTop, '#08041C');
+  assert.equal(BIOMES[9].skyMid, '#240E4C');
+  assert.equal(BIOMES[9].skyHorizon, '#682488');
+  assert.equal(BIOMES[9].grassTop, '#B878FF');
+
+  // Odyssey mode + Level 8 Challenge code round-trip
+  const odySpec = {
+    seed: 60808,
+    mode: 'odyssey' as const,
+    startLevel: 8,
+    hero: 'golem' as const,
+    targetScore: 7500,
+  };
+  const code = encodeChallengeCode(odySpec);
+  assert.deepEqual(decodeChallengeCode(code), odySpec);
+  const run = startChallengeRun(createInitialState(0, 'title'), odySpec);
+  assert.equal(run.gameMode, 'odyssey');
+  assert.equal(run.level, 8);
+  assert.equal(run.zoneIndex, 9);
+});
+
+test('v6.0 Environmental Mechanics: Moving Platforms + player carry, Zip-Rails (+15%, jump-exit, duck-drop), Bubble Geysers, and Wind Gusts + Golem headwind immunity', () => {
+  const rng = makeSeededRng(6001);
+
+  // 1. Moving Platform vertical oscillation + player carry
+  const mpState = startNewRun(createInitialState(0, 'title', 'stride'));
+  mpState.hazardCooldown = 999;
+  mpState.platformCooldown = 999;
+  mpState.platforms.push({
+    id: 6001,
+    x: mpState.player.x - 10,
+    y: GROUND_Y - 56,
+    width: 140,
+    height: 10,
+    kind: 'moving',
+    originX: mpState.player.x - 10,
+    originY: GROUND_Y - 56,
+    patrolAxis: 'y',
+    patrolAmp: 20,
+    patrolSpeed: 4,
+    patrolPhase: 0,
+  });
+  mpState.player.y = GROUND_Y - 56;
+  mpState.player.onGround = true;
+  mpState.player.onPlatform = true;
+  const startPlatY = mpState.platforms[0].y;
+  for (let i = 0; i < 8; i++) {
+    stepSimulation(mpState, 1 / 60, IDLE_INPUT, rng);
+  }
+  assert.notEqual(mpState.platforms[0].y, startPlatY, 'Moving platform must oscillate vertically');
+  assert.equal(mpState.player.onPlatform, true, 'Player should stay carried on moving platform');
+  assert.ok(
+    Math.abs(mpState.player.y - mpState.platforms[0].y) < 0.01,
+    'Player Y must stay locked to oscillating moving platform surface',
+  );
+
+  // 2. Zip-Rails: latch, +15% speed, grind meters, jump-exit, and duck-drop
+  const zrState = startNewRun(createInitialState(0, 'title', 'stride'));
+  zrState.hazardCooldown = 999;
+  zrState.platformCooldown = 999;
+  const normalState = startNewRun(createInitialState(0, 'title', 'stride'));
+  normalState.hazardCooldown = 999;
+  normalState.platformCooldown = 999;
+
+  zrState.platforms.push({
+    id: 6002,
+    x: zrState.player.x - 12,
+    y: GROUND_Y - 50,
+    width: 240,
+    height: 6,
+    kind: 'zipRail',
+  });
+  zrState.player.y = GROUND_Y - 52;
+  zrState.player.vy = 140;
+  zrState.player.onGround = false;
+
+  for (let i = 0; i < 18; i++) {
+    stepSimulation(zrState, 1 / 60, IDLE_INPUT, rng);
+    stepSimulation(normalState, 1 / 60, IDLE_INPUT, rng);
+  }
+  assert.equal(zrState.player.grinding, true, 'Player must latch onto Zip-Rail');
+  assert.ok(zrState.audioQueue.some((e) => e.type === 'grind'), 'Zip-Rail latch must emit grind SFX');
+  assert.ok(zrState.runGrindMeters > 0, 'Grinding must accumulate runGrindMeters');
+  assert.ok(zrState.speed > normalState.speed * 1.1, 'Zip-Rail grinding must boost speed by ~15%');
+
+  // Jump-exit off Zip-Rail uses ZIP_RAIL_JUMP_VELOCITY
+  stepSimulation(zrState, 1 / 60, { ...IDLE_INPUT, jumpJustPressed: true, jumpHeld: true }, rng);
+  assert.equal(zrState.player.grinding, false);
+  assert.ok(
+    zrState.player.vy <= ZIP_RAIL_JUMP_VELOCITY + 30 && zrState.player.vy < -280,
+    `Jump-exit off Zip-Rail should launch near ${ZIP_RAIL_JUMP_VELOCITY}, got ${zrState.player.vy}`,
+  );
+
+  // Duck-drop off Zip-Rail
+  const zrDrop = startNewRun(createInitialState(0, 'title', 'stride'));
+  zrDrop.hazardCooldown = 999;
+  zrDrop.platforms.push({
+    id: 6003,
+    x: zrDrop.player.x - 12,
+    y: GROUND_Y - 50,
+    width: 200,
+    height: 6,
+    kind: 'zipRail',
+  });
+  zrDrop.player.y = GROUND_Y - 50;
+  zrDrop.player.onGround = true;
+  zrDrop.player.onPlatform = true;
+  zrDrop.player.grinding = true;
+  stepSimulation(zrDrop, 1 / 60, { ...IDLE_INPUT, duckHeld: true, duckJustPressed: true }, rng);
+  assert.equal(zrDrop.player.grinding, false, 'Ducking on Zip-Rail must drop player off');
+  assert.ok(zrDrop.player.y > GROUND_Y - 50, 'Duck-drop must move player below rail');
+
+  // 3. World 6 Bubble Geyser updraft lifts player upward toward GEYSER_MAX_UP_VY
+  const geyserState = startNewRun(createInitialState(0, 'title', 'stride'));
+  geyserState.hazardCooldown = 999;
+  geyserState.geysers.push({
+    id: 6004,
+    x: geyserState.player.x - 10,
+    width: 140,
+    height: 120,
+    phaseTimer: 3.0,
+    active: true,
+  });
+  for (let i = 0; i < 15; i++) {
+    stepSimulation(geyserState, 1 / 60, IDLE_INPUT, rng);
+  }
+  assert.ok(geyserState.player.y < GROUND_Y - 20, 'Bubble Geyser must lift player off the ground');
+  assert.ok(
+    geyserState.player.vy < 0 && geyserState.player.vy >= GEYSER_MAX_UP_VY - 0.01,
+    `Bubble Geyser vy must be upward and capped at ${GEYSER_MAX_UP_VY}, got ${geyserState.player.vy}`,
+  );
+
+  // 4. World 8 Wind Gusts (telegraph -> active headwind/tailwind) + Terra Golem headwind immunity
+  const strideWind = startNewRun(createInitialState(0, 'title', 'stride'));
+  const golemWind = startNewRun(createInitialState(0, 'title', 'golem'));
+  strideWind.hazardCooldown = 999;
+  golemWind.hazardCooldown = 999;
+  strideWind.windDirection = -1;
+  strideWind.windTelegraphTimer = 0.05;
+  golemWind.windDirection = -1;
+  golemWind.windTelegraphTimer = 0.05;
+
+  for (let i = 0; i < 20; i++) {
+    stepSimulation(strideWind, 1 / 60, IDLE_INPUT, rng);
+    stepSimulation(golemWind, 1 / 60, IDLE_INPUT, rng);
+  }
+  assert.ok(strideWind.windActiveTimer > 0, 'Wind telegraph must transition to active gust');
+  assert.ok(strideWind.audioQueue.some((e) => e.type === 'wind'), 'Wind gust must emit wind SFX');
+  assert.ok(
+    golemWind.speed > strideWind.speed * 1.08,
+    'Terra Golem must be immune to headwind slowdown compared to Stride',
+  );
+
+  // Surviving the full gust increments runWindGustsSurvived
+  strideWind.windActiveTimer = 0.01;
+  stepSimulation(strideWind, 1 / 60, IDLE_INPUT, rng);
+  assert.equal(strideWind.runWindGustsSurvived, 1);
+  assert.equal(strideWind.windDirection, 0);
+  assert.ok(WIND_TELEGRAPH_SECONDS > 0 && WIND_ACTIVE_SECONDS > 0);
+});
+
+test('v6.0 Bosses: Abyss Kraken, Chrono Automaton returning gear-saws, and Omega Eclipse 3-phase Final Boss KO', () => {
+  const rng = makeSeededRng(6002);
+
+  // 1. Abyss Kraken spawn & KO sets krakenDefeated
+  const kRun = startNewRun(createInitialState(0, 'title', 'stride'));
+  const kraken = spawnBoss(kRun, 7, 'kraken');
+  assert.equal(kraken.kind, 'kraken');
+  assert.equal(kraken.name, 'ABYSS KRAKEN');
+  kraken.hp = 1;
+  kraken.x = kRun.player.x;
+  kraken.y = kRun.player.y - 16;
+  kRun.player.turboDashTimer = 1;
+  stepSimulation(kRun, 1 / 60, IDLE_INPUT, rng);
+  assert.equal(kRun.boss, null);
+  assert.equal(kRun.krakenDefeated, true);
+
+  // 2. Chrono Automaton fires returning gear-saw projectiles that reverse direction after CHRONO_BOOMERANG_RETURN_AGE
+  const aRun = startNewRun(createInitialState(0, 'title', 'stride'));
+  const auto = spawnBoss(aRun, 8, 'automaton');
+  assert.equal(auto.kind, 'automaton');
+  assert.equal(auto.name, 'CHRONO AUTOMATON');
+  auto.x = auto.targetX;
+  auto.phaseTimer = 0.2;
+  auto.projTimer = 0.01;
+  stepSimulation(aRun, 1 / 60, IDLE_INPUT, rng);
+  assert.equal(aRun.bossProjectiles.length, 1);
+  const gear = aRun.bossProjectiles[0];
+  assert.equal(gear.returning, true, 'Chrono Automaton projectile must be returning');
+  assert.ok(gear.vx < 0, 'Returning gear-saw starts moving left');
+
+  // Keep player safely above gear-saw while age crosses CHRONO_BOOMERANG_RETURN_AGE
+  aRun.player.y = 60;
+  aRun.player.onGround = false;
+  aRun.player.invulnTimer = 5;
+  gear.x = 320;
+  const stepsToReturn = Math.ceil((CHRONO_BOOMERANG_RETURN_AGE + 0.05) * 60);
+  for (let i = 0; i < stepsToReturn; i++) {
+    aRun.player.y = 60;
+    aRun.player.vy = 0;
+    stepSimulation(aRun, 1 / 60, IDLE_INPUT, rng);
+  }
+  assert.ok(gear.vx > 0, 'Returning gear-saw must reverse to positive vx after return age');
+
+  // Defeat Chrono Automaton -> sets automatonDefeated
+  auto.hp = 1;
+  auto.stompCooldown = 0;
+  auto.x = aRun.player.x;
+  aRun.player.y = GROUND_Y;
+  aRun.player.onGround = true;
+  aRun.player.turboDashTimer = 1;
+  stepSimulation(aRun, 1 / 60, IDLE_INPUT, rng);
+  assert.equal(aRun.automatonDefeated, true);
+
+  // 3. Omega Eclipse 3-Phase Final Boss (8 HP, Phases 1/2/3, +1500 & +50C & victory SFX on KO)
+  const oRun = startNewRun(createInitialState(0, 'title', 'stride'));
+  const omega = spawnBoss(oRun, 9, 'omega');
+  assert.equal(omega.kind, 'omega');
+  assert.equal(omega.name, 'OMEGA ECLIPSE');
+  assert.equal(omega.hp, OMEGA_BOSS_HP);
+  assert.equal(omega.maxHp, 8);
+  assert.equal(oRun.omegaPhase, 1);
+
+  // Drop to 5 HP -> Phase 2
+  omega.hp = 5;
+  omega.x = omega.targetX;
+  omega.phaseTimer = 0.2;
+  stepSimulation(oRun, 1 / 60, IDLE_INPUT, rng);
+  assert.equal(oRun.omegaPhase, 2);
+  assert.equal(omega.enraged, true);
+
+  // Drop to 2 HP -> Phase 3 + headwind surge
+  omega.hp = 2;
+  stepSimulation(oRun, 1 / 60, IDLE_INPUT, rng);
+  assert.equal(oRun.omegaPhase, 3);
+  assert.equal(oRun.windDirection, -1);
+  assert.ok(oRun.windTelegraphTimer > 0);
+
+  // Final blow -> KO awards +1500 pts, +50C, omegaDefeated, odysseyLoop++, victory SFX
+  const coinsBefore = oRun.coins;
+  const bonusBefore = oRun.bonusScore;
+  omega.hp = 1;
+  omega.stompCooldown = 0;
+  omega.x = oRun.player.x;
+  omega.y = oRun.player.y - 16;
+  oRun.player.turboDashTimer = 1;
+  stepSimulation(oRun, 1 / 60, IDLE_INPUT, rng);
+  assert.equal(oRun.boss, null);
+  assert.equal(oRun.omegaDefeated, true);
+  assert.equal(oRun.omegaPhase, 0);
+  assert.equal(oRun.odysseyLoop, 1);
+  assert.equal(oRun.coins, coinsBefore + OMEGA_BOSS_BONUS_COINS);
+  assert.ok(oRun.bonusScore >= bonusBefore + OMEGA_BOSS_BONUS_POINTS);
+  assert.ok(oRun.audioQueue.some((e) => e.type === 'victory'));
+});
+
+test('v6.0 Odyssey 8-Stage Campaign: stages, star computation, unlock progression, starCoin spawns, stage clear, and Run Card Crown/Star/Ghost badges', async () => {
+  const rng = makeSeededRng(6003);
+
+  // 1. 8-Stage campaign table & star computation
+  assert.equal(ODYSSEY_STAGES.length, 8);
+  assert.equal(ODYSSEY_STAGES[0].seed, 60101);
+  assert.equal(ODYSSEY_STAGES[0].boss, 'beetle');
+  assert.equal(ODYSSEY_STAGES[7].seed, 60808);
+  assert.equal(ODYSSEY_STAGES[7].boss, 'omega');
+  assert.equal(ODYSSEY_STAGES[7].targetScore, 7500);
+  assert.equal(ODYSSEY_STAGES[7].lengthMeters, 450);
+
+  assert.equal(computeStageStars(false, 9999, 1500, 0, 3), 0);
+  assert.equal(computeStageStars(true, 1000, 1500, 3, 1), 1);
+  assert.equal(computeStageStars(true, 1600, 1500, 3, 2), 2);
+  assert.equal(computeStageStars(true, 1000, 1500, 1, 2), 2);
+  assert.equal(computeStageStars(true, 1600, 1500, 0, 3), 3);
+
+  // 2. Unlock progression & Odyssey+ unlock
+  let progress = createDefaultOdysseyProgress();
+  assert.equal(isStageUnlocked(progress, 1), true);
+  assert.equal(isStageUnlocked(progress, 2), false);
+  assert.equal(progress.odysseyPlusUnlocked, false);
+
+  for (let s = 1; s <= 7; s++) {
+    progress = recordOdysseyStageResult(progress, s, 2);
+    assert.equal(isStageUnlocked(progress, s + 1), true);
+  }
+  assert.equal(getTotalOdysseyStars(progress), 14);
+  progress = recordOdysseyStageResult(progress, 8, 3, true);
+  assert.equal(progress.odysseyPlusUnlocked, true);
+  assert.equal(getTotalOdysseyStars(progress), 17);
+
+  // 3. startOdysseyStage spawns 3 starCoins, stage boss at lengthMeters, and clears cleanly with 3 stars
+  const stg8 = startOdysseyStage(createInitialState(0, 'title', 'stride'), 8);
+  assert.equal(stg8.gameMode, 'odyssey');
+  assert.equal(stg8.odysseyStage, 8);
+  assert.equal(stg8.zoneIndex, getOdysseyStage(8).biomeIndex);
+  stg8.hazardCooldown = 999;
+
+  // Trigger all 3 starCoin spawns by advancing distance
+  stg8.distance = 360;
+  stepSimulation(stg8, 1 / 60, IDLE_INPUT, rng);
+  const starCoins = stg8.pickups.filter((pk) => pk.kind === 'starCoin');
+  assert.equal(starCoins.length, 3, 'Odyssey stage must spawn all 3 Star Coins across distance thresholds');
+
+  // Collect all 3 Star Coins
+  for (const sc of starCoins) {
+    sc.x = stg8.player.x;
+    sc.y = stg8.player.y - 12;
+  }
+  stepSimulation(stg8, 1 / 60, IDLE_INPUT, rng);
+  assert.equal(stg8.runStarCoins, 3);
+  assert.ok(stg8.audioQueue.some((e) => e.type === 'starCoin'));
+
+  // Reach 450m -> spawns Omega Eclipse Stage 8 boss
+  stg8.distance = 451;
+  stepSimulation(stg8, 1 / 60, IDLE_INPUT, rng);
+  assert.ok(stg8.boss && stg8.boss.kind === 'omega', 'Reaching Stage 8 lengthMeters must spawn Omega Eclipse');
+
+  // Defeat Omega Eclipse -> Odyssey Stage 8 Clear with 3 Stars & Odyssey Crown!
+  stg8.bonusScore = 6000;
+  stg8.boss!.hp = 1;
+  stg8.boss!.x = stg8.player.x;
+  stg8.boss!.y = stg8.player.y - 16;
+  stg8.player.turboDashTimer = 1;
+  stepSimulation(stg8, 1 / 60, IDLE_INPUT, rng);
+
+  assert.equal(stg8.phase, 'gameover');
+  assert.equal(stg8.odysseyCleared, true);
+  assert.equal(stg8.omegaDefeated, true);
+  assert.equal(stg8.odysseyStarsEarned, 3);
+  assert.ok(stg8.finalRun !== null);
+  assert.equal(stg8.finalRun.odysseyCleared, true);
+  assert.equal(stg8.finalRun.omegaDefeated, true);
+  assert.equal(stg8.finalRun.odysseyStarsEarned, 3);
+
+  // 4. Run Card v6.0 Odyssey Crown, Stage + Star badge, Ghost Victory badge & LEGENDARY rarity
+  const { getCardRarity, getRunCardBadges, buildRunCardShareText } = await import('./runCard');
+  const victorySummary = { ...stg8.finalRun, ghostBeaten: true };
+  assert.equal(getCardRarity(victorySummary).rarity, 'LEGENDARY');
+  const badges = getRunCardBadges(victorySummary);
+  assert.equal(badges.odysseyCrown, true);
+  assert.equal(badges.odysseyStageLabel, 'ODYSSEY STG 8');
+  assert.equal(badges.odysseyStarsText, '★ ★ ★');
+  assert.equal(badges.ghostVictoryLabel, 'GHOST BEATEN!');
+  const shareText = buildRunCardShareText(victorySummary);
+  assert.ok(shareText.includes('ODYSSEY CROWN'));
+  assert.ok(shareText.includes('★ ★ ★'));
+  assert.ok(shareText.includes('GHOST BEATEN!'));
+});
+
+test('v6.0 Offline Ghost Replays: golden vector PS6G-AQAA6sUEAQAAAwAqFAAWjBJAIRE parity, 5Hz recording, live playback + splits, and bounded storage', () => {
+  // 1. Exact cross-platform golden vector matching Android GhostReplay.kt (#51)
+  const goldenGhost: GhostData = {
+    seed: 60101,
+    mode: 'odyssey',
+    stageOrLevel: 1,
+    hero: 'stride',
+    finalDistance: 42,
+    frames: [
+      { deltaDistStep: 20, heightStep: 0, ducking: false, special: false },
+      { deltaDistStep: 22, heightStep: 12, ducking: false, special: true },
+      { deltaDistStep: 18, heightStep: 0, ducking: true, special: false },
+    ],
+  };
+  const encodedGolden = encodeGhostCode(goldenGhost);
+  assert.equal(
+    encodedGolden,
+    'PS6G-AQAA6sUEAQAAAwAqFAAWjBJAIRE',
+    'Ghost golden vector must match Android wire format byte-for-byte',
+  );
+  assert.deepEqual(decodeGhostCode(encodedGolden), goldenGhost);
+
+  // Reject corrupted checksum & wrong prefix
+  const corrupted = encodedGolden.slice(0, -1) + (encodedGolden.endsWith('A') ? 'B' : 'A');
+  assert.equal(decodeGhostCode(corrupted), null);
+  assert.equal(decodeGhostCode('PS5G-' + encodedGolden.slice(5)), null);
+  assert.equal(decodeGhostCode(''), null);
+
+  // 2. sampleGhostPlayback interpolation & completion
+  const midSample = sampleGhostPlayback(goldenGhost, GHOST_SAMPLE_INTERVAL * 1.5);
+  assert.equal(midSample.finished, false);
+  assert.ok(midSample.distanceMeters > 4 && midSample.distanceMeters < 9);
+  assert.equal(midSample.special, true);
+  const endSample = sampleGhostPlayback(goldenGhost, 5.0);
+  assert.equal(endSample.finished, true);
+  assert.equal(endSample.distanceMeters, 42);
+
+  // 3. 5Hz Ghost recording & live Ghost playback + ghostSplitMeters + ghostBeaten
+  const rng = makeSeededRng(6004);
+  const race = startGhostRun(createInitialState(0, 'title', 'volt'), goldenGhost);
+  race.hazardCooldown = 999;
+  for (let i = 0; i < 60; i++) {
+    stepSimulation(race, 1 / 60, IDLE_INPUT, rng);
+  }
+  const recorded = buildRecordedGhost(race);
+  assert.equal(recorded.frames.length, 5, '1.0s of gameplay at 5Hz must record 5 ghost keyframes');
+  assert.equal(recorded.hero, 'volt');
+  assert.ok(race.ghostState !== null);
+  assert.ok(typeof race.ghostSplitMeters === 'number');
+
+  // Surpassing ghost finalDistance marks ghostBeaten = true
+  race.distance = 50;
+  stepSimulation(race, 1 / 60, IDLE_INPUT, rng);
+  assert.equal(race.ghostBeaten, true);
+  const hud = extractHudSnapshot(race);
+  assert.equal(hud.ghostBeaten, true);
+  assert.ok(hud.ghostState !== null);
+
+  // 4. Bounded localStorage Ghost PB persistence (8 Odyssey + 3 recent Daily keys)
+  const store = new Map<string, string>();
+  const origWindow = (globalThis as Record<string, unknown>).window;
+  (globalThis as Record<string, unknown>).window = {
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    },
+  };
+  try {
+    assert.equal(saveGhostIfBetter(getOdysseyGhostKey(1), goldenGhost), true);
+    // Worse distance does not overwrite PB
+    assert.equal(saveGhostIfBetter(getOdysseyGhostKey(1), { ...goldenGhost, finalDistance: 30 }), false);
+    // Better distance overwrites PB
+    assert.equal(saveGhostIfBetter(getOdysseyGhostKey(1), { ...goldenGhost, finalDistance: 120 }), true);
+    assert.equal(loadGhost(getOdysseyGhostKey(1))?.finalDistance, 120);
+
+    // Save 5 daily ghosts -> bounded store retains only the 3 most recent dates
+    for (const d of ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05']) {
+      saveGhostIfBetter(getDailyGhostKey(d), { ...goldenGhost, mode: 'daily', finalDistance: 99 });
+    }
+    const all = loadAllGhostCodes();
+    const dailyKeys = Object.keys(all).filter((k) => k.startsWith('daily_')).sort();
+    assert.deepEqual(dailyKeys, ['daily_2026-12-03', 'daily_2026-12-04', 'daily_2026-12-05']);
+  } finally {
+    if (origWindow === undefined) {
+      delete (globalThis as Record<string, unknown>).window;
+    } else {
+      (globalThis as Record<string, unknown>).window = origWindow;
+    }
+  }
+});
+
+test('v6.0 Chiptune Jukebox (4 new tracks + override + v6 SFX) and all 24 Achievements', () => {
+  // 1. Chiptune Jukebox tracks & override
+  const audio = new ChiptuneAudio();
+  assert.equal(JUKEBOX_TRACKS.length, 12);
+  assert.equal(audio.getMusicTrack(), 'auto');
+  audio.setBiome(7);
+  assert.equal(audio.getActiveThemeId(), 'atlantis');
+  audio.setBiome(8);
+  assert.equal(audio.getActiveThemeId(), 'clockwork');
+  audio.setBiome(9);
+  assert.equal(audio.getActiveThemeId(), 'astral');
+  audio.setOmegaBossMode(true);
+  assert.equal(audio.getActiveThemeId(), 'omegaBoss');
+  assert.equal(audio.getThemeNoteCount('omegaBoss'), 32);
+
+  // Manual Jukebox override takes precedence over dynamic biome/boss state
+  audio.setMusicTrack('atlantis');
+  assert.equal(audio.getMusicTrack(), 'atlantis');
+  assert.equal(audio.getActiveThemeId(), 'atlantis');
+  audio.setMusicTrack('auto');
+  assert.equal(audio.getActiveThemeId(), 'omegaBoss');
+
+  // Playing all 4 new v6.0 SFX drains queue safely in headless Node
+  const events = [
+    { type: 'grind' as const },
+    { type: 'starCoin' as const, count: 2 },
+    { type: 'wind' as const, direction: -1 as const },
+    { type: 'victory' as const },
+  ];
+  audio.playEvents(events);
+  assert.equal(events.length, 0);
+
+  // 2. All 24 Achievements incl. 8 new v6.0 trophies
+  assert.equal(ACHIEVEMENTS_CATALOG.length, 24);
+  const shop = createDefaultShopState();
+  const { next, newlyUnlocked } = evaluateAchievements(createDefaultAchievementsState(), shop, {
+    score: 8000,
+    distance: 900,
+    coins: 120,
+    stomps: 10,
+    level: 8,
+    bossesDefeated: 3,
+    isHardcore: false,
+    isStormOrRain: false,
+    isWinter: false,
+    grindMeters: 160,
+    windGustsSurvived: 5,
+    krakenDefeated: true,
+    automatonDefeated: true,
+    omegaDefeated: true,
+    odysseyTotalStars: 18,
+    ghostBeaten: true,
+  });
+
+  const expectedV6Ids = [
+    'atlantisDiver',
+    'railGrinder',
+    'windWalker',
+    'krakenSlayer',
+    'chronoBreaker',
+    'omegaVanquisher',
+    'odysseyMaster',
+    'ghostRacer',
+  ];
+  for (const id of expectedV6Ids) {
+    assert.ok(next.unlockedIds.includes(id), `v6.0 achievement '${id}' must unlock`);
+    assert.ok(newlyUnlocked.some((a) => a.id === id), `v6.0 achievement '${id}' must be in newlyUnlocked`);
+  }
+  const omegaClaim = claimAchievementReward(next, 'omegaVanquisher');
+  assert.equal(omegaClaim.rewardCoins, 350);
+});
+
+
+test('v6.0 Odyssey+ Remix uses Android-parity seed offset (+10000) and ghost round-trips into Remix', () => {
+  const stageDef = getOdysseyStage(3);
+  const remixRun = startOdysseyStage(createInitialState(0, 'title', 'stride'), 3, undefined, true);
+  assert.equal(remixRun.odysseyRemix, true);
+  assert.equal(remixRun.ghostSeed, (stageDef.seed + 10000) >>> 0);
+  const normalRun = startOdysseyStage(createInitialState(0, 'title', 'stride'), 3);
+  assert.equal(normalRun.odysseyRemix, false);
+  assert.equal(normalRun.ghostSeed, stageDef.seed >>> 0);
+
+  const remixGhost: GhostData = {
+    seed: stageDef.seed + 10000,
+    mode: 'odyssey',
+    stageOrLevel: 3,
+    hero: 'stride',
+    finalDistance: 10,
+    frames: [],
+  };
+  const race = startGhostRun(createInitialState(0, 'title', 'stride'), remixGhost);
+  assert.equal(race.odysseyRemix, true, 'Remix ghost codes must relaunch Odyssey+ Remix');
+  assert.equal(race.ghostSeed, (stageDef.seed + 10000) >>> 0);
+  const plainRace = startGhostRun(createInitialState(0, 'title', 'stride'), {
+    ...remixGhost,
+    seed: stageDef.seed,
+  });
+  assert.equal(plainRace.odysseyRemix, false);
+  assert.equal(plainRace.ghostSeed, stageDef.seed >>> 0);
+});

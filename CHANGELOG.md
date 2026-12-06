@@ -2,7 +2,13 @@
 
 All notable milestones and updates for **Pixel Stride** are documented here.
 
-## [v5.0.0] — Current Stable Release (Relic Rush — Android + Web Lockstep)
+## [v6.0.0] — Current Stable Release (World Odyssey — Android + Web Lockstep)
+- **3 New Worlds & Traversal Mechanics (Android + Web):** Added **Sunken Atlantis**, **Clockwork Skyship**, and **Astral Citadel** (identical palettes on both platforms) with Moving Platforms, Zip-Rails, Bubble Geysers, Wind Gusts, and Returning Gear-Saws — all procedurally drawn with zero binary assets.
+- **Odyssey Campaign & Omega Eclipse (Android + Web):** A world-map campaign across 8 handcrafted stages with 3 Star Coins each, 1–3 star ratings, an unlockable **Odyssey+ Remix** (seed offset `+10000`, identical cross-platform), and the 3-phase final boss **Omega Eclipse**.
+- **Offline Ghost Replays (`PS6G-`) (Android + Web):** 5Hz ghost recording with live silhouette playback, split meters, and checksummed Base64URL ghost codes verified byte-for-byte between Kotlin and TypeScript (including Odyssey+ Remix ghosts).
+- **Chiptune Jukebox, 24 Achievements & Tests:** 4 new procedural chiptune tracks with an in-game Jukebox, Trophy Room expanded to 24 achievements (4 pages), new `OdysseyCampaignTest`/`GhostReplayTest` Android suites (76 JVM tests) and 54 Web tests.
+
+## [v5.0.0] — Relic Rush (Android + Web Lockstep)
 - **Roguelike Mid-Run Relic Draft (Android + Web):** Defeating any Mini-Boss now opens a deterministic 3-card **Relic Draft** (`12` unique run-only Relics including *Vampiric Boots*, *Chain Lightning*, *Zero-G Thrusters*, *Midas Magnet*, *Glass Cannon*, *Chrono Shield*, *Shockwave Slam*, and more), displayed live in the HUD and stamped onto exported `640×900` Run Card PNGs.
 - **New Movement Tech — Air Dash & Ground Slam (Android + Web):** Trigger **Air Dash** via Swipe-Right, optional `DASH` touch button, `Shift` / `X`, or Gamepad `R1`/`X` for a zero-gravity burst with custom chiptune SFX & haptics; fast-fall from height to unleash a **Ground Slam** shockwave that auto-stomps nearby Hoppers, shatters crumbling platforms, and deals `2×` damage to grounded bosses.
 - **8 Playable Heroes, 6 Pets & Hero Creator v2 (Android + Web):** Brought **Shadow Ninja**, **Astro Bot**, and **Level 5: Cyber Neon Skyway** to Web for full cross-platform parity, added **Volt Spark** (`Shock Dash`) and **Terra Golem** (`Heavy Slam`, 4 HP), added **Cyber Cat** (parries boss orbs every 14s) and **Solar Phoenix** (spawns Flame Orbs every 18s), upgraded **Hero Creator v2** with selectable passive perks, 4 victory emotes, and 4 new career-unlocked palettes, and expanded the Trophy Room to **16 Achievements**.

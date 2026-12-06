@@ -138,18 +138,22 @@ internal class WorldRenderer(
         val isWet = wx == WeatherCondition.RAIN || wx == WeatherCondition.STORM
         val isSnow = winterTheme || christmasTheme || wx == WeatherCondition.SNOW
         val isEmbers = !isWet && !isSnow && wx != WeatherCondition.FOG && biome.weather == "embers"
+        val isBubbles = !isWet && !isSnow && wx != WeatherCondition.FOG && biome.weather == "bubbles"
 
         parallax.drawSkyAndParallax(c, engine, biome, isPortrait, worldLeft, worldTop, worldRight)
         drawGround(c, engine, biome, wx, isWet, isSnow, worldLeft, worldRight, worldBottom)
         drawBestDistanceFlag(c, engine, worldLeft, worldRight)
+        drawGeysers(c, engine)
         drawPlatforms(c, engine, biome, christmasTheme, isWet, isSnow)
         drawCollectibles(c, engine)
         drawHazards(c, engine, christmasTheme, worldLeft, worldRight)
         drawBossAndProjectiles(c, engine)
         drawPet(c, engine)
+        drawGhostRunner(c, engine)
         drawHero(c, engine)
         drawParticlesAndPopups(c, engine)
-        drawForegroundWeather(c, engine, wx, isWet, isSnow, isEmbers, worldLeft, worldTop, worldRight)
+        drawWindGusts(c, engine, worldLeft, worldTop, worldRight)
+        drawForegroundWeather(c, engine, wx, isWet, isSnow, isEmbers, isBubbles, worldLeft, worldTop, worldRight)
     }
 
     private fun drawGround(
@@ -287,6 +291,56 @@ internal class WorldRenderer(
         c.drawText(label, flagX, poleTop - 7f, displayPaint)
     }
 
+    private fun drawGeysers(c: Canvas, engine: GameEngine) {
+        if (engine.geysers.isEmpty()) return
+        val paint = ui.paint
+        val groundY = engine.groundY
+        for (i in 0 until engine.geysers.size) {
+            val g = engine.geysers[i]
+            val gx = g.x.roundToInt().toFloat()
+            val gw = g.width
+            // Seafloor vent nozzle embedded at ground line
+            paint.color = 0xFF0A1628.toInt()
+            c.drawRect(gx - 2f, groundY - 4f, gx + gw + 2f, groundY + 3f, paint)
+            paint.color = 0xFF286884.toInt()
+            c.drawRect(gx, groundY - 3f, gx + gw, groundY + 2f, paint)
+            paint.color = if (g.active) 0xFF78FFF4.toInt() else 0xFF48B8C8.toInt()
+            c.drawRect(gx + 3f, groundY - 4f, gx + gw - 3f, groundY - 1f, paint)
+
+            if (g.active) {
+                // Rising cyan bubble updraft column
+                val colH = 116f
+                val colTop = groundY - colH
+                paint.color = Color.argb(56, 72, 240, 232)
+                c.drawRect(gx + 2f, colTop, gx + gw - 2f, groundY - 3f, paint)
+                paint.color = Color.argb(92, 168, 255, 250)
+                c.drawRect(gx + 6f, colTop + 6f, gx + gw - 6f, groundY - 3f, paint)
+                // Animated rising pixel bubble rings & upward draft streaks
+                for (b in 0 until 7) {
+                    val prog = (engine.elapsed * 2.6f + b * 0.145f + i * 0.23f) % 1f
+                    val by = (groundY - 6f - prog * (colH - 8f)).roundToInt().toFloat()
+                    val sway = (sin(engine.elapsed * 8f + b * 1.7f) * 3f).roundToInt().toFloat()
+                    val bx = (gx + 4f + ((b * 7) % (gw.toInt() - 8).coerceAtLeast(4)) + sway).roundToInt().toFloat()
+                    val sz = if (b % 2 == 0) 4f else 3f
+                    paint.color = Color.argb(210, 136, 252, 248)
+                    c.drawRect(bx, by, bx + sz, by + sz, paint)
+                    paint.color = 0xFFFFFFFF.toInt()
+                    c.drawRect(bx + 1f, by + 1f, bx + 2f, by + 2f, paint)
+                }
+            } else {
+                // Subtle vent ripples while recharging
+                for (r in 0 until 3) {
+                    val prog = (engine.elapsed * 1.4f + r * 0.33f) % 1f
+                    val ry = (groundY - 5f - prog * 18f).roundToInt().toFloat()
+                    val rx = (gx + 5f + r * ((gw - 12f) * 0.5f)).roundToInt().toFloat()
+                    val a = ((1f - prog) * 145f).toInt().coerceIn(0, 255)
+                    paint.color = Color.argb(a, 120, 248, 240)
+                    c.drawRect(rx, ry, rx + 2f, ry + 2f, paint)
+                }
+            }
+        }
+    }
+
     private fun drawPlatforms(
         c: Canvas,
         engine: GameEngine,
@@ -305,6 +359,65 @@ internal class WorldRenderer(
             }
             val px = plat.x.roundToInt().toFloat() + shakeX
             val py = plat.y.roundToInt().toFloat()
+
+            if (plat.kind == PlatformKind.MOVING) {
+                val pulse = ((engine.elapsed * 8f).toInt() % 2) == 0
+                val glowCol = if (pulse) 0xFF78F4FF.toInt() else 0xFF38C8E8.toInt()
+                // Subtle underside thruster glow
+                paint.color = Color.argb(95, 88, 232, 255)
+                c.drawRect(px + 6f, py + plat.height, px + plat.width - 6f, py + plat.height + 3f, paint)
+                // Dark outline + metallic body
+                paint.color = 0xFF101428.toInt()
+                c.drawRect(px - 1f, py - 1f, px + plat.width + 1f, py + plat.height + 1f, paint)
+                paint.color = 0xFF283864.toInt()
+                c.drawRect(px, py, px + plat.width, py + plat.height, paint)
+                paint.color = glowCol
+                c.drawRect(px, py, px + plat.width, py + 2.5f, paint)
+                // Glowing chevron end-caps indicating moving platform
+                val chevCol = if (pulse) 0xFFFFE868.toInt() else 0xFF78F4FF.toInt()
+                paint.color = chevCol
+                // Left chevron "<"
+                c.drawRect(px + 2f, py + 4f, px + 4f, py + 6f, paint)
+                c.drawRect(px + 4f, py + 3f, px + 6f, py + 4f, paint)
+                c.drawRect(px + 4f, py + 6f, px + 6f, py + 7f, paint)
+                // Right chevron ">"
+                val rxEnd = px + plat.width - 2f
+                c.drawRect(rxEnd - 2f, py + 4f, rxEnd, py + 6f, paint)
+                c.drawRect(rxEnd - 4f, py + 3f, rxEnd - 2f, py + 4f, paint)
+                c.drawRect(rxEnd - 4f, py + 6f, rxEnd - 2f, py + 7f, paint)
+                // Center glowing energy core dots
+                val midX = px + plat.width * 0.5f
+                paint.color = 0xFFFFFFFF.toInt()
+                c.drawRect(midX - 5f, py + 4f, midX - 2f, py + 6f, paint)
+                c.drawRect(midX + 2f, py + 4f, midX + 5f, py + 6f, paint)
+                continue
+            }
+
+            if (plat.kind == PlatformKind.ZIP_RAIL) {
+                val activeGrind = engine.grinding && engine.activeRailId == plat.id
+                // Overhead brass/neon grind rail + end pylons
+                paint.color = 0xFF121020.toInt()
+                c.drawRect(px - 2f, py - 2f, px + plat.width + 2f, py + plat.height + 2f, paint)
+                // Brass rail bar
+                paint.color = if (activeGrind) 0xFFFFF498.toInt() else 0xFFE8B444.toInt()
+                c.drawRect(px, py, px + plat.width, py + 2.5f, paint)
+                // Neon cyan grind conduit underneath
+                paint.color = if (activeGrind) 0xFF78FFF8.toInt() else 0xFF38C8E8.toInt()
+                c.drawRect(px + 2f, py + 2.5f, px + plat.width - 2f, py + plat.height - 1f, paint)
+                // End-cap brass brackets
+                paint.color = 0xFF9C5C24.toInt()
+                c.drawRect(px - 1f, py - 2f, px + 4f, py + plat.height + 2f, paint)
+                c.drawRect(px + plat.width - 4f, py - 2f, px + plat.width + 1f, py + plat.height + 2f, paint)
+                // Scrolling energy pulse nodes along the rail
+                val pulseShift = ((engine.elapsed * 42f).toInt() % 18).toFloat()
+                paint.color = 0xFFFFFFFF.toInt()
+                var nx = px + 4f + pulseShift
+                while (nx < px + plat.width - 6f) {
+                    c.drawRect(nx, py + 1f, nx + 4f, py + 2.5f, paint)
+                    nx += 18f
+                }
+                continue
+            }
 
             if (plat.kind == PlatformKind.SPRING) {
                 val bounceLift = if (plat.springAnimTimer > 0f) {
@@ -451,6 +564,17 @@ internal class WorldRenderer(
                 val glowA = (44f + 30f * sin(engine.elapsed * 6f + col.bobPhase)).toInt().coerceIn(20, 90)
                 paint.color = Color.argb(glowA, 255, 224, 92)
                 c.drawRect(cx - 2f, drawY - 2f, cx + 17f, drawY + 17f, paint)
+            } else if (col.type == CollectibleType.STAR_COIN) {
+                val glowA = (62f + 42f * sin(engine.elapsed * 8f + col.bobPhase)).toInt().coerceIn(28, 120)
+                paint.color = Color.argb(glowA, 255, 232, 92)
+                c.drawRect(cx - 3f, drawY - 3f, cx + 19f, drawY + 18f, paint)
+                if (((engine.elapsed * 10f + i).toInt() % 2) == 0) {
+                    paint.color = 0xFFFFFFFF.toInt()
+                    c.drawRect(cx - 2f, drawY - 2f, cx + 1f, drawY, paint)
+                    c.drawRect(cx + 15f, drawY + 14f, cx + 18f, drawY + 16f, paint)
+                }
+                PixelSprites.drawCollectible(c, col.type, cx - 1f, drawY - 1f, 1.35f, col.bobPhase)
+                continue
             }
             PixelSprites.drawCollectible(c, col.type, cx, drawY, 1.25f, col.bobPhase)
         }
@@ -549,12 +673,45 @@ internal class WorldRenderer(
         val paint = ui.paint
         val groundY = engine.groundY
 
-        // 10. Active Mini-Boss (ground shadow + enraged/telegraph aura + flashing "!" badge + 2x pixel sprite)
+        // 10. Active Mini-Boss (ground shadow + Omega 3-phase aura + enraged/telegraph aura + flashing "!" badge + 2x pixel sprite)
         engine.activeBoss?.let { boss ->
             val bx = boss.x.roundToInt().toFloat()
             val by = boss.y.roundToInt().toFloat()
             paint.color = Color.argb(115, 12, 14, 30)
             c.drawRect(bx + 4f, groundY - 2f, bx + boss.width - 4f, groundY + 2f, paint)
+
+            // OMEGA ECLIPSE 3-phase escalating cosmic aura & orbiting shards
+            if (boss.kind == BossKind.OMEGA_ECLIPSE) {
+                val bCx = bx + boss.width * 0.5f
+                val bCy = by + boss.height * 0.5f
+                val phase = boss.omegaPhase.coerceIn(1, 3)
+                val auraR = 20f + phase * 4f + sin(engine.elapsed * (5f + phase * 2.5f)) * 2.5f
+                val auraCol = when (phase) {
+                    3 -> Color.argb(92, 255, 224, 104)
+                    2 -> Color.argb(78, 255, 88, 216)
+                    else -> Color.argb(66, 136, 72, 232)
+                }
+                paint.color = auraCol
+                c.drawRect(bCx - auraR, bCy - auraR, bCx + auraR, bCy + auraR, paint)
+                if (phase >= 2) {
+                    val innerR = auraR * 0.72f
+                    paint.color = if (phase == 3) Color.argb(120, 255, 92, 216) else Color.argb(85, 120, 244, 255)
+                    c.drawRect(bCx - innerR, bCy - innerR, bCx + innerR, bCy + innerR, paint)
+                }
+                val moteCount = phase * 2
+                val spinSpeed = 3.2f + phase * 1.6f
+                for (m in 0 until moteCount) {
+                    val a = engine.elapsed * spinSpeed + m * (2f * PI.toFloat() / moteCount)
+                    val mx = (bCx + cos(a) * (auraR + 2f)).roundToInt().toFloat()
+                    val my = (bCy + sin(a) * (auraR * 0.85f)).roundToInt().toFloat()
+                    paint.color = when {
+                        phase == 3 && m % 2 == 0 -> 0xFFFFFFFF.toInt()
+                        m % 2 == 0 -> 0xFFFFE868.toInt()
+                        else -> 0xFF78F4FF.toInt()
+                    }
+                    c.drawRect(mx - 2f, my - 2f, mx + 2f, my + 2f, paint)
+                }
+            }
 
             if (boss.enraged) {
                 val pulse = if (((engine.elapsed * 14f).toInt() % 2) == 0) 115 else 72
@@ -593,6 +750,9 @@ internal class WorldRenderer(
             c.drawRect(barX, barY, barX + barW, barY + 5f, paint)
             paint.color = when {
                 boss.kind == BossKind.FROST_KRAMPUS -> 0xFF78E8FF.toInt()
+                boss.kind == BossKind.ABYSS_KRAKEN -> 0xFF58F8E8.toInt()
+                boss.kind == BossKind.CHRONO_AUTOMATON -> 0xFFFFE05C.toInt()
+                boss.kind == BossKind.OMEGA_ECLIPSE -> if (boss.omegaPhase >= 3) 0xFFFFE868.toInt() else 0xFFFF58D8.toInt()
                 boss.enraged -> 0xFFFF38C8.toInt()
                 else -> 0xFFFF4868.toInt()
             }
@@ -600,13 +760,32 @@ internal class WorldRenderer(
             c.drawRect(barX + 1f, barY + 1f, barX + 1f + (barW - 2f) * fill, barY + 4f, paint)
         }
 
-        // 10b. Enraged Boss Energy Orb Projectiles (icy frost ornaments for Frost Krampus!)
+        // 10b. Boss Projectiles (spinning brass gear-saws when returning, icy frost ornaments for Krampus, plasma orbs otherwise)
         val krampusActive = engine.activeBoss?.kind == BossKind.FROST_KRAMPUS
         for (i in 0 until engine.bossProjectiles.size) {
             val proj = engine.bossProjectiles[i]
             val px = proj.x.roundToInt().toFloat()
             val py = proj.y.roundToInt().toFloat()
             val half = (proj.size * 0.5f).roundToInt().toFloat()
+            if (proj.returning) {
+                val spinAngle = ((engine.elapsed * 420f) + i * 45f) % 360f
+                c.save()
+                c.translate(px, py)
+                c.rotate(spinAngle)
+                val toothR = half + 2.5f
+                paint.color = 0xFF14101C.toInt()
+                c.drawRect(-toothR - 1f, -2.5f, toothR + 1f, 2.5f, paint)
+                c.drawRect(-2.5f, -toothR - 1f, 2.5f, toothR + 1f, paint)
+                c.drawRect(-half - 1f, -half - 1f, half + 1f, half + 1f, paint)
+                paint.color = if (proj.reversed) 0xFFFF7838.toInt() else 0xFFE8B444.toInt()
+                c.drawRect(-toothR, -1.5f, toothR, 1.5f, paint)
+                c.drawRect(-1.5f, -toothR, 1.5f, toothR, paint)
+                c.drawRect(-half, -half, half, half, paint)
+                paint.color = if (proj.reversed) 0xFFFFF4A8.toInt() else 0xFF58F0FF.toInt()
+                c.drawRect(-2f, -2f, 2f, 2f, paint)
+                c.restore()
+                continue
+            }
             val blinkOrb = ((engine.elapsed * 20f).toInt() % 2) == 0
             paint.color = 0xFF121324.toInt()
             c.drawRect(px - half - 1f, py - half - 1f, px + half + 1f, py + half + 1f, paint)
@@ -699,6 +878,60 @@ internal class WorldRenderer(
             c.drawRect(tx - 5f, ty - 1.5f, tx + 5f, ty + 1.5f, paint)
             c.drawRect(tx - 1.5f, ty - 5f, tx + 1.5f, ty + 5f, paint)
         }
+    }
+
+    private fun drawGhostRunner(c: Canvas, engine: GameEngine) {
+        if (!engine.ghostVisible || engine.phase != GamePhase.PLAYING) return
+        val paint = ui.paint
+        val displayPaint = ui.displayPaint
+        val spriteScale = 1.35f
+        val onGround = engine.ghostFeetY >= engine.groundY - 2f
+        val frame = PixelSprites.heroFrame(
+            hero = engine.hero,
+            onGround = onGround,
+            ducking = engine.ghostDucking,
+            animTime = engine.elapsed,
+            custom = engine.customHero,
+        )
+        val spriteW = frame[0].length * spriteScale
+        val spriteH = frame.size * spriteScale
+        val gx = (engine.ghostScreenX - 1f).roundToInt().toFloat()
+        val gy = (engine.ghostFeetY - spriteH).roundToInt().toFloat()
+        val gCx = gx + spriteW * 0.5f
+
+        // Translucent cyan shadow on ground
+        paint.color = Color.argb(65, 88, 240, 255)
+        c.drawRect(gCx - 7f, engine.groundY - 1f, gCx + 7f, engine.groundY + 1f, paint)
+
+        // Subtle cyan dash/grind streaks when ghost is in a special state
+        if (engine.ghostSpecial) {
+            paint.color = Color.argb(105, 88, 240, 255)
+            c.drawRect(gx - 14f, gy + spriteH * 0.35f, gx - 2f, gy + spriteH * 0.35f + 2f, paint)
+            c.drawRect(gx - 10f, gy + spriteH * 0.65f, gx - 1f, gy + spriteH * 0.65f + 2f, paint)
+        }
+
+        // Translucent cyan ghost silhouette (direct bitmap alpha = 115, zero saveLayerAlpha!)
+        PixelSprites.drawGhostHero(
+            canvas = c,
+            hero = engine.hero,
+            x = gx,
+            y = gy,
+            scale = spriteScale,
+            onGround = onGround,
+            ducking = engine.ghostDucking,
+            animTime = engine.elapsed,
+            custom = engine.customHero,
+            alpha = 115,
+        )
+
+        // Tiny crisp "GHOST" pixel tag above silhouette
+        val tagY = gy - 4f
+        paint.color = Color.argb(150, 10, 18, 36)
+        c.drawRect(gCx - 12f, tagY - 6f, gCx + 12f, tagY + 1f, paint)
+        displayPaint.textAlign = Paint.Align.CENTER
+        displayPaint.textSize = 4.5f
+        displayPaint.color = 0xFF78F4FF.toInt()
+        c.drawText("GHOST", gCx, tagY - 1f, displayPaint)
     }
 
     private fun drawHero(c: Canvas, engine: GameEngine) {
@@ -989,6 +1222,25 @@ internal class WorldRenderer(
             c.drawRect(pCx + pulse - 2f, pCy - 2f, pCx + pulse, pCy + 2f, paint)
             c.drawRect(pCx - 2f, pCy - pulse, pCx + 2f, pCy - pulse + 2f, paint)
         }
+
+        // Zip-Rail bright golden/cyan grind sparks streaming from hero feet
+        if (engine.grinding) {
+            val feetY = (engine.playerY + pH).roundToInt().toFloat()
+            val feetX = (engine.playerX + 6f).roundToInt().toFloat()
+            paint.color = 0xFFFFFFFF.toInt()
+            c.drawRect(feetX - 2f, feetY - 2f, feetX + 4f, feetY + 1f, paint)
+            for (s in 0 until 5) {
+                val spProg = (engine.elapsed * 14f + s * 0.21f) % 1f
+                val sx = (feetX - spProg * (14f + s * 3f)).roundToInt().toFloat()
+                val sy = (feetY - 1f - sin(spProg * PI.toFloat()) * (4f + (s % 3) * 2.5f)).roundToInt().toFloat()
+                paint.color = when (s % 3) {
+                    0 -> 0xFFFFF498.toInt()
+                    1 -> 0xFF78FFF8.toInt()
+                    else -> 0xFFFFB838.toInt()
+                }
+                c.drawRect(sx, sy, sx + 2f, sy + 2f, paint)
+            }
+        }
     }
 
     private fun drawParticlesAndPopups(c: Canvas, engine: GameEngine) {
@@ -1016,6 +1268,42 @@ internal class WorldRenderer(
         }
     }
 
+    private fun drawWindGusts(
+        c: Canvas,
+        engine: GameEngine,
+        worldLeft: Float,
+        worldTop: Float,
+        worldRight: Float,
+    ) {
+        val dir = engine.windDirection
+        if (dir == 0 || (engine.windActiveTimer <= 0f && engine.windTelegraphTimer <= 0f)) return
+        val paint = ui.paint
+        val groundY = engine.groundY
+        val spanW = (worldRight - worldLeft).coerceAtLeast(80f)
+        val spanY = (groundY - worldTop - 14f).coerceAtLeast(60f)
+        val isActive = engine.windActiveTimer > 0f
+        val count = if (isActive) 22 else 9
+        val speed = if (isActive) 340f else 110f
+        val baseAlpha = if (isActive) 165 else 78
+        val streakLen = if (isActive) 26f else 12f
+        for (i in 0 until count) {
+            val rawX = i * 43f + dir * engine.elapsed * (speed + (i % 4) * 32f)
+            val wx = worldLeft + (((rawX % spanW) + spanW) % spanW)
+            val wy = worldTop + 12f + ((i * 31f + (i % 3) * 7f) % spanY)
+            val wxi = wx.roundToInt().toFloat()
+            val wyi = wy.roundToInt().toFloat()
+            val len = streakLen + (i % 3) * 8f
+            val col = when {
+                dir > 0 && i % 2 == 0 -> Color.argb(baseAlpha, 120, 248, 255)
+                dir > 0 -> Color.argb(baseAlpha, 120, 240, 168)
+                i % 2 == 0 -> Color.argb(baseAlpha, 255, 168, 88)
+                else -> Color.argb(baseAlpha, 255, 108, 128)
+            }
+            paint.color = col
+            c.drawRect(wxi, wyi, wxi + len, wyi + (if (isActive && i % 3 == 0) 2f else 1f), paint)
+        }
+    }
+
     private fun drawForegroundWeather(
         c: Canvas,
         engine: GameEngine,
@@ -1023,6 +1311,7 @@ internal class WorldRenderer(
         isWet: Boolean,
         isSnow: Boolean,
         isEmbers: Boolean,
+        isBubbles: Boolean,
         worldLeft: Float,
         worldTop: Float,
         worldRight: Float,
@@ -1086,6 +1375,20 @@ internal class WorldRenderer(
                     val ey = worldTop + ((((i * 37f - engine.elapsed * (28f + (i % 4) * 12f)) % spanY) + spanY) % spanY)
                     paint.color = if (i % 2 == 0) 0xFFFFE05C.toInt() else 0xFFFF6828.toInt()
                     c.drawRect(ex.roundToInt().toFloat(), ey.roundToInt().toFloat(), ex.roundToInt() + 2f, ey.roundToInt() + 2f, paint)
+                }
+            }
+            isBubbles -> {
+                for (i in 0 until 26) {
+                    val sway = sin(engine.elapsed * 2.4f + i * 1.1f) * 5f
+                    val bx = worldLeft + ((((i * 49f + sway - engine.elapsed * (14f + (i % 3) * 6f)) % spanW) + spanW) % spanW)
+                    val by = worldTop + ((((i * 33f - engine.elapsed * (22f + (i % 4) * 9f)) % spanY) + spanY) % spanY)
+                    val bxi = bx.roundToInt().toFloat()
+                    val byi = by.roundToInt().toFloat()
+                    val sz = if (i % 3 == 0) 4f else 3f
+                    paint.color = Color.argb(128, 120, 248, 240)
+                    c.drawRect(bxi, byi, bxi + sz, byi + sz, paint)
+                    paint.color = Color.argb(215, 232, 255, 255)
+                    c.drawRect(bxi + 1f, byi + 1f, bxi + 2f, byi + 2f, paint)
                 }
             }
         }

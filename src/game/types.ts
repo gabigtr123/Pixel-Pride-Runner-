@@ -1,7 +1,9 @@
 import type { ChallengeSpec } from './challenge';
+import type { GhostData, GhostKeyframe, GhostSample } from './ghost';
 import type { RelicId } from './relics';
 
 export type { ChallengeSpec } from './challenge';
+export type { GhostData, GhostKeyframe, GhostSample } from './ghost';
 export type { RelicId } from './relics';
 
 export type GamePhase = 'title' | 'playing' | 'paused' | 'perkDraft' | 'gameover';
@@ -45,9 +47,17 @@ export type BoosterId = 'headStart' | 'shieldPack' | 'doublePotion';
 
 export type PetId = 'none' | 'fox' | 'owl' | 'dragon' | 'reindeer' | 'cyberCat' | 'phoenix';
 
-export type GameMode = 'endless' | 'daily' | 'hardcore' | 'bossRush';
+export type GameMode = 'endless' | 'daily' | 'hardcore' | 'bossRush' | 'odyssey';
 
-export type BossKind = 'beetle' | 'golem' | 'drone' | 'wyrm' | 'krampus';
+export type BossKind =
+  | 'beetle'
+  | 'golem'
+  | 'drone'
+  | 'wyrm'
+  | 'krampus'
+  | 'kraken'
+  | 'automaton'
+  | 'omega';
 
 export interface BossProjectile {
   id: number;
@@ -55,6 +65,8 @@ export interface BossProjectile {
   y: number;
   vx: number;
   size: number;
+  returning?: boolean;
+  age?: number;
 }
 
 export interface BossEntity {
@@ -93,12 +105,27 @@ export type HazardKind = 'spike' | 'hopper' | 'swooper' | 'flame';
 export type PickupKind =
   | 'coin'
   | 'gift'
+  | 'starCoin'
   | 'shield'
   | 'heart'
   | 'magnet'
   | 'doubleScore'
   | 'slowMo'
   | 'turboDash';
+
+export type MusicTrackId =
+  | 'auto'
+  | 'highlands'
+  | 'canyon'
+  | 'starlight'
+  | 'peaks'
+  | 'cyber'
+  | 'atlantis'
+  | 'clockwork'
+  | 'astral'
+  | 'xmas'
+  | 'boss'
+  | 'omegaBoss';
 
 export type AudioEvent =
   | { type: 'jump'; pitchScale: number }
@@ -109,6 +136,10 @@ export type AudioEvent =
   | { type: 'slam' }
   | { type: 'relic' }
   | { type: 'coin'; combo: number }
+  | { type: 'starCoin'; count: number }
+  | { type: 'grind' }
+  | { type: 'wind'; direction: -1 | 1 }
+  | { type: 'victory' }
   | { type: 'powerup'; kind: 'shield' | 'heart' | 'magnet' | 'doubleScore' | 'slowMo' | 'turboDash' }
   | { type: 'stomp' }
   | { type: 'telegraph' }
@@ -174,9 +205,10 @@ export interface PlayerState {
   smokeDashTimer: number;
   emoteTimer: number;
   activeEmote: EmoteId | null;
+  grinding: boolean;
 }
 
-export type PlatformKind = 'solid' | 'spring' | 'crumbling';
+export type PlatformKind = 'solid' | 'spring' | 'crumbling' | 'moving' | 'zipRail';
 
 export interface PlatformEntity {
   id: number;
@@ -190,6 +222,21 @@ export interface PlatformEntity {
   collapsed?: boolean;
   fallVy?: number;
   springAnimTimer?: number;
+  originX?: number;
+  originY?: number;
+  patrolAxis?: 'x' | 'y';
+  patrolAmp?: number;
+  patrolSpeed?: number;
+  patrolPhase?: number;
+}
+
+export interface GeyserEntity {
+  id: number;
+  x: number;
+  width: number;
+  height: number;
+  phaseTimer: number;
+  active: boolean;
 }
 
 export interface HazardEntity {
@@ -268,7 +315,7 @@ export interface BiomePalette {
   dirtMain: string;
   dirtDark: string;
   dirtAccent: string;
-  weather?: 'snow' | 'embers';
+  weather?: 'snow' | 'embers' | 'bubbles';
 }
 
 export interface RunSnapshot {
@@ -282,6 +329,9 @@ export interface RunSnapshot {
   level: number;
   bossesDefeated: number;
   krampusDefeated?: boolean;
+  krakenDefeated?: boolean;
+  automatonDefeated?: boolean;
+  omegaDefeated?: boolean;
   christmasTheme?: boolean;
   gameMode: GameMode;
   isNewBest: boolean;
@@ -290,6 +340,16 @@ export interface RunSnapshot {
   slamKos?: number;
   challengeCode?: string;
   challengeBeaten?: boolean;
+  odysseyStage?: number;
+  odysseyRemix?: boolean;
+  odysseyCleared?: boolean;
+  odysseyStarsEarned?: number;
+  runStarCoins?: number;
+  runGrindMeters?: number;
+  runWindGustsSurvived?: number;
+  ghostCode?: string;
+  ghostBeaten?: boolean;
+  ghostSplitMeters?: number | null;
 }
 
 export type FinalRunSummary = RunSnapshot;
@@ -314,6 +374,10 @@ export interface HudSnapshot {
   dashCooldown: number;
   dashMaxCooldown: number;
   dashReady: boolean;
+  grinding: boolean;
+  windDirection: -1 | 0 | 1;
+  windTelegraphTimer: number;
+  windActiveTimer: number;
   activeRelics: RelicId[];
   pendingRelicChoices: RelicId[];
   activeChallenge: ChallengeSpec | null;
@@ -327,6 +391,20 @@ export interface HudSnapshot {
   bossName: string | null;
   bossHp: number;
   bossMaxHp: number;
+  omegaDefeated: boolean;
+  omegaPhase: 0 | 1 | 2 | 3;
+  odysseyLoop: number;
+  odysseyStage: number | null;
+  odysseyRemix: boolean;
+  odysseyCleared: boolean;
+  odysseyStarsEarned: number;
+  runStarCoins: number;
+  runGrindMeters: number;
+  runWindGustsSurvived: number;
+  activeGhost: GhostData | null;
+  ghostState: GhostSample | null;
+  ghostSplitMeters: number | null;
+  ghostBeaten: boolean;
   finalRun: RunSnapshot | null;
 }
 
@@ -346,6 +424,11 @@ export interface GameState {
   bossProjectiles: BossProjectile[];
   bossesDefeated: number;
   krampusDefeated: boolean;
+  krakenDefeated: boolean;
+  automatonDefeated: boolean;
+  omegaDefeated: boolean;
+  omegaPhase: 0 | 1 | 2 | 3;
+  odysseyLoop: number;
   bossRushCooldown: number;
   activeRelics: RelicId[];
   pendingRelicChoices: RelicId[];
@@ -353,12 +436,36 @@ export interface GameState {
   vampiricStompCounter: number;
   runDashes: number;
   runSlamKos: number;
+  runStarCoins: number;
+  runGrindMeters: number;
+  runWindGustsSurvived: number;
   voltArcTimer: number;
   voltArcTargetX: number;
   voltArcTargetY: number;
   activeChallenge?: ChallengeSpec | null;
   challengeBeaten: boolean;
   challengeSeed: number | null;
+  windDirection: -1 | 0 | 1;
+  windTelegraphTimer: number;
+  windActiveTimer: number;
+  windCooldown: number;
+  geysers: GeyserEntity[];
+  geyserCooldown: number;
+  odysseyStage: number | null;
+  odysseyRemix: boolean;
+  odysseyCleared: boolean;
+  odysseyStarsEarned: number;
+  odysseyHitsTaken: number;
+  odysseyStarCoinSpawnsDone: number;
+  odysseyBossSpawned: boolean;
+  activeGhost: GhostData | null;
+  ghostState: GhostSample | null;
+  ghostSplitMeters: number | null;
+  ghostBeaten: boolean;
+  ghostSampleTimer: number;
+  ghostLastRecordedDist: number;
+  ghostRecordedFrames: GhostKeyframe[];
+  ghostSeed: number;
   magnetDurationBonus: number;
   coinBonusPoints: number;
   powerupCooldownReduction: number;

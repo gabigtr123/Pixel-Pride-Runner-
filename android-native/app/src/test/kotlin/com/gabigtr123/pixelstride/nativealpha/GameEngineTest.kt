@@ -35,12 +35,38 @@ class GameEngineTest {
             hits++
         }
 
+        var railGrinds = 0
+        var starCoins = 0
+        var windGusts = 0
+        var odysseyVictories = 0
+        val omegaPhases = mutableListOf<Int>()
+
         override fun onBossKo() = Unit
         override fun onBiomeChanged(zoneIndex: Int) = Unit
         override fun onBossActiveChanged(active: Boolean) = Unit
         override fun onGameOver(snapshot: RunSnapshot) {
             gameOvers++
             lastSnapshot = snapshot
+        }
+
+        override fun onRailGrind() {
+            railGrinds++
+        }
+
+        override fun onStarCoin() {
+            starCoins++
+        }
+
+        override fun onWindGust() {
+            windGusts++
+        }
+
+        override fun onOdysseyVictory() {
+            odysseyVictories++
+        }
+
+        override fun onOmegaPhaseChange(phase: Int) {
+            omegaPhases.add(phase)
         }
     }
 
@@ -266,9 +292,12 @@ class GameEngineTest {
 
     @Test
     fun bossPhase2EnragesAndFiresProjectilesAndSeventhBiomeExists() {
-        assertEquals(7, BIOMES.size)
+        assertEquals(10, BIOMES.size)
         assertEquals("CYBER NEON SKYWAY", BIOMES[6].name)
-        assertEquals(5, LEVEL_NAMES.size)
+        assertEquals("SUNKEN ATLANTIS", BIOMES[7].name)
+        assertEquals("CLOCKWORK SKYSHIP", BIOMES[8].name)
+        assertEquals("ASTRAL CITADEL", BIOMES[9].name)
+        assertEquals(8, LEVEL_NAMES.size)
 
         val engine = GameEngine(RecordingFeedback())
         engine.mode = GameMode.BOSS_RUSH
@@ -1554,5 +1583,302 @@ class GameEngineTest {
         assertEquals(1, snap.dashes)
         assertEquals(ChallengeCodec.encode(spec), snap.challengeCode)
         assertTrue(snap.challengeBeaten)
+    }
+
+    @Test
+    fun movingPlatformsOscillateAndCarryStandingPlayerVerticallyAndHorizontally() {
+        // 1. Vertical moving platform carries standing player up & down
+        val eVert = GameEngine(RecordingFeedback())
+        eVert.startNewRun()
+        val vPlat = PlatformEntity(
+            id = 101,
+            x = eVert.playerX - 10f,
+            y = eVert.groundY - 56f,
+            width = 160f,
+            kind = PlatformKind.MOVING,
+            originX = eVert.playerX - 10f,
+            originY = eVert.groundY - 56f,
+            patrolAxis = 1,
+            patrolAmp = 18f,
+            patrolSpeed = 4.0f,
+            patrolPhase = 0f,
+        )
+        eVert.platforms.add(vPlat)
+        // Drop onto platform
+        eVert.playerY = vPlat.y - eVert.playerStandHeight - 2f
+        eVert.playerVy = 220f
+        eVert.onGround = false
+        eVert.update(0.016f)
+        assertTrue("Player must land on moving platform", eVert.onPlatform)
+        val yAfterLand = eVert.playerY
+
+        // Advance several frames as sin(phase) rises -> platform & player move together
+        repeat(10) { eVert.update(0.016f) }
+        assertTrue("Player should stay on vertical moving platform", eVert.onPlatform)
+        assertEquals(vPlat.y - eVert.playerStandHeight, eVert.playerY, 0.5f)
+        assertTrue("Vertical moving platform must move playerY", kotlin.math.abs(eVert.playerY - yAfterLand) > 4f)
+
+        // 2. Horizontal moving platform carries standing player horizontally
+        val eHoriz = GameEngine(RecordingFeedback())
+        eHoriz.startNewRun()
+        val hPlat = PlatformEntity(
+            id = 102,
+            x = eHoriz.playerX - 10f,
+            y = eHoriz.groundY - 50f,
+            width = 180f,
+            kind = PlatformKind.MOVING,
+            originX = eHoriz.playerX - 10f,
+            originY = eHoriz.groundY - 50f,
+            patrolAxis = 0,
+            patrolAmp = 24f,
+            patrolSpeed = 4.0f,
+            patrolPhase = 0f,
+        )
+        eHoriz.platforms.add(hPlat)
+        eHoriz.playerY = hPlat.y - eHoriz.playerStandHeight - 2f
+        eHoriz.playerVy = 220f
+        eHoriz.onGround = false
+        eHoriz.update(0.016f)
+        assertTrue(eHoriz.onPlatform)
+        val xAfterLand = eHoriz.playerX
+        repeat(8) { eHoriz.update(0.016f) }
+        assertTrue("Horizontal moving platform must carry playerX", eHoriz.playerX > xAfterLand + 4f)
+    }
+
+    @Test
+    fun zipRailLatchGrindSpeedBoostJumpExitAndDuckDropWorkCleanly() {
+        val fb = RecordingFeedback()
+        val engine = GameEngine(fb)
+        engine.startNewRun()
+        val normalSpeed = engine.currentSpeed
+
+        val railY = engine.groundY - 78f
+        val rail = PlatformEntity(
+            id = 201,
+            x = engine.playerX - 10f,
+            y = railY,
+            width = 240f,
+            height = 6f,
+            kind = PlatformKind.ZIP_RAIL,
+        )
+        engine.platforms.add(rail)
+
+        // Jump upward into the overhead Zip-Rail
+        engine.playerY = railY + 4f
+        engine.playerVy = -260f
+        engine.onGround = false
+        engine.update(0.016f)
+
+        assertTrue("Jumping into Zip-Rail must latch and set grinding=true", engine.grinding)
+        assertEquals(1, fb.railGrinds)
+        assertEquals(railY - engine.playerStandHeight, engine.playerY, 0.5f)
+
+        // Grinding builds runGrindMeters and increases speed by +15%
+        repeat(15) { engine.update(0.016f) }
+        assertTrue("Grinding must accumulate runGrindMeters", engine.runGrindMeters > 1.5f)
+        assertTrue("Grinding must boost speed above normal run speed", engine.currentSpeed > normalSpeed * 1.08f)
+
+        // Jumping exits Zip-Rail with crisp upward impulse
+        engine.pressJump()
+        assertFalse("Jumping must exit Zip-Rail", engine.grinding)
+        assertTrue("Zip-Rail jump must impart strong upward velocity", engine.playerVy <= GameEngine.ZIP_RAIL_JUMP_VELOCITY + 5f)
+
+        // Re-latch onto a fresh rail and duck to drop cleanly
+        val rail2 = PlatformEntity(
+            id = 202,
+            x = engine.playerX - 10f,
+            y = railY,
+            width = 240f,
+            height = 6f,
+            kind = PlatformKind.ZIP_RAIL,
+        )
+        engine.platforms.clear()
+        engine.platforms.add(rail2)
+        // Wait out brief detach cooldown
+        repeat(15) { engine.update(0.016f) }
+        rail2.x = engine.playerX - 10f
+        engine.playerY = railY + 2f
+        engine.playerVy = -200f
+        engine.onGround = false
+        engine.update(0.016f)
+        assertTrue("Player must re-latch onto second Zip-Rail", engine.grinding)
+
+        engine.setDuck(true)
+        assertFalse("Ducking must drop off Zip-Rail cleanly", engine.grinding)
+        assertTrue("Duck drop must give downward velocity", engine.playerVy > 0f)
+    }
+
+    @Test
+    fun bubbleGeyserLiftsPlayerUpwardWhileActiveAndCyclesCleanly() {
+        val engine = GameEngine(RecordingFeedback())
+        engine.startOdysseyStage(6)
+        val startY = engine.playerY
+        val geyser = GeyserEntity(x = engine.playerX - 2f, width = 48f, cycleTimer = 0f, active = true)
+        engine.geysers.add(geyser)
+
+        repeat(10) {
+            geyser.x = engine.playerX - 2f // keep centered under player
+            engine.update(0.016f)
+        }
+        assertFalse("Active bubble geyser must lift player off ground", engine.onGround)
+        assertTrue("Active bubble geyser must bias playerVy upward", engine.playerVy < 0f)
+        assertTrue("Active bubble geyser must lift playerY upward", engine.playerY < startY - 6f)
+
+        // Advancing past GEYSER_ACTIVE_DURATION toggles geyser inactive
+        repeat(110) {
+            geyser.x = engine.worldWidth * 0.5f
+            engine.update(0.016f)
+        }
+        assertFalse("Geyser must cycle inactive after active duration", geyser.active)
+    }
+
+    @Test
+    fun windGustsAffectSpeedAndJumpMomentumWhileTerraGolemIsHeadwindImmune() {
+        // Tailwind boosts speed
+        val tailEngine = GameEngine(RecordingFeedback())
+        tailEngine.startNewRun()
+        val calmSpeed = tailEngine.currentSpeed
+        tailEngine.windDirection = 1
+        tailEngine.windActiveTimer = 2.0f
+        repeat(20) { tailEngine.update(0.016f) }
+        assertTrue("Tailwind must boost run speed", tailEngine.currentSpeed > calmSpeed * 1.06f)
+
+        // Headwind slows Stride & resists jump impulse, while Terra Golem is 100% immune
+        val stride = GameEngine(RecordingFeedback())
+        stride.hero = HeroId.STRIDE
+        stride.startNewRun()
+        stride.windDirection = -1
+        stride.windActiveTimer = 2.0f
+
+        val golem = GameEngine(RecordingFeedback())
+        golem.hero = HeroId.GOLEM
+        golem.startNewRun()
+        golem.windDirection = -1
+        golem.windActiveTimer = 2.0f
+
+        repeat(20) {
+            stride.update(0.016f)
+            golem.update(0.016f)
+        }
+        assertTrue("Terra Golem must be immune to headwind slowdown compared to Stride", golem.currentSpeed > stride.currentSpeed + 10f)
+
+        stride.pressJump()
+        golem.pressJump()
+        assertTrue("Headwind must resist Stride jump velocity while Golem keeps full jump", golem.playerVy < stride.playerVy - 15f)
+
+        // Completing a wind gust increments runWindGustsSurvived
+        golem.windActiveTimer = 0.01f
+        golem.update(0.016f)
+        assertEquals(1, golem.runWindGustsSurvived)
+        assertEquals(0, golem.windDirection)
+    }
+
+    @Test
+    fun abyssKrakenAndChronoAutomatonBoomerangProjectilesWorkCleanly() {
+        // 1. Abyss Kraken fires twin ink orbs
+        val kEngine = GameEngine(RecordingFeedback())
+        kEngine.startNewRun()
+        val kraken = BossEntity(
+            kind = BossKind.ABYSS_KRAKEN,
+            x = kEngine.worldWidth - 78f,
+            y = kEngine.groundY - 32f,
+            anchorX = kEngine.worldWidth - 78f,
+            stateTimer = 20f,
+            projTimer = 0.01f,
+        )
+        kEngine.activeBoss = kraken
+        kEngine.update(0.016f)
+        assertEquals("Abyss Kraken must fire twin ink orbs", 2, kEngine.bossProjectiles.size)
+
+        // 2. Chrono Automaton fires returning boomerang gear-saws that reverse vx after 0.65s
+        val cEngine = GameEngine(RecordingFeedback())
+        cEngine.startNewRun()
+        val auto = BossEntity(
+            kind = BossKind.CHRONO_AUTOMATON,
+            x = cEngine.worldWidth - 78f,
+            y = cEngine.groundY - 32f,
+            anchorX = cEngine.worldWidth - 78f,
+            stateTimer = 20f,
+            projTimer = 0.01f,
+        )
+        cEngine.activeBoss = auto
+        cEngine.update(0.016f)
+        assertEquals(1, cEngine.bossProjectiles.size)
+        val gear = cEngine.bossProjectiles.first()
+        assertTrue("Chrono Automaton projectile must be returning=true", gear.returning)
+        assertTrue("Initial gear velocity must travel left", gear.vx < 0f)
+        assertFalse(gear.reversed)
+
+        // Keep gear safely inside viewport and tick past 0.65s
+        gear.x = cEngine.worldWidth * 0.7f
+        gear.y = cEngine.groundY - 120f
+        repeat(45) {
+            auto.projTimer = 5f
+            auto.stateTimer = 20f
+            cEngine.update(0.016f)
+        }
+        assertTrue("Boomerang gear-saw must reverse after 0.65s", gear.reversed)
+        assertTrue("Reversed boomerang gear-saw must travel right (vx > 0)", gear.vx > 0f)
+    }
+
+    @Test
+    fun omegaEclipseTransitionsAcrossThreePhasesAndIncrementsEndlessLoopOnKo() {
+        val fb = RecordingFeedback()
+        val engine = GameEngine(fb)
+        engine.mode = GameMode.ENDLESS
+        engine.startNewRun()
+        assertEquals(1, engine.odysseyLoop)
+
+        val omega = BossEntity(
+            kind = BossKind.OMEGA_ECLIPSE,
+            x = engine.worldWidth - 78f,
+            y = engine.groundY - 32f,
+            anchorX = engine.worldWidth - 78f,
+            hp = 8,
+            maxHp = 8,
+            stateTimer = 30f,
+            projTimer = 30f,
+        )
+        engine.activeBoss = omega
+        assertEquals(1, engine.omegaPhase)
+
+        // Drop HP to 5 -> Phase 2 + spawns crumbling platform arena + callback
+        omega.hp = 5
+        engine.update(0.016f)
+        assertEquals(2, engine.omegaPhase)
+        assertTrue("Phase 2 must spawn crumbling arena platforms", engine.platforms.any { it.kind == PlatformKind.CRUMBLING })
+        assertEquals(listOf(2), fb.omegaPhases)
+
+        // Drop HP to 2 -> Phase 3 + enraged + callback
+        omega.hp = 2
+        engine.update(0.016f)
+        assertEquals(3, engine.omegaPhase)
+        assertTrue("Phase 3 must enrage Omega Eclipse", omega.enraged)
+        assertEquals(listOf(2, 3), fb.omegaPhases)
+
+        // Phase 3 fires 3-orb barrage
+        omega.projTimer = 0.005f
+        engine.bossProjectiles.clear()
+        engine.update(0.016f)
+        assertEquals("Omega Phase 3 must fire 3-orb barrage", 3, engine.bossProjectiles.size)
+
+        // KO Omega Eclipse -> +1500 score, +50C, omegaDefeated, onOdysseyVictory, odysseyLoop++
+        val coinsBefore = engine.runCoins
+        val scoreBefore = engine.score
+        omega.hp = 1
+        omega.x = engine.playerX
+        omega.y = engine.groundY - omega.height
+        engine.playerY = omega.y - engine.playerStandHeight + 3f
+        engine.playerVy = 220f
+        engine.onGround = false
+        engine.bossProjectiles.clear()
+        engine.update(0.016f)
+
+        assertTrue(engine.omegaDefeatedThisRun)
+        assertEquals(1, engine.runOmegasDefeated)
+        assertEquals(2, engine.odysseyLoop)
+        assertEquals(1, fb.odysseyVictories)
+        assertEquals(coinsBefore + GameEngine.OMEGA_BOSS_BONUS_COINS, engine.runCoins)
+        assertTrue("Omega KO must award at least +1500 score", engine.score >= scoreBefore + 1500f)
     }
 }

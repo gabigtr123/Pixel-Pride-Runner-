@@ -24,6 +24,13 @@ export interface TrophyCareerStats {
   bestRunRelics: number;
   totalDashes: number;
   totalSlamKos: number;
+  totalGrindMeters: number;
+  totalWindGustsSurvived: number;
+  krakenDefeated: number;
+  automatonDefeated: number;
+  omegaDefeated: number;
+  bestOdysseyStars: number;
+  ghostsBeaten: number;
 }
 
 export interface AchievementsStorageState {
@@ -147,6 +154,62 @@ export const ACHIEVEMENTS_CATALOG: AchievementDef[] = [
     icon: '💥',
     rewardCoins: 100,
   },
+  {
+    id: 'atlantisDiver',
+    title: 'ATLANTIS DIVER',
+    desc: 'Reach World 6 (Sunken Atlantis)',
+    icon: '🌊',
+    rewardCoins: 140,
+  },
+  {
+    id: 'railGrinder',
+    title: 'RAIL GRINDER',
+    desc: 'Grind 150m on Zip-Rails total',
+    icon: '🛤️',
+    rewardCoins: 120,
+  },
+  {
+    id: 'windWalker',
+    title: 'WIND WALKER',
+    desc: 'Survive 5 Astral Wind Gusts',
+    icon: '💨',
+    rewardCoins: 120,
+  },
+  {
+    id: 'krakenSlayer',
+    title: 'KRAKEN SLAYER',
+    desc: 'Defeat the Abyss Kraken',
+    icon: '🐙',
+    rewardCoins: 180,
+  },
+  {
+    id: 'chronoBreaker',
+    title: 'CHRONO BREAKER',
+    desc: 'Defeat the Chrono Automaton',
+    icon: '⚙️',
+    rewardCoins: 200,
+  },
+  {
+    id: 'omegaVanquisher',
+    title: 'OMEGA VANQUISHER',
+    desc: 'Defeat Omega Eclipse (Final Boss)',
+    icon: '👑',
+    rewardCoins: 350,
+  },
+  {
+    id: 'odysseyMaster',
+    title: 'ODYSSEY MASTER',
+    desc: 'Earn 18+ Odyssey Campaign Stars',
+    icon: '🌟',
+    rewardCoins: 300,
+  },
+  {
+    id: 'ghostRacer',
+    title: 'GHOST RACER',
+    desc: 'Beat an Offline Ghost Replay',
+    icon: '👻',
+    rewardCoins: 150,
+  },
 ];
 
 export function createDefaultTrophyStats(): TrophyCareerStats {
@@ -166,6 +229,13 @@ export function createDefaultTrophyStats(): TrophyCareerStats {
     bestRunRelics: 0,
     totalDashes: 0,
     totalSlamKos: 0,
+    totalGrindMeters: 0,
+    totalWindGustsSurvived: 0,
+    krakenDefeated: 0,
+    automatonDefeated: 0,
+    omegaDefeated: 0,
+    bestOdysseyStars: 0,
+    ghostsBeaten: 0,
   };
 }
 
@@ -195,6 +265,13 @@ export function evaluateAchievements(
     relicsCollected?: number;
     dashes?: number;
     slamKos?: number;
+    grindMeters?: number;
+    windGustsSurvived?: number;
+    krakenDefeated?: boolean;
+    automatonDefeated?: boolean;
+    omegaDefeated?: boolean;
+    odysseyTotalStars?: number;
+    ghostBeaten?: boolean;
   },
 ): { next: AchievementsStorageState; newlyUnlocked: AchievementDef[] } {
   const stats: TrophyCareerStats = lastRun
@@ -219,6 +296,20 @@ export function evaluateAchievements(
         ),
         totalDashes: (current.stats.totalDashes ?? 0) + Math.max(0, Math.round(lastRun.dashes ?? 0)),
         totalSlamKos: (current.stats.totalSlamKos ?? 0) + Math.max(0, Math.round(lastRun.slamKos ?? 0)),
+        totalGrindMeters:
+          (current.stats.totalGrindMeters ?? 0) + Math.max(0, Math.round(lastRun.grindMeters ?? 0)),
+        totalWindGustsSurvived:
+          (current.stats.totalWindGustsSurvived ?? 0) +
+          Math.max(0, Math.round(lastRun.windGustsSurvived ?? 0)),
+        krakenDefeated: (current.stats.krakenDefeated ?? 0) + (lastRun.krakenDefeated ? 1 : 0),
+        automatonDefeated:
+          (current.stats.automatonDefeated ?? 0) + (lastRun.automatonDefeated ? 1 : 0),
+        omegaDefeated: (current.stats.omegaDefeated ?? 0) + (lastRun.omegaDefeated ? 1 : 0),
+        bestOdysseyStars: Math.max(
+          current.stats.bestOdysseyStars ?? 0,
+          Math.max(0, Math.round(lastRun.odysseyTotalStars ?? 0)),
+        ),
+        ghostsBeaten: (current.stats.ghostsBeaten ?? 0) + (lastRun.ghostBeaten ? 1 : 0),
       }
     : current.stats;
 
@@ -249,6 +340,14 @@ export function evaluateAchievements(
   check('relicHunter', (stats.bestRunRelics ?? 0) >= 3);
   check('airDasher', (stats.totalDashes ?? 0) >= 10);
   check('slamMaster', (stats.totalSlamKos ?? 0) >= 3);
+  check('atlantisDiver', stats.bestLevel >= 6);
+  check('railGrinder', (stats.totalGrindMeters ?? 0) >= 150);
+  check('windWalker', (stats.totalWindGustsSurvived ?? 0) >= 5);
+  check('krakenSlayer', (stats.krakenDefeated ?? 0) >= 1);
+  check('chronoBreaker', (stats.automatonDefeated ?? 0) >= 1);
+  check('omegaVanquisher', (stats.omegaDefeated ?? 0) >= 1);
+  check('odysseyMaster', (stats.bestOdysseyStars ?? 0) >= 18);
+  check('ghostRacer', (stats.ghostsBeaten ?? 0) >= 1);
 
   if (!lastRun && newlyUnlocked.length === 0) {
     return { next: current, newlyUnlocked };
@@ -317,6 +416,13 @@ export function loadAchievementsState(): AchievementsStorageState {
         bestRunRelics: safeTrophyInt(parsed.stats?.bestRunRelics, 0),
         totalDashes: safeTrophyInt(parsed.stats?.totalDashes, 0),
         totalSlamKos: safeTrophyInt(parsed.stats?.totalSlamKos, 0),
+        totalGrindMeters: safeTrophyInt(parsed.stats?.totalGrindMeters, 0),
+        totalWindGustsSurvived: safeTrophyInt(parsed.stats?.totalWindGustsSurvived, 0),
+        krakenDefeated: safeTrophyInt(parsed.stats?.krakenDefeated, 0),
+        automatonDefeated: safeTrophyInt(parsed.stats?.automatonDefeated, 0),
+        omegaDefeated: safeTrophyInt(parsed.stats?.omegaDefeated, 0),
+        bestOdysseyStars: safeTrophyInt(parsed.stats?.bestOdysseyStars, 0),
+        ghostsBeaten: safeTrophyInt(parsed.stats?.ghostsBeaten, 0),
       },
     };
   } catch {

@@ -8,6 +8,7 @@ import { StatusModal } from './components/StatusModal';
 import { TitleOverlay } from './components/TitleOverlay';
 import { TrophyModal } from './components/TrophyModal';
 import { WeatherModal } from './components/WeatherModal';
+import { WorldMapModal } from './components/WorldMapModal';
 import {
   claimAchievementReward,
   createDefaultAchievementsState,
@@ -17,7 +18,7 @@ import {
   type AchievementDef,
   type AchievementsStorageState,
 } from './game/achievements';
-import { ChiptuneAudio } from './game/audio';
+import { ChiptuneAudio, loadJukeboxTrack, saveJukeboxTrack } from './game/audio';
 import { makeSeededRng, type ChallengeSpec } from './game/challenge';
 import {
   computeNightFactor,
@@ -57,16 +58,37 @@ import {
   type DailyProgressState,
 } from './game/daily';
 import {
+  buildRecordedGhost,
   createInitialState,
   extractHudSnapshot,
   makeDateSeededRng,
   returnToTitle,
   selectRelic,
   startChallengeRun,
+  startGhostRun,
   startNewRun,
+  startOdysseyStage,
   stepSimulation,
 } from './game/engine';
+import {
+  encodeGhostCode,
+  getDailyGhostKey,
+  getOdysseyGhostKey,
+  loadAllGhostCodes,
+  loadGhost,
+  saveGhostIfBetter,
+  type GhostData,
+} from './game/ghost';
 import { triggerHaptic } from './game/haptics';
+import {
+  createDefaultOdysseyProgress,
+  getOdysseyStage,
+  getTotalOdysseyStars,
+  loadOdysseyProgress,
+  recordOdysseyStageResult,
+  saveOdysseyProgress,
+  type OdysseyProgress,
+} from './game/odyssey';
 import { getRenderViewport, renderGameWorld } from './game/renderer';
 import {
   addCoinsToBank,
@@ -99,6 +121,7 @@ import type {
   HatId,
   HudSnapshot,
   InputFrame,
+  MusicTrackId,
   OrientationMode,
   PetId,
   TrailId,
@@ -151,6 +174,7 @@ function loadModeBestScores(legacyBest: number): Record<GameMode, number> {
     daily: 0,
     hardcore: 0,
     bossRush: 0,
+    odyssey: 0,
   };
   try {
     const raw = window.localStorage.getItem(MODE_BEST_SCORES_STORAGE_KEY);
@@ -161,11 +185,19 @@ function loadModeBestScores(legacyBest: number): Record<GameMode, number> {
       base.daily = safe(parsed.daily);
       base.hardcore = safe(parsed.hardcore);
       base.bossRush = safe(parsed.bossRush);
+      base.odyssey = safe(parsed.odyssey);
     }
   } catch {
     // Ignore storage parse failures
   }
-  if (base.endless === 0 && base.daily === 0 && base.hardcore === 0 && base.bossRush === 0 && legacyBest > 0) {
+  if (
+    base.endless === 0 &&
+    base.daily === 0 &&
+    base.hardcore === 0 &&
+    base.bossRush === 0 &&
+    base.odyssey === 0 &&
+    legacyBest > 0
+  ) {
     base.endless = Math.floor(legacyBest);
   }
   return base;
@@ -249,6 +281,10 @@ function hudDiscreteChanged(a: HudSnapshot, b: HudSnapshot): boolean {
     a.turboDashSeconds !== b.turboDashSeconds ||
     a.dashReady !== b.dashReady ||
     Math.ceil(a.dashCooldown * 10) !== Math.ceil(b.dashCooldown * 10) ||
+    a.grinding !== b.grinding ||
+    a.windDirection !== b.windDirection ||
+    (a.windTelegraphTimer > 0) !== (b.windTelegraphTimer > 0) ||
+    (a.windActiveTimer > 0) !== (b.windActiveTimer > 0) ||
     a.activeRelics.length !== b.activeRelics.length ||
     a.pendingRelicChoices.length !== b.pendingRelicChoices.length ||
     a.activeChallenge !== b.activeChallenge ||
@@ -261,12 +297,26 @@ function hudDiscreteChanged(a: HudSnapshot, b: HudSnapshot): boolean {
     a.bossName !== b.bossName ||
     a.bossHp !== b.bossHp ||
     a.bossMaxHp !== b.bossMaxHp ||
+    a.omegaDefeated !== b.omegaDefeated ||
+    a.omegaPhase !== b.omegaPhase ||
+    a.odysseyStage !== b.odysseyStage ||
+    a.odysseyRemix !== b.odysseyRemix ||
+    a.odysseyCleared !== b.odysseyCleared ||
+    a.odysseyStarsEarned !== b.odysseyStarsEarned ||
+    a.runStarCoins !== b.runStarCoins ||
+    a.activeGhost !== b.activeGhost ||
+    a.ghostBeaten !== b.ghostBeaten ||
     a.finalRun !== b.finalRun
   );
 }
 
 function hudContinuousChanged(a: HudSnapshot, b: HudSnapshot): boolean {
-  return a.score !== b.score || a.bestScore !== b.bestScore || a.distance !== b.distance;
+  return (
+    a.score !== b.score ||
+    a.bestScore !== b.bestScore ||
+    a.distance !== b.distance ||
+    a.ghostSplitMeters !== b.ghostSplitMeters
+  );
 }
 
 export default function App() {
@@ -360,7 +410,21 @@ export default function App() {
   const [modeBestScores, setModeBestScores] = useState<Record<GameMode, number>>(() =>
     typeof window !== 'undefined'
       ? loadModeBestScores(loadBestScore())
-      : { endless: 0, daily: 0, hardcore: 0, bossRush: 0 },
+      : { endless: 0, daily: 0, hardcore: 0, bossRush: 0, odyssey: 0 },
+  );
+  const [odysseyProgress, setOdysseyProgress] = useState<OdysseyProgress>(() =>
+    typeof window !== 'undefined' ? loadOdysseyProgress() : createDefaultOdysseyProgress(),
+  );
+  const odysseyProgressRef = useRef<OdysseyProgress>(odysseyProgress);
+  odysseyProgressRef.current = odysseyProgress;
+  const [odysseyRemix, setOdysseyRemix] = useState<boolean>(false);
+  const [jukeboxTrack, setJukeboxTrack] = useState<MusicTrackId>(() =>
+    typeof window !== 'undefined' ? loadJukeboxTrack() : 'auto',
+  );
+  const jukeboxTrackRef = useRef<MusicTrackId>(jukeboxTrack);
+  jukeboxTrackRef.current = jukeboxTrack;
+  const [ghostCodes, setGhostCodes] = useState<Record<string, string>>(() =>
+    typeof window !== 'undefined' ? loadAllGhostCodes() : {},
   );
   const [dailyOpen, setDailyOpen] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
@@ -368,9 +432,17 @@ export default function App() {
   const [trophyOpen, setTrophyOpen] = useState(false);
   const [creatorOpen, setCreatorOpen] = useState(false);
   const [weatherOpen, setWeatherOpen] = useState(false);
+  const [worldMapOpen, setWorldMapOpen] = useState(false);
   const [runCardOpen, setRunCardOpen] = useState(false);
   const modalOpenRef = useRef(false);
-  modalOpenRef.current = dailyOpen || shopOpen || trophyOpen || creatorOpen || weatherOpen || runCardOpen;
+  modalOpenRef.current =
+    dailyOpen ||
+    shopOpen ||
+    trophyOpen ||
+    creatorOpen ||
+    weatherOpen ||
+    worldMapOpen ||
+    runCardOpen;
   const [newlyCompletedMissions, setNewlyCompletedMissions] = useState<DailyMission[]>([]);
   const [newlyUnlockedCosmetics, setNewlyUnlockedCosmetics] = useState<ColorOption[]>([]);
   const [newlyUnlockedTrophies, setNewlyUnlockedTrophies] = useState<AchievementDef[]>([]);
@@ -412,6 +484,38 @@ export default function App() {
       saveDailyProgress(updatedDaily);
       setNewlyCompletedMissions(newlyCompleted);
 
+      // Update Odyssey Campaign 8-Stage stars & Odyssey+ unlock
+      let latestOdyssey = odysseyProgressRef.current;
+      if (nextState.finalRun.odysseyStage !== undefined && nextState.finalRun.odysseyCleared) {
+        latestOdyssey = recordOdysseyStageResult(
+          latestOdyssey,
+          nextState.finalRun.odysseyStage,
+          nextState.finalRun.odysseyStarsEarned ?? 1,
+          Boolean(nextState.finalRun.omegaDefeated),
+        );
+        odysseyProgressRef.current = latestOdyssey;
+        setOdysseyProgress(latestOdyssey);
+        saveOdysseyProgress(latestOdyssey);
+      }
+
+      // Auto-save Personal Best Offline Ghost Replay on Odyssey or Daily run end
+      if (
+        nextState.finalRun.gameMode === 'odyssey' &&
+        nextState.finalRun.odysseyStage !== undefined
+      ) {
+        const saved = saveGhostIfBetter(
+          getOdysseyGhostKey(nextState.finalRun.odysseyStage),
+          buildRecordedGhost(nextState),
+        );
+        if (saved) setGhostCodes(loadAllGhostCodes());
+      } else if (nextState.finalRun.gameMode === 'daily') {
+        const saved = saveGhostIfBetter(
+          getDailyGhostKey(todayKey),
+          buildRecordedGhost(nextState),
+        );
+        if (saved) setGhostCodes(loadAllGhostCodes());
+      }
+
       // Update career stats & check for newly unlocked hero creator cosmetics
       const prevStats = creatorRef.current.stats;
       const nextStats = recordCareerRun(
@@ -450,7 +554,7 @@ export default function App() {
       setShop(nextShop);
       saveShopState(nextShop);
 
-      // Evaluate v5 Trophy Room achievements (16 total)
+      // Evaluate v6 Trophy Room achievements (24 total)
       const effWeather = getEffectiveWeather(weatherRef.current);
       const { next: nextAch, newlyUnlocked: unlockedTrophies } = evaluateAchievements(
         achievementsRef.current,
@@ -471,6 +575,14 @@ export default function App() {
             nextState.finalRun.activeRelics?.length ?? nextState.activeRelics.length,
           dashes: nextState.finalRun.dashes ?? nextState.runDashes,
           slamKos: nextState.finalRun.slamKos ?? nextState.runSlamKos,
+          grindMeters: nextState.finalRun.runGrindMeters ?? Math.round(nextState.runGrindMeters),
+          windGustsSurvived:
+            nextState.finalRun.runWindGustsSurvived ?? nextState.runWindGustsSurvived,
+          krakenDefeated: nextState.finalRun.krakenDefeated ?? nextState.krakenDefeated,
+          automatonDefeated: nextState.finalRun.automatonDefeated ?? nextState.automatonDefeated,
+          omegaDefeated: nextState.finalRun.omegaDefeated ?? nextState.omegaDefeated,
+          odysseyTotalStars: getTotalOdysseyStars(latestOdyssey),
+          ghostBeaten: nextState.finalRun.ghostBeaten ?? nextState.ghostBeaten,
         },
       );
       achievementsRef.current = nextAch;
@@ -544,16 +656,22 @@ export default function App() {
     setShopOpen(true);
   }, []);
 
-  const launchRunWithChallenge = useCallback(
-    (challengeSpec: ChallengeSpec | null) => {
-      const curr = stateRef.current;
-      if (!curr) return;
+  const handleSelectJukeboxTrack = useCallback((track: MusicTrackId) => {
+    jukeboxTrackRef.current = track;
+    setJukeboxTrack(track);
+    saveJukeboxTrack(track);
+    audioRef.current?.setMusicTrack(track);
+  }, []);
+
+  const prepareCommonRunLaunch = useCallback(
+    (mode: GameMode) => {
       clearHeldInputs();
       setDailyOpen(false);
       setShopOpen(false);
       setTrophyOpen(false);
       setCreatorOpen(false);
       setWeatherOpen(false);
+      setWorldMapOpen(false);
       setRunCardOpen(false);
       setNewlyCompletedMissions([]);
       setNewlyUnlockedCosmetics([]);
@@ -576,7 +694,51 @@ export default function App() {
         saveShopState(postBoosterShop);
       }
       const currentShop = shopRef.current;
+      return {
+        todayKey,
+        commonModifiers: {
+          ...dailyBonus,
+          startWithShield: dailyBonus.startWithShield || consumed.includes('shieldPack'),
+          startDoubleScoreSeconds: consumed.includes('doublePotion') ? 15 : 0,
+          startTurboDashSeconds: consumed.includes('headStart') ? 5 : 0,
+          magnetDurationBonus: currentShop.upgrades.magnetLevel * 1.5,
+          coinBonusPoints: currentShop.upgrades.coinValueLevel * 15,
+          powerupCooldownReduction: currentShop.upgrades.powerupFreqLevel * 1.8,
+          trailId: currentShop.activeTrail,
+          hatId: currentShop.activeHat,
+          capeId: currentShop.activeCape,
+          petId: currentShop.activePet,
+          gameMode: mode,
+          gadgets: currentShop.equippedGadgets,
+          christmasTheme: weatherRef.current.theme === 'christmas',
+        },
+      };
+    },
+    [clearHeldInputs],
+  );
+
+  const finalizeRunStart = useCallback(
+    (next: GameState) => {
+      stateRef.current = next;
+      saveBestScore(next.bestScore);
+      audioRef.current?.setBossMode(false);
+      audioRef.current?.setOmegaBossMode(false);
+      audioRef.current?.setChristmasMode(weatherRef.current.theme === 'christmas');
+      audioRef.current?.setMusicTrack(jukeboxTrackRef.current);
+      audioRef.current?.setBiome(next.zoneIndex);
+      audioRef.current?.playEvents(next.audioQueue);
+      audioRef.current?.startMusic();
+      syncDomAndHud(next, true);
+    },
+    [syncDomAndHud],
+  );
+
+  const launchRunWithChallenge = useCallback(
+    (challengeSpec: ChallengeSpec | null) => {
+      const curr = stateRef.current;
+      if (!curr) return;
       const mode = challengeSpec ? challengeSpec.mode : gameModeRef.current;
+      const { todayKey, commonModifiers } = prepareCommonRunLaunch(mode);
       if (challengeSpec) {
         gameModeRef.current = challengeSpec.mode;
         setGameMode(challengeSpec.mode);
@@ -586,43 +748,87 @@ export default function App() {
         runRngRef.current = mode === 'daily' ? makeDateSeededRng(todayKey) : Math.random;
       }
       curr.customCharacter = creatorRef.current.config;
-      const commonModifiers = {
-        ...dailyBonus,
-        startWithShield: dailyBonus.startWithShield || consumed.includes('shieldPack'),
-        startDoubleScoreSeconds: consumed.includes('doublePotion') ? 15 : 0,
-        startTurboDashSeconds: consumed.includes('headStart') ? 5 : 0,
-        magnetDurationBonus: currentShop.upgrades.magnetLevel * 1.5,
-        coinBonusPoints: currentShop.upgrades.coinValueLevel * 15,
-        powerupCooldownReduction: currentShop.upgrades.powerupFreqLevel * 1.8,
-        trailId: currentShop.activeTrail,
-        hatId: currentShop.activeHat,
-        capeId: currentShop.activeCape,
-        petId: currentShop.activePet,
-        gameMode: mode,
-        gadgets: currentShop.equippedGadgets,
-        christmasTheme: weatherRef.current.theme === 'christmas',
-      };
+      const dailyGhost =
+        !challengeSpec && mode === 'daily' ? loadGhost(getDailyGhostKey(todayKey)) : null;
       const next = challengeSpec
         ? startChallengeRun(curr, challengeSpec, commonModifiers)
-        : startNewRun(curr, { ...commonModifiers, activeChallenge: null });
-      stateRef.current = next;
-      saveBestScore(next.bestScore);
-      audioRef.current?.setBossMode(false);
-      audioRef.current?.setChristmasMode(weatherRef.current.theme === 'christmas');
-      audioRef.current?.setBiome(next.zoneIndex);
-      audioRef.current?.playEvents(next.audioQueue);
-      audioRef.current?.startMusic();
-      syncDomAndHud(next, true);
+        : startNewRun(curr, {
+            ...commonModifiers,
+            activeChallenge: null,
+            activeGhost: dailyGhost ?? undefined,
+          });
+      finalizeRunStart(next);
     },
-    [clearHeldInputs, syncDomAndHud],
+    [finalizeRunStart, prepareCommonRunLaunch],
   );
+
+  const handleStartOdysseyStage = useCallback(
+    (stage: number, remix: boolean) => {
+      const curr = stateRef.current;
+      if (!curr) return;
+      const stageDef = getOdysseyStage(stage);
+      const activeRemix = remix && odysseyProgressRef.current.odysseyPlusUnlocked;
+      const { commonModifiers } = prepareCommonRunLaunch('odyssey');
+      gameModeRef.current = 'odyssey';
+      setGameMode('odyssey');
+      curr.customCharacter = creatorRef.current.config;
+      runRngRef.current = makeSeededRng(activeRemix ? stageDef.seed + 10000 : stageDef.seed);
+      const savedGhost = loadGhost(getOdysseyGhostKey(stageDef.stage));
+      const next = startOdysseyStage(
+        curr,
+        stageDef.stage,
+        {
+          ...commonModifiers,
+          activeGhost: savedGhost ?? undefined,
+        },
+        activeRemix,
+      );
+      finalizeRunStart(next);
+    },
+    [finalizeRunStart, prepareCommonRunLaunch],
+  );
+
+  const handleStartGhost = useCallback(
+    (ghost: GhostData) => {
+      const curr = stateRef.current;
+      if (!curr) return;
+      const { commonModifiers } = prepareCommonRunLaunch(ghost.mode);
+      gameModeRef.current = ghost.mode;
+      setGameMode(ghost.mode);
+      curr.customCharacter = creatorRef.current.config;
+      runRngRef.current = makeSeededRng(ghost.seed);
+      const next = startGhostRun(curr, ghost, commonModifiers);
+      finalizeRunStart(next);
+    },
+    [finalizeRunStart, prepareCommonRunLaunch],
+  );
+
+  const handleNextOdysseyStage = useCallback(() => {
+    const curr = stateRef.current;
+    if (!curr || curr.odysseyStage === null || curr.odysseyStage >= 8) return;
+    handleStartOdysseyStage(curr.odysseyStage + 1, curr.odysseyRemix);
+  }, [handleStartOdysseyStage]);
 
   const handleStartOrRestart = useCallback(() => {
     const curr = stateRef.current;
-    const retryChallenge =
-      curr && curr.phase !== 'title' && curr.activeChallenge ? curr.activeChallenge : null;
-    launchRunWithChallenge(retryChallenge);
-  }, [launchRunWithChallenge]);
+    if (curr?.phase === 'title' && gameModeRef.current === 'odyssey') {
+      setWorldMapOpen(true);
+      return;
+    }
+    if (curr && curr.phase !== 'title' && curr.activeChallenge) {
+      launchRunWithChallenge(curr.activeChallenge);
+      return;
+    }
+    if (curr && curr.phase !== 'title' && curr.odysseyStage !== null) {
+      handleStartOdysseyStage(curr.odysseyStage, curr.odysseyRemix);
+      return;
+    }
+    if (curr && curr.phase !== 'title' && curr.activeGhost && curr.gameMode !== 'daily') {
+      handleStartGhost(curr.activeGhost);
+      return;
+    }
+    launchRunWithChallenge(null);
+  }, [handleStartGhost, handleStartOdysseyStage, launchRunWithChallenge]);
 
   const handleStartChallenge = useCallback(
     (spec: ChallengeSpec) => {
@@ -914,6 +1120,7 @@ export default function App() {
 
     const audio = new ChiptuneAudio();
     audio.setMuted(loadMuted());
+    audio.setMusicTrack(jukeboxTrackRef.current);
     audioRef.current = audio;
 
     const autoStart = shouldAutostart();
@@ -974,6 +1181,7 @@ export default function App() {
           setTrophyOpen(false);
           setCreatorOpen(false);
           setWeatherOpen(false);
+          setWorldMapOpen(false);
           setRunCardOpen(false);
         }
         return;
@@ -1228,13 +1436,16 @@ export default function App() {
 
           stepSimulation(st, rawDt, inputFrame, runRngRef.current);
           audio.setBossMode(Boolean(st.boss));
+          audio.setOmegaBossMode(st.boss?.kind === 'omega');
           audio.setChristmasMode(weatherRef.current.theme === 'christmas');
           for (let i = 0; i < st.audioQueue.length; i++) {
             const ev = st.audioQueue[i];
             if (ev.type === 'stomp' || ev.type === 'dash' || ev.type === 'slam') {
               triggerHaptic('stomp');
-            } else if (ev.type === 'powerup' || ev.type === 'relic') {
+            } else if (ev.type === 'powerup' || ev.type === 'relic' || ev.type === 'starCoin') {
               triggerHaptic('powerup');
+            } else if (ev.type === 'victory') {
+              triggerHaptic('mission');
             } else if (ev.type === 'hurt' || ev.type === 'shieldBreak') {
               triggerHaptic('hurt');
             } else if (ev.type === 'zoneUp') {
@@ -1451,6 +1662,14 @@ export default function App() {
   }, []);
 
   const completedMissions = daily.missions.filter((m) => m.completed).length;
+  const odysseyTotalStars = getTotalOdysseyStars(odysseyProgress);
+  const recordedGhostCode =
+    hud.finalRun?.ghostCode ??
+    (stateRef.current &&
+    stateRef.current.phase !== 'title' &&
+    (stateRef.current.ghostRecordedFrames.length > 0 || stateRef.current.distance > 0)
+      ? encodeGhostCode(buildRecordedGhost(stateRef.current))
+      : null);
   const hasUnclaimedTrophy = achievements.unlockedIds.some(
     (id) => !achievements.claimedIds.includes(id),
   );
@@ -1492,6 +1711,7 @@ export default function App() {
           bestScore={hud.bestScore}
           modeBestScores={modeBestScores}
           muted={muted}
+          jukeboxTrack={jukeboxTrack}
           characterId={hud.characterId}
           customCharacter={creator.config}
           unlockedCharacters={shop.unlockedCharacters}
@@ -1503,12 +1723,16 @@ export default function App() {
           hasUnclaimedTrophy={hasUnclaimedTrophy}
           completedMissions={completedMissions}
           totalMissions={daily.missions.length}
+          odysseyTotalStars={odysseyTotalStars}
           weatherLabel={weatherLabel}
           gameMode={gameMode}
           onSelectCharacter={handleSelectCharacter}
           onBuyHero={handleBuyHero}
           onSelectGameMode={handleSelectGameMode}
+          onSelectJukeboxTrack={handleSelectJukeboxTrack}
           onStartChallenge={handleStartChallenge}
+          onStartGhost={handleStartGhost}
+          onOpenWorldMap={() => setWorldMapOpen(true)}
           onOpenDaily={() => setDailyOpen(true)}
           onOpenShop={handleOpenShop}
           onOpenTrophy={() => setTrophyOpen(true)}
@@ -1547,6 +1771,8 @@ export default function App() {
       <StatusModal
         hud={hud}
         challengeSeed={stateRef.current?.challengeSeed ?? null}
+        recordedGhostCode={recordedGhostCode}
+        jukeboxTrack={jukeboxTrack}
         customCharacter={creator.config}
         hatId={shop.activeHat}
         capeId={shop.activeCape}
@@ -1554,6 +1780,7 @@ export default function App() {
         hasGoldenTouch={shop.equippedGadgets.includes('goldenTouch')}
         showTouchControls={showTouchControls}
         onToggleTouchControls={handleToggleTouchControls}
+        onSelectJukeboxTrack={handleSelectJukeboxTrack}
         newlyCompletedMissions={newlyCompletedMissions}
         newlyUnlockedCosmetics={newlyUnlockedCosmetics}
         newlyUnlockedTrophies={newlyUnlockedTrophies}
@@ -1563,9 +1790,21 @@ export default function App() {
         onRunCardOpenChange={setRunCardOpen}
         onOpenDaily={() => setDailyOpen(true)}
         onOpenTrophy={() => setTrophyOpen(true)}
+        onOpenWorldMap={() => setWorldMapOpen(true)}
+        onNextOdysseyStage={handleNextOdysseyStage}
         onResume={handleTogglePause}
         onRestart={handleStartOrRestart}
         onTitle={handleReturnToTitle}
+      />
+
+      <WorldMapModal
+        open={worldMapOpen}
+        progress={odysseyProgress}
+        remix={odysseyRemix}
+        ghostCodes={ghostCodes}
+        onToggleRemix={setOdysseyRemix}
+        onSelectStage={handleStartOdysseyStage}
+        onClose={() => setWorldMapOpen(false)}
       />
 
       <DailyModal
@@ -1599,6 +1838,7 @@ export default function App() {
         <TrophyModal
           achievements={achievements}
           coinsBank={shop.coinsBank}
+          odysseyStars={odysseyTotalStars}
           onClaim={handleClaimAchievement}
           onClose={() => setTrophyOpen(false)}
         />

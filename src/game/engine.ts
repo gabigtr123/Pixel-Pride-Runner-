@@ -13,6 +13,7 @@ import {
   BOSS_HIGH_SHOT_OFFSET,
   BOSS_LOW_SHOT_OFFSET,
   BOSS_PROJ_COOLDOWN,
+  CHRONO_BOOMERANG_RETURN_AGE,
   CLOSE_CALL_BONUS_POINTS,
   CLOSE_CALL_DUCK_MARGIN,
   CLOSE_CALL_JUMP_MARGIN,
@@ -27,6 +28,10 @@ import {
   FALL_GRAVITY,
   FAST_FALL_GRAVITY,
   FAST_FALL_MIN_VY,
+  GEYSER_LIFT_ACCEL,
+  GEYSER_MAX_UP_VY,
+  GHOST_MAX_FRAMES,
+  GHOST_SAMPLE_INTERVAL,
   GOLEM_GROUND_SLAM_RADIUS,
   GRAVITY,
   GROUND_SLAM_MIN_DROP_PX,
@@ -44,6 +49,9 @@ import {
   MAX_PARTICLES,
   MAX_SPEED,
   NINJA_SMOKE_DASH_DURATION,
+  OMEGA_BOSS_BONUS_COINS,
+  OMEGA_BOSS_BONUS_POINTS,
+  OMEGA_BOSS_HP,
   PLAYER_CEILING_MARGIN,
   PLAYER_DUCK_HEIGHT,
   PLAYER_STAND_HEIGHT,
@@ -56,7 +64,15 @@ import {
   STOMP_HIGH_BOUNCE_VELOCITY,
   VIRTUAL_HEIGHT,
   VIRTUAL_WIDTH,
+  WIND_ACTIVE_SECONDS,
+  WIND_HEADWIND_SPEED_MULT,
+  WIND_TAILWIND_SPEED_MULT,
+  WIND_TELEGRAPH_SECONDS,
+  ZIP_RAIL_JUMP_VELOCITY,
+  ZIP_RAIL_SPEED_MULT,
 } from './constants';
+import { encodeGhostCode, sampleGhostPlayback } from './ghost';
+import { computeStageStars, getOdysseyStage, ODYSSEY_STAGES } from './odyssey';
 import { getRelicDef, hasRelic, RELIC_CATALOG, rollRelicChoices } from './relics';
 import { getTrailColors, type RunModifiers } from './shop';
 import type {
@@ -68,6 +84,7 @@ import type {
   FloatingText,
   GamePhase,
   GameState,
+  GhostData,
   HazardEntity,
   HudSnapshot,
   InputFrame,
@@ -77,6 +94,11 @@ import type {
   PlayerState,
   RelicId,
 } from './types';
+
+function getBiomeIndexForLevel(level: number): number {
+  const safeIdx = (((Math.round(level) - 1) % ODYSSEY_STAGES.length) + ODYSSEY_STAGES.length) % ODYSSEY_STAGES.length;
+  return ODYSSEY_STAGES[safeIdx].biomeIndex;
+}
 
 export function getEffectiveHeroPerk(
   state: Pick<GameState, 'characterId' | 'customCharacter'>,
@@ -262,6 +284,7 @@ export function createInitialPlayer(
     smokeDashTimer: 0,
     emoteTimer: 0,
     activeEmote: null,
+    grinding: false,
   };
 }
 
@@ -300,6 +323,7 @@ export function createInitialState(
       daily: 0,
       hardcore: 0,
       bossRush: 0,
+      odyssey: 0,
     },
     runStartBestScore: bestScore,
     coins: 0,
@@ -316,6 +340,11 @@ export function createInitialState(
     bossProjectiles: [],
     bossesDefeated: 0,
     krampusDefeated: false,
+    krakenDefeated: false,
+    automatonDefeated: false,
+    omegaDefeated: false,
+    omegaPhase: 0,
+    odysseyLoop: 0,
     bossRushCooldown: 4,
     activeRelics: [],
     pendingRelicChoices: [],
@@ -323,12 +352,36 @@ export function createInitialState(
     vampiricStompCounter: 0,
     runDashes: 0,
     runSlamKos: 0,
+    runStarCoins: 0,
+    runGrindMeters: 0,
+    runWindGustsSurvived: 0,
     voltArcTimer: 0,
     voltArcTargetX: 0,
     voltArcTargetY: 0,
     activeChallenge: null,
     challengeBeaten: false,
     challengeSeed: null,
+    windDirection: 0,
+    windTelegraphTimer: 0,
+    windActiveTimer: 0,
+    windCooldown: 4.5,
+    geysers: [],
+    geyserCooldown: 3.5,
+    odysseyStage: null,
+    odysseyRemix: false,
+    odysseyCleared: false,
+    odysseyStarsEarned: 0,
+    odysseyHitsTaken: 0,
+    odysseyStarCoinSpawnsDone: 0,
+    odysseyBossSpawned: false,
+    activeGhost: null,
+    ghostState: null,
+    ghostSplitMeters: null,
+    ghostBeaten: false,
+    ghostSampleTimer: 0,
+    ghostLastRecordedDist: 0,
+    ghostRecordedFrames: [],
+    ghostSeed: 0,
     hitstopTimer: 0,
     shakeTrauma: 0,
     gameOverDelayTimer: 0,
@@ -347,6 +400,64 @@ export function createInitialState(
     textCursor: 0,
     audioQueue: [],
     finalRun: null,
+  };
+}
+
+export function buildRecordedGhost(state: GameState): GhostData {
+  return {
+    seed: state.ghostSeed >>> 0,
+    mode: state.gameMode,
+    stageOrLevel: Math.max(1, Math.min(8, Math.round(state.odysseyStage ?? state.level))),
+    hero: state.characterId,
+    finalDistance: Math.max(0, Math.min(0xffff, Math.round(state.distance))),
+    frames: state.ghostRecordedFrames.map((f) => ({ ...f })),
+  };
+}
+
+function finalizeRunSnapshot(state: GameState): void {
+  const finalScore = Math.round(state.score);
+  const isNewBest = finalScore > state.runStartBestScore;
+  const bestScore = Math.max(Math.round(state.bestScore), finalScore);
+  state.bestScore = bestScore;
+  if (finalScore > (state.modeBestScores[state.gameMode] ?? 0)) {
+    state.modeBestScores[state.gameMode] = finalScore;
+  }
+  const ghostCode =
+    state.ghostRecordedFrames.length > 0 || state.distance > 0
+      ? encodeGhostCode(buildRecordedGhost(state))
+      : undefined;
+  state.finalRun = {
+    score: finalScore,
+    bestScore,
+    distance: Math.round(state.distance),
+    coins: state.coins,
+    stomps: state.stomps,
+    bossesDefeated: state.bossesDefeated,
+    krampusDefeated: state.krampusDefeated,
+    krakenDefeated: state.krakenDefeated,
+    automatonDefeated: state.automatonDefeated,
+    omegaDefeated: state.omegaDefeated,
+    christmasTheme: state.christmasTheme,
+    gameMode: state.gameMode,
+    zoneName: state.christmasTheme ? "SANTA'S VILLAGE" : BIOMES[state.zoneIndex].name,
+    zoneIndex: state.zoneIndex,
+    level: state.level,
+    isNewBest,
+    activeRelics: [...state.activeRelics],
+    dashes: state.runDashes,
+    slamKos: state.runSlamKos,
+    challengeCode: state.activeChallenge ? encodeChallengeCode(state.activeChallenge) : undefined,
+    challengeBeaten: state.challengeBeaten,
+    odysseyStage: state.odysseyStage ?? undefined,
+    odysseyRemix: state.odysseyRemix || undefined,
+    odysseyCleared: state.odysseyCleared || undefined,
+    odysseyStarsEarned: state.odysseyStage !== null ? state.odysseyStarsEarned : undefined,
+    runStarCoins: state.runStarCoins,
+    runGrindMeters: Math.round(state.runGrindMeters),
+    runWindGustsSurvived: state.runWindGustsSurvived,
+    ghostCode,
+    ghostBeaten: state.ghostBeaten || undefined,
+    ghostSplitMeters: state.ghostSplitMeters,
   };
 }
 
@@ -439,19 +550,46 @@ export function startNewRun(
       );
     }
     if (modifiers.startLevel && modifiers.startLevel > 1) {
-      const clampedLv = Math.max(1, Math.min(5, Math.round(modifiers.startLevel)));
+      const clampedLv = Math.max(1, Math.min(8, Math.round(modifiers.startLevel)));
       next.level = clampedLv;
-      next.zoneIndex = (clampedLv - 1) % BIOMES.length;
+      next.zoneIndex = getBiomeIndexForLevel(clampedLv);
+    }
+    if (modifiers.odysseyStage && modifiers.odysseyStage >= 1) {
+      const stageDef = getOdysseyStage(modifiers.odysseyStage);
+      next.gameMode = 'odyssey';
+      next.odysseyStage = stageDef.stage;
+      next.odysseyRemix = Boolean(modifiers.odysseyRemix);
+      next.level = stageDef.stage;
+      next.zoneIndex = stageDef.biomeIndex;
+      next.ghostSeed = (modifiers.seed ?? (next.odysseyRemix ? stageDef.seed + 10000 : stageDef.seed)) >>> 0;
+    }
+    if (modifiers.seed !== undefined && Number.isFinite(modifiers.seed)) {
+      next.ghostSeed = Math.trunc(modifiers.seed) >>> 0;
+    }
+    if (modifiers.activeGhost) {
+      next.activeGhost = modifiers.activeGhost;
+      next.ghostState = sampleGhostPlayback(modifiers.activeGhost, 0);
+      next.ghostSplitMeters = 0;
+      next.ghostBeaten = false;
+      if (next.ghostSeed === 0) {
+        next.ghostSeed = modifiers.activeGhost.seed >>> 0;
+      }
     }
   }
   if (challenge) {
     next.activeChallenge = { ...challenge };
     next.challengeBeaten = false;
     next.challengeSeed = challenge.seed;
+    next.ghostSeed = challenge.seed >>> 0;
     next.gameMode = challenge.mode;
-    const startLv = Math.max(1, Math.min(5, Math.round(challenge.startLevel)));
+    const startLv = Math.max(1, Math.min(8, Math.round(challenge.startLevel)));
     next.level = startLv;
-    next.zoneIndex = (startLv - 1) % BIOMES.length;
+    next.zoneIndex = getBiomeIndexForLevel(startLv);
+    if (challenge.mode === 'odyssey') {
+      const stageDef = getOdysseyStage(startLv);
+      next.odysseyStage = stageDef.stage;
+      next.zoneIndex = stageDef.biomeIndex;
+    }
     spawnFloatingText(
       next,
       VIRTUAL_WIDTH * 0.5,
@@ -500,6 +638,21 @@ export function startNewRun(
       'DAILY SEED!',
       '#78E8FF',
     );
+  } else if (next.gameMode === 'odyssey') {
+    const stageDef = getOdysseyStage(next.odysseyStage ?? next.level);
+    next.odysseyStage = stageDef.stage;
+    next.level = stageDef.stage;
+    next.zoneIndex = stageDef.biomeIndex;
+    if (next.odysseyRemix) {
+      next.speed = BASE_SPEED * 1.12;
+    }
+    spawnFloatingText(
+      next,
+      VIRTUAL_WIDTH * 0.5,
+      64,
+      next.odysseyRemix ? `ODYSSEY+ STG ${stageDef.stage}!` : `STAGE ${stageDef.stage}: ${stageDef.name}`,
+      '#FFE05C',
+    );
   }
   next.audioQueue.push({ type: 'start' });
   return next;
@@ -513,6 +666,50 @@ export function startChallengeRun(
   return startNewRun(state, {
     ...modifiers,
     activeChallenge: spec,
+  });
+}
+
+export function startOdysseyStage(
+  state: GameState,
+  stage: number,
+  modifiers?: Partial<RunModifiers>,
+  remix = false,
+): GameState {
+  const stageDef = getOdysseyStage(stage);
+  return startNewRun(state, {
+    ...modifiers,
+    gameMode: 'odyssey',
+    startLevel: stageDef.stage,
+    odysseyStage: stageDef.stage,
+    odysseyRemix: remix,
+    seed: modifiers?.seed ?? (remix ? stageDef.seed + 10000 : stageDef.seed),
+  });
+}
+
+export function startGhostRun(
+  state: GameState,
+  ghost: GhostData,
+  modifiers?: Partial<RunModifiers>,
+): GameState {
+  if (ghost.mode === 'odyssey') {
+    const isRemix = ghost.seed === getOdysseyStage(ghost.stageOrLevel).seed + 10000;
+    return startOdysseyStage(
+      state,
+      ghost.stageOrLevel,
+      {
+        ...modifiers,
+        activeGhost: ghost,
+        seed: ghost.seed,
+      },
+      isRemix,
+    );
+  }
+  return startNewRun(state, {
+    ...modifiers,
+    gameMode: ghost.mode,
+    startLevel: ghost.stageOrLevel,
+    activeGhost: ghost,
+    seed: ghost.seed,
   });
 }
 
@@ -667,25 +864,55 @@ export function returnToTitle(state: GameState): GameState {
   return next;
 }
 
-const BOSS_ROSTER: { kind: BossKind; name: string; hp: number; baseY: number }[] = [
-  { kind: 'beetle', name: 'IRON BEETLE', hp: 3, baseY: GROUND_Y - 28 },
-  { kind: 'golem', name: 'SAND GOLEM', hp: 4, baseY: GROUND_Y - 28 },
-  { kind: 'drone', name: 'NEON DRONE', hp: 4, baseY: GROUND_Y - 54 },
-  { kind: 'wyrm', name: 'CRYSTAL WYRM', hp: 5, baseY: GROUND_Y - 48 },
+interface BossDef {
+  kind: BossKind;
+  name: string;
+  hp: number;
+  baseY: number;
+  width?: number;
+  height?: number;
+}
+
+const BOSS_ROSTER: BossDef[] = [
+  { kind: 'beetle', name: 'IRON BEETLE', hp: 3, baseY: GROUND_Y - 28, width: 36, height: 28 },
+  { kind: 'golem', name: 'SAND GOLEM', hp: 4, baseY: GROUND_Y - 28, width: 36, height: 28 },
+  { kind: 'drone', name: 'NEON DRONE', hp: 4, baseY: GROUND_Y - 54, width: 36, height: 28 },
+  { kind: 'wyrm', name: 'CRYSTAL WYRM', hp: 5, baseY: GROUND_Y - 48, width: 36, height: 28 },
+  { kind: 'drone', name: 'CYBER DRONE', hp: 5, baseY: GROUND_Y - 54, width: 36, height: 28 },
+  { kind: 'kraken', name: 'ABYSS KRAKEN', hp: 5, baseY: GROUND_Y - 40, width: 40, height: 32 },
+  { kind: 'automaton', name: 'CHRONO AUTOMATON', hp: 6, baseY: GROUND_Y - 34, width: 38, height: 32 },
+  { kind: 'omega', name: 'OMEGA ECLIPSE', hp: OMEGA_BOSS_HP, baseY: GROUND_Y - 52, width: 44, height: 36 },
 ];
 
-const KRAMPUS_BOSS_DEF: { kind: BossKind; name: string; hp: number; baseY: number } = {
+const KRAMPUS_BOSS_DEF: BossDef = {
   kind: 'krampus',
   name: 'FROST KRAMPUS',
   hp: 5,
   baseY: GROUND_Y - 34,
+  width: 36,
+  height: 28,
 };
 
-export function spawnBoss(state: GameState, pendingLevel: number): BossEntity {
+function findBossDefByKind(kind: BossKind): BossDef {
+  if (kind === 'krampus') return KRAMPUS_BOSS_DEF;
+  return BOSS_ROSTER.find((b) => b.kind === kind) ?? BOSS_ROSTER[0];
+}
+
+export function spawnBoss(
+  state: GameState,
+  pendingLevel: number,
+  forcedKind?: BossKind,
+): BossEntity {
   const spawnKrampus =
-    state.christmasTheme && (state.bossesDefeated === 0 || state.bossesDefeated % 2 === 0);
+    !forcedKind &&
+    state.christmasTheme &&
+    (state.bossesDefeated === 0 || state.bossesDefeated % 2 === 0);
   const idx = (((pendingLevel - 2) % BOSS_ROSTER.length) + BOSS_ROSTER.length) % BOSS_ROSTER.length;
-  const def = spawnKrampus ? KRAMPUS_BOSS_DEF : BOSS_ROSTER[idx];
+  const def = forcedKind
+    ? findBossDefByKind(forcedKind)
+    : spawnKrampus
+      ? KRAMPUS_BOSS_DEF
+      : BOSS_ROSTER[idx];
   const boss: BossEntity = {
     id: state.nextEntityId++,
     kind: def.kind,
@@ -694,8 +921,8 @@ export function spawnBoss(state: GameState, pendingLevel: number): BossEntity {
     y: def.baseY,
     targetX: 282,
     baseY: def.baseY,
-    width: 36,
-    height: 28,
+    width: def.width ?? 36,
+    height: def.height ?? 28,
     hp: def.hp,
     maxHp: def.hp,
     phaseTimer: 0,
@@ -707,13 +934,14 @@ export function spawnBoss(state: GameState, pendingLevel: number): BossEntity {
     projTimer: BOSS_PROJ_COOLDOWN,
   };
   state.boss = boss;
+  state.omegaPhase = def.kind === 'omega' ? 1 : 0;
   state.audioQueue.push({ type: 'telegraph' });
   spawnFloatingText(
     state,
     VIRTUAL_WIDTH * 0.5,
     68,
-    `BOSS: ${def.name}!`,
-    def.kind === 'krampus' ? '#78E8FF' : '#FF5874',
+    def.kind === 'omega' ? 'FINAL BOSS: OMEGA ECLIPSE!' : `BOSS: ${def.name}!`,
+    def.kind === 'omega' ? '#FF88F4' : def.kind === 'krampus' ? '#78E8FF' : '#FF5874',
   );
   return boss;
 }
@@ -863,6 +1091,26 @@ export function executeJump(state: GameState, rng: () => number = Math.random): 
   const jumpMult = hasRelic(state, 'bouncySole') ? 1.14 : 1;
   const effectivePerk = getEffectiveHeroPerk(state);
 
+  if (p.grinding) {
+    p.vy = ZIP_RAIL_JUMP_VELOCITY * jumpMult;
+    p.grinding = false;
+    p.onGround = false;
+    p.onPlatform = false;
+    p.coyoteTimer = 0;
+    p.jumpBufferTimer = 0;
+    p.jumpCutActive = false;
+    p.jumpsRemaining = p.maxJumps - 1;
+    p.isDucking = false;
+    p.height = p.standHeight;
+    p.slamArmed = false;
+    p.slamFallStartY = p.y;
+    p.scaleX = 0.82;
+    p.scaleY = 1.22;
+    spawnParticles(state, p.x + p.width * 0.5, p.y - 1, 8, ['#FFE05C', '#78F0FF', '#FFFFFF'], 35, 95, 160, rng, -35);
+    state.audioQueue.push({ type: 'jump', pitchScale: 1.06 + rng() * 0.1 });
+    return true;
+  }
+
   const canGroundJump = p.onGround || p.coyoteTimer > 0;
   if (canGroundJump) {
     p.vy = JUMP_VELOCITY * jumpMult;
@@ -954,6 +1202,8 @@ export function applyDamageToPlayer(state: GameState, rng: () => number = Math.r
   }
 
   p.hp = Math.max(0, p.hp - 1);
+  state.odysseyHitsTaken += 1;
+  p.grinding = false;
   p.invulnTimer = 1.25;
   p.hitFlashTimer = 0.065;
   p.hurtAnimationTimer = 0.35;
@@ -1106,8 +1356,14 @@ function spawnHazardPattern(state: GameState, rng: () => number): void {
 }
 
 function spawnPlatformAndCoins(state: GameState, rng: () => number): void {
+  const allowMoving = state.level >= 4 || state.zoneIndex >= 3 || (state.odysseyStage ?? 0) >= 4;
+  const allowZipRail = state.level >= 7 || state.zoneIndex >= 8 || (state.odysseyStage ?? 0) >= 7;
   let kind: PlatformKind = 'solid';
-  if (state.runTime >= 10) {
+  if (allowZipRail && rng() < 0.32) {
+    kind = 'zipRail';
+  } else if (allowMoving && rng() < 0.3) {
+    kind = 'moving';
+  } else if (state.runTime >= 10) {
     const roll = rng();
     if (roll < 0.25) kind = 'spring';
     else if (roll < 0.5) kind = 'crumbling';
@@ -1116,23 +1372,47 @@ function spawnPlatformAndCoins(state: GameState, rng: () => number): void {
   const width =
     kind === 'spring'
       ? 56
-      : 64 + Math.floor(rng() * 3) * 16; // 64, 80, or 96
+      : kind === 'zipRail'
+        ? 112 + Math.floor(rng() * 3) * 16
+        : 64 + Math.floor(rng() * 3) * 16; // 64, 80, or 96
   const y =
     kind === 'spring'
       ? GROUND_Y - 44
-      : rng() < 0.55
-        ? GROUND_Y - 46
-        : GROUND_Y - 72;
+      : kind === 'zipRail'
+        ? rng() < 0.5
+          ? GROUND_Y - 46
+          : GROUND_Y - 64
+        : rng() < 0.55
+          ? GROUND_Y - 46
+          : GROUND_Y - 72;
   const x = VIRTUAL_WIDTH + 24;
 
-  state.platforms.push({
-    id: state.nextEntityId++,
-    x,
-    y,
-    width,
-    height: 10,
-    kind,
-  });
+  if (kind === 'moving') {
+    const patrolAxis: 'x' | 'y' = rng() < 0.5 ? 'x' : 'y';
+    state.platforms.push({
+      id: state.nextEntityId++,
+      x,
+      y,
+      width,
+      height: 10,
+      kind,
+      originX: x,
+      originY: y,
+      patrolAxis,
+      patrolAmp: patrolAxis === 'x' ? 24 : 18,
+      patrolSpeed: 2.2 + rng() * 0.8,
+      patrolPhase: 0,
+    });
+  } else {
+    state.platforms.push({
+      id: state.nextEntityId++,
+      x,
+      y,
+      width,
+      height: kind === 'zipRail' ? 6 : 10,
+      kind,
+    });
+  }
 
   const lucky = hasRelic(state, 'luckyClover');
 
@@ -1156,8 +1436,9 @@ function spawnPlatformAndCoins(state: GameState, rng: () => number): void {
       });
     }
   } else {
-    // Place a neat row of 3-5 coins atop the platform (center becomes a Gift Box in Christmas theme)
-    const coinCount = Math.min(5, Math.floor((width - 12) / 16));
+    // Place a neat row of 3-7 coins atop the platform/rail (center becomes a Gift Box in Christmas theme)
+    const maxCoins = kind === 'zipRail' ? 7 : 5;
+    const coinCount = Math.min(maxCoins, Math.floor((width - 12) / 16));
     const startX = x + (width - coinCount * 16) * 0.5 + 3;
     const centerIdx = Math.floor(coinCount / 2);
     for (let i = 0; i < coinCount; i++) {
@@ -1321,30 +1602,7 @@ export function stepSimulation(
     p.koRot += 8.5 * dt;
     state.gameOverDelayTimer -= dt;
     if (state.gameOverDelayTimer <= 0) {
-      const finalScore = Math.round(state.score);
-      const isNewBest = finalScore > state.runStartBestScore;
-      const bestScore = Math.max(Math.round(state.bestScore), finalScore);
-      state.bestScore = bestScore;
-      state.finalRun = {
-        score: finalScore,
-        bestScore,
-        distance: Math.round(state.distance),
-        coins: state.coins,
-        stomps: state.stomps,
-        bossesDefeated: state.bossesDefeated,
-        krampusDefeated: state.krampusDefeated,
-        christmasTheme: state.christmasTheme,
-        gameMode: state.gameMode,
-        zoneName: state.christmasTheme ? "SANTA'S VILLAGE" : BIOMES[state.zoneIndex].name,
-        zoneIndex: state.zoneIndex,
-        level: state.level,
-        isNewBest,
-        activeRelics: [...state.activeRelics],
-        dashes: state.runDashes,
-        slamKos: state.runSlamKos,
-        challengeCode: state.activeChallenge ? encodeChallengeCode(state.activeChallenge) : undefined,
-        challengeBeaten: state.challengeBeaten,
-      };
+      finalizeRunSnapshot(state);
       state.phase = 'gameover';
     }
     return;
@@ -1369,14 +1627,76 @@ export function stepSimulation(
     tryAirDash(state, rng);
   }
 
-  // Advance difficulty & biome
+  // Advance difficulty, wind gusts & biome
   state.runTime += dt;
+
+  // World 8 Wind Gusts (telegraph -> active gust -> survived counter)
+  if (state.windTelegraphTimer > 0) {
+    state.windTelegraphTimer = Math.max(0, state.windTelegraphTimer - dt);
+    if (state.windTelegraphTimer === 0) {
+      if (state.windDirection === 0) {
+        state.windDirection = -1;
+      }
+      state.windActiveTimer = WIND_ACTIVE_SECONDS;
+      state.audioQueue.push({ type: 'wind', direction: state.windDirection });
+    }
+  } else if (state.windActiveTimer > 0) {
+    state.windActiveTimer = Math.max(0, state.windActiveTimer - dt);
+    if (rng() < 0.35) {
+      spawnParticles(
+        state,
+        state.windDirection > 0 ? 10 : VIRTUAL_WIDTH - 10,
+        40 + rng() * (GROUND_Y - 60),
+        1,
+        state.windDirection > 0 ? ['#78F0FF', '#FFFFFF'] : ['#FF88F4', '#E8D8FF'],
+        160,
+        240,
+        0,
+        rng,
+        0,
+      );
+    }
+    if (state.windActiveTimer === 0) {
+      state.runWindGustsSurvived += 1;
+      state.windDirection = 0;
+    }
+  } else if (state.zoneIndex === 9 || state.level >= 8 || state.odysseyStage === 8) {
+    state.windCooldown -= dt;
+    if (state.windCooldown <= 0) {
+      state.windDirection = rng() < 0.5 ? -1 : 1;
+      state.windTelegraphTimer = WIND_TELEGRAPH_SECONDS;
+      state.windCooldown = 5.5 + rng() * 3.0;
+      spawnFloatingText(
+        state,
+        VIRTUAL_WIDTH * 0.5,
+        52,
+        state.windDirection > 0 ? 'TAILWIND GUST!' : 'HEADWIND GUST!',
+        state.windDirection > 0 ? '#78F0FF' : '#FF88F4',
+      );
+      state.audioQueue.push({ type: 'wind', direction: state.windDirection });
+    }
+  }
+
   const diff = computeDifficulty(state.runTime, state.distance);
   const dashMult = p.turboDashTimer > 0 ? 1.45 : 1;
   const slowMult = p.slowMoTimer > 0 ? 0.65 : 1;
   const hardcoreSpeedMult = state.gameMode === 'hardcore' ? 1.25 : 1;
+  const zipRailMult = p.grinding ? ZIP_RAIL_SPEED_MULT : 1;
+  const remixSpeedMult = state.odysseyRemix ? 1.12 : 1;
+  // Terra Golem perk grants full Headwind immunity!
+  const windMult =
+    state.windActiveTimer > 0
+      ? state.windDirection > 0
+        ? WIND_TAILWIND_SPEED_MULT
+        : state.windDirection < 0
+          ? effectivePerk === 'golem'
+            ? 1
+            : WIND_HEADWIND_SPEED_MULT
+          : 1
+      : 1;
   const scoreMult = getScoreMult(state);
-  const targetSpeed = diff.speed * slowMult * dashMult * hardcoreSpeedMult;
+  const targetSpeed =
+    diff.speed * slowMult * dashMult * hardcoreSpeedMult * zipRailMult * remixSpeedMult * windMult;
   const speedBlend = 1 - Math.exp(-SPEED_EASING_RATE * dt);
   state.speed += (targetSpeed - state.speed) * speedBlend;
   const effectiveSpeed = state.speed + (p.dashTimer > 0 ? AIR_DASH_SPEED_BOOST : 0);
@@ -1384,6 +1704,14 @@ export function stepSimulation(
   state.worldScroll += scrollDx;
   const distDelta = scrollDx * 0.085; // ~12-25m per second
   state.distance += distDelta;
+  if (p.grinding) {
+    state.runGrindMeters += distDelta;
+    p.slideDustTimer -= dt;
+    if (p.slideDustTimer <= 0) {
+      p.slideDustTimer = 0.06;
+      spawnParticles(state, p.x + 4, p.y - 1, 2, ['#FFE05C', '#78F0FF', '#FFFFFF'], 24, 70, 90, rng, -22);
+    }
+  }
   const distFloor = Math.floor(state.distance);
   if (distFloor > state.bestDistance) {
     state.bestDistance = distFloor;
@@ -1423,12 +1751,40 @@ export function stepSimulation(
     state.bonusScore += distDelta * 5;
   }
 
-  // 3 Day/Night cycles (90s) -> Mini-Boss Encounter (defeating Boss advances Level & Landscape!)
+  // 3 Day/Night cycles (90s) -> Mini-Boss Encounter (or Odyssey Stage progression!)
   const completedCycles = Math.floor(state.runTime / DAY_NIGHT_CYCLE_SECONDS);
   if (completedCycles !== state.dayCycleCount) {
     state.dayCycleCount = completedCycles;
   }
-  if (state.gameMode === 'bossRush') {
+  if (state.gameMode === 'odyssey') {
+    const stageDef = getOdysseyStage(state.odysseyStage ?? state.level);
+    const starThresholds = [0.25, 0.52, 0.78];
+    while (
+      state.odysseyStarCoinSpawnsDone < 3 &&
+      state.distance >= stageDef.lengthMeters * starThresholds[state.odysseyStarCoinSpawnsDone]
+    ) {
+      const idx = state.odysseyStarCoinSpawnsDone;
+      state.odysseyStarCoinSpawnsDone += 1;
+      state.pickups.push({
+        id: state.nextEntityId++,
+        kind: 'starCoin',
+        x: VIRTUAL_WIDTH + 24,
+        y: GROUND_Y - (idx === 1 ? 74 : 58),
+        width: 14,
+        height: 14,
+        bobOffset: idx * 0.8,
+        collected: false,
+      });
+    }
+    if (!state.odysseyBossSpawned && !state.boss && state.distance >= stageDef.lengthMeters) {
+      state.odysseyBossSpawned = true;
+      const stageBoss = spawnBoss(state, stageDef.stage, stageDef.boss);
+      if (state.odysseyRemix) {
+        stageBoss.hp += 1;
+        stageBoss.maxHp += 1;
+      }
+    }
+  } else if (state.gameMode === 'bossRush') {
     if (!state.boss) {
       state.bossRushCooldown -= dt;
       if (state.bossRushCooldown <= 0) {
@@ -1445,7 +1801,7 @@ export function stepSimulation(
     state.levelBannerTimer = Math.max(0, state.levelBannerTimer - dt);
   }
 
-  if (diff.zoneIndex !== state.zoneIndex) {
+  if (state.gameMode !== 'odyssey' && diff.zoneIndex !== state.zoneIndex) {
     state.zoneIndex = diff.zoneIndex;
     state.zoneBannerTimer = 2.4;
     state.audioQueue.push({ type: 'zoneUp' });
@@ -1591,7 +1947,7 @@ export function stepSimulation(
 
   // Consume buffered jump when legal
   if (p.jumpBufferTimer > 0 && p.dashTimer <= 0) {
-    if (p.onGround || p.coyoteTimer > 0 || p.jumpsRemaining > 0) {
+    if (p.grinding || p.onGround || p.coyoteTimer > 0 || p.jumpsRemaining > 0) {
       executeJump(state, rng);
     }
   }
@@ -1602,9 +1958,18 @@ export function stepSimulation(
     p.jumpCutActive = true;
   }
 
+  // Zip-Rail duck-drop: pressing/holding duck drops cleanly below the rail
+  if (p.grinding && input.duckHeld) {
+    p.grinding = false;
+    p.onGround = false;
+    p.onPlatform = false;
+    p.y += 6;
+    p.vy = Math.max(p.vy, 60);
+  }
+
   // Ducking on ground / Fast-fall & Ground Slam arming in air
   const wasDucking = p.isDucking;
-  if (p.onGround) {
+  if (p.onGround && !p.grinding) {
     p.isDucking = input.duckHeld;
     p.height = p.isDucking ? p.duckHeight : p.standHeight;
     p.slamArmed = false;
@@ -1621,6 +1986,11 @@ export function stepSimulation(
         spawnParticles(state, p.x + 2, p.y - 1, 2, ['#F4EFE0', '#D0C8B8'], 15, 45, 90, rng, -18);
       }
     }
+  } else if (p.grinding) {
+    p.isDucking = false;
+    p.height = p.standHeight;
+    p.slamArmed = false;
+    p.slamFallStartY = p.y;
   } else {
     p.isDucking = false;
     p.height = p.standHeight;
@@ -1645,7 +2015,95 @@ export function stepSimulation(
     }
   }
 
-  // Vertical integration: Air Dash zero-G OR Astro Bot Low-G Glide OR 3-phase Celeste/Mario gravity
+  // Detect standing on a moving platform so vertical oscillation carries the player seamlessly
+  let carriedMovingPlatformId = -1;
+  if (p.onGround && p.onPlatform && !input.duckHeld && p.vy >= 0) {
+    for (let i = 0; i < state.platforms.length; i++) {
+      const plat = state.platforms[i];
+      if (plat.kind !== 'moving' || plat.collapsed) continue;
+      const horizontalOverlap = p.x + p.width - 3 > plat.x && p.x + 3 < plat.x + plat.width;
+      if (horizontalOverlap && Math.abs(p.y - plat.y) <= 4) {
+        carriedMovingPlatformId = plat.id;
+        break;
+      }
+    }
+  }
+
+  // Oscillate Moving Platforms (horizontal / vertical patrol + vertical player carry)
+  const minFeetY = p.height + PLAYER_CEILING_MARGIN;
+  for (let i = 0; i < state.platforms.length; i++) {
+    const plat = state.platforms[i];
+    if (plat.kind !== 'moving' || plat.collapsed) continue;
+    if (plat.originX === undefined) plat.originX = plat.x;
+    if (plat.originY === undefined) plat.originY = plat.y;
+    const amp = plat.patrolAmp ?? (plat.patrolAxis === 'x' ? 24 : 18);
+    const patrolSpeed = plat.patrolSpeed ?? 2.4;
+    plat.patrolPhase = (plat.patrolPhase ?? 0) + patrolSpeed * dt;
+    if (plat.patrolAxis === 'x') {
+      plat.x = plat.originX + Math.sin(plat.patrolPhase) * amp;
+    } else {
+      plat.y = plat.originY + Math.sin(plat.patrolPhase) * amp;
+    }
+    if (plat.id === carriedMovingPlatformId && p.vy >= 0) {
+      p.y = Math.max(minFeetY, plat.y);
+    }
+  }
+
+  // World 6 Bubble Geysers: spawn, cycle, scroll, and detect updraft column
+  if (state.zoneIndex === 7 || state.level === 6 || state.odysseyStage === 6) {
+    state.geyserCooldown -= dt;
+    if (state.geyserCooldown <= 0) {
+      state.geysers.push({
+        id: state.nextEntityId++,
+        x: VIRTUAL_WIDTH + 24,
+        width: 26,
+        height: 112,
+        phaseTimer: 2.6,
+        active: true,
+      });
+      state.geyserCooldown = 4.5 + rng() * 2.5;
+    }
+  }
+  let inActiveGeyser = false;
+  for (let i = state.geysers.length - 1; i >= 0; i--) {
+    const g = state.geysers[i];
+    g.x -= scrollDx;
+    g.phaseTimer -= dt;
+    if (g.phaseTimer <= 0) {
+      g.active = !g.active;
+      g.phaseTimer = g.active ? 2.4 : 1.6;
+    }
+    if (g.x + g.width < -24) {
+      state.geysers.splice(i, 1);
+      continue;
+    }
+    if (g.active) {
+      if (rng() < 0.35) {
+        spawnParticles(
+          state,
+          g.x + rng() * g.width,
+          GROUND_Y - 4 - rng() * 24,
+          1,
+          ['#98FFF4', '#58F8E8', '#FFFFFF'],
+          12,
+          36,
+          -140,
+          rng,
+          -55,
+        );
+      }
+      if (
+        p.x + p.width > g.x &&
+        p.x < g.x + g.width &&
+        p.y <= GROUND_Y + 2 &&
+        p.y >= GROUND_Y - g.height
+      ) {
+        inActiveGeyser = true;
+      }
+    }
+  }
+
+  // Vertical integration: Air Dash zero-G OR Bubble Geyser updraft OR Astro Bot Low-G Glide OR 3-phase gravity
   const prevY = p.y;
   const isDashing = p.dashTimer > 0;
   const isFastFalling = !p.onGround && !isDashing && input.duckHeld;
@@ -1666,6 +2124,12 @@ export function stepSimulation(
 
   if (isDashing) {
     p.vy = 0;
+  } else if (inActiveGeyser && !input.duckHeld) {
+    p.onGround = false;
+    p.onPlatform = false;
+    p.grinding = false;
+    p.vy = Math.max(GEYSER_MAX_UP_VY, p.vy - GEYSER_LIFT_ACCEL * dt);
+    p.y += p.vy * dt;
   } else {
     const activeGravity = isFastFalling
       ? FAST_FALL_GRAVITY
@@ -1687,7 +2151,6 @@ export function stepSimulation(
   }
 
   // Ceiling clamp matching Native Android (prevents multi-jump clipping off top edge)
-  const minFeetY = p.height + PLAYER_CEILING_MARGIN;
   if (p.y < minFeetY) {
     p.y = minFeetY;
     if (p.vy < 0) p.vy = 0;
@@ -1700,16 +2163,19 @@ export function stepSimulation(
   let landingVy = 0;
   let landedPlatformIndex = -1;
   const wasOnGround = p.onGround;
+  const wasGrinding = p.grinding;
   p.onGround = false;
   p.onPlatform = false;
+  p.grinding = false;
 
-  // Check one-way elevated platforms
+  // Check one-way elevated platforms (solid, spring, crumbling, moving, zipRail)
   if (p.vy >= 0 && !isDashing) {
     for (let i = 0; i < state.platforms.length; i++) {
       const plat = state.platforms[i];
       if (plat.collapsed) continue;
       const horizontalOverlap = p.x + p.width - 3 > plat.x && p.x + 3 < plat.x + plat.width;
-      if (horizontalOverlap && prevY <= plat.y + 4 && p.y >= plat.y) {
+      const snapMargin = plat.kind === 'zipRail' ? 6 : 4;
+      if (horizontalOverlap && prevY <= plat.y + snapMargin && p.y >= plat.y) {
         // Ground Slam shatters crumbling platforms immediately even while holding Duck!
         if (input.duckHeld) {
           if (p.slamArmed && plat.kind === 'crumbling') {
@@ -1734,6 +2200,24 @@ export function stepSimulation(
             state.audioQueue.push({ type: 'slam' });
           }
           continue;
+        }
+        if (plat.kind === 'zipRail') {
+          p.y = plat.y;
+          p.vy = 0;
+          p.onGround = true;
+          p.onPlatform = true;
+          p.grinding = true;
+          p.jumpCutActive = false;
+          p.airStompChain = 0;
+          p.jumpsRemaining = p.maxJumps;
+          p.slamArmed = false;
+          landedThisFrame = false;
+          landedPlatformIndex = i;
+          if (!wasGrinding) {
+            spawnParticles(state, p.x + p.width * 0.5, plat.y - 1, 10, ['#FFE05C', '#78F0FF', '#FFFFFF'], 35, 95, 110, rng, -25);
+            state.audioQueue.push({ type: 'grind' });
+          }
+          break;
         }
         if (plat.kind === 'spring') {
           // Spring Pad launches player sky-high! (Bouncy Sole grants +30%)
@@ -2097,7 +2581,12 @@ export function stepSimulation(
   // Update platforms (scroll + spring bounce anim + crumbling collapse)
   for (let i = state.platforms.length - 1; i >= 0; i--) {
     const plat = state.platforms[i];
-    plat.x -= scrollDx;
+    if (plat.kind === 'moving') {
+      plat.originX = (plat.originX ?? plat.x) - scrollDx;
+      plat.x -= scrollDx;
+    } else {
+      plat.x -= scrollDx;
+    }
     if (plat.springAnimTimer && plat.springAnimTimer > 0) {
       plat.springAnimTimer = Math.max(0, plat.springAnimTimer - dt);
     }
@@ -2131,12 +2620,18 @@ export function stepSimulation(
   // Update hazards + collisions
   const playerBox = getPlayerHitbox(p);
 
-  // Update active Boss Projectiles (center-anchored AABB matching Native Android)
+  // Update active Boss Projectiles (incl. Chrono Automaton & Omega returning gear-saws)
   for (let i = state.bossProjectiles.length - 1; i >= 0; i--) {
     const pr = state.bossProjectiles[i];
+    if (pr.returning) {
+      pr.age = (pr.age ?? 0) + dt;
+      if (pr.vx < 0 && pr.age >= CHRONO_BOOMERANG_RETURN_AGE) {
+        pr.vx = Math.abs(pr.vx) * 0.92;
+      }
+    }
     pr.x += pr.vx * dt;
     const half = pr.size * 0.5;
-    if (pr.x + half < -20) {
+    if (pr.x + half < -20 || (pr.returning && pr.vx > 0 && pr.x - half > VIRTUAL_WIDTH + 30)) {
       state.bossProjectiles.splice(i, 1);
       continue;
     }
@@ -2158,14 +2653,34 @@ export function stepSimulation(
     }
   }
 
-  // Update active Mini-Boss encounter
+  // Update active Mini-Boss / Final Boss encounter
   if (state.boss) {
     const boss = state.boss;
     if (boss.hitFlash > 0) boss.hitFlash = Math.max(0, boss.hitFlash - dt);
     if (boss.stompCooldown > 0) boss.stompCooldown = Math.max(0, boss.stompCooldown - dt);
 
-    // Phase 2 Enraged at <= 50% HP: fires telegraphed energy orbs (high-shot Y = GROUND_Y - 21)
-    if (!boss.enraged && boss.hp <= Math.floor(boss.maxHp / 2)) {
+    // Omega Eclipse 3-Phase Final Boss transitions (HP 8..6 -> P1, 5..3 -> P2, 2..1 -> P3)
+    if (boss.kind === 'omega') {
+      const targetPhase: 1 | 2 | 3 = boss.hp >= 6 ? 1 : boss.hp >= 3 ? 2 : 3;
+      if (targetPhase !== state.omegaPhase) {
+        const prevPhase = state.omegaPhase;
+        state.omegaPhase = targetPhase;
+        if (targetPhase === 2 && prevPhase < 2) {
+          boss.enraged = true;
+          boss.projTimer = Math.min(boss.projTimer ?? BOSS_PROJ_COOLDOWN, 0.55);
+          spawnFloatingText(state, VIRTUAL_WIDTH * 0.5, 54, 'PHASE 2: ECLIPSE!', '#FF88F4');
+          state.audioQueue.push({ type: 'telegraph' });
+        } else if (targetPhase === 3 && prevPhase < 3) {
+          boss.enraged = true;
+          boss.projTimer = Math.min(boss.projTimer ?? BOSS_PROJ_COOLDOWN, 0.45);
+          state.windDirection = -1;
+          state.windTelegraphTimer = WIND_TELEGRAPH_SECONDS;
+          spawnFloatingText(state, VIRTUAL_WIDTH * 0.5, 54, 'FINAL PHASE: OMEGA!', '#FFE05C');
+          state.audioQueue.push({ type: 'wind', direction: -1 });
+        }
+      }
+    } else if (!boss.enraged && boss.hp <= Math.floor(boss.maxHp / 2)) {
+      // Phase 2 Enraged at <= 50% HP: fires telegraphed energy orbs (high-shot Y = GROUND_Y - 21)
       boss.enraged = true;
       if (boss.projTimer === undefined) {
         boss.projTimer = BOSS_PROJ_COOLDOWN;
@@ -2186,29 +2701,51 @@ export function stepSimulation(
         boss.y = boss.baseY + Math.sin(state.elapsed * 3.1) * 16;
       } else if (boss.kind === 'krampus') {
         boss.y = boss.baseY - Math.abs(Math.sin(state.elapsed * 3.8)) * 14;
+      } else if (boss.kind === 'kraken') {
+        boss.y = boss.baseY + Math.sin(state.elapsed * 2.8) * 14;
+      } else if (boss.kind === 'automaton') {
+        boss.y = boss.baseY + Math.sin(state.elapsed * 4.2) * 6;
+      } else if (boss.kind === 'omega') {
+        const phase = Math.max(1, state.omegaPhase);
+        boss.y = boss.baseY + Math.sin(state.elapsed * (2.6 + phase * 0.85)) * (12 + phase * 4);
       }
 
       if (cycle >= 2.2 && cycle < 3.6) {
         // Charge across PLAYER_X so player can jump & stomp the boss!
-        boss.x = Math.max(PLAYER_X - 16, boss.x - 235 * dt);
+        const chargeSpeed = boss.kind === 'omega' && state.omegaPhase >= 3 ? 275 : 235;
+        boss.x = Math.max(PLAYER_X - 16, boss.x - chargeSpeed * dt);
       } else if (cycle >= 3.6) {
         // Recoil smoothly back to arena perch
         boss.x = Math.min(boss.targetX, boss.x + 225 * dt);
       }
 
-      // Enraged energy orb shots (Android v4.6 high-shot Y parity: GROUND_Y - 21)
-      if (boss.enraged && cycle < 2.2) {
+      // Boss projectile shots (Enraged orbs + Kraken bubbles + Automaton/Omega returning gear-saws)
+      const firesProjectiles =
+        boss.enraged ||
+        boss.kind === 'kraken' ||
+        boss.kind === 'automaton' ||
+        boss.kind === 'omega';
+      if (firesProjectiles && cycle < 2.2) {
         boss.projTimer = (boss.projTimer ?? BOSS_PROJ_COOLDOWN) - dt;
         if (boss.projTimer <= 0) {
-          boss.projTimer = BOSS_PROJ_COOLDOWN;
+          const isOmegaP3 = boss.kind === 'omega' && state.omegaPhase === 3;
+          boss.projTimer = isOmegaP3
+            ? BOSS_PROJ_COOLDOWN * 0.68
+            : boss.kind === 'automaton' && boss.enraged
+              ? BOSS_PROJ_COOLDOWN * 0.8
+              : BOSS_PROJ_COOLDOWN;
           const lowShot = rng() < 0.5;
           const py = GROUND_Y - (lowShot ? BOSS_LOW_SHOT_OFFSET : BOSS_HIGH_SHOT_OFFSET);
+          const isReturning =
+            boss.kind === 'automaton' || (boss.kind === 'omega' && state.omegaPhase >= 2);
           state.bossProjectiles.push({
             id: state.nextEntityId++,
             x: boss.x - 6,
             y: py,
-            vx: -(state.speed + 95),
-            size: 9,
+            vx: -(state.speed + (isReturning ? 110 : 95)),
+            size: isReturning ? 11 : 9,
+            returning: isReturning ? true : undefined,
+            age: isReturning ? 0 : undefined,
           });
         }
       }
@@ -2216,11 +2753,16 @@ export function stepSimulation(
       boss.attackTimer -= dt;
       if (boss.attackTimer <= 0 && cycle < 2.0) {
         const enragedKrampus = boss.kind === 'krampus' && boss.hp <= 2;
-        boss.attackTimer = enragedKrampus
+        const isOmegaFast = boss.kind === 'omega' && state.omegaPhase >= 2;
+        boss.attackTimer = enragedKrampus || isOmegaFast
           ? 1.35
           : Math.max(1.6, 2.5 - state.level * 0.1);
         const isAirBoss =
-          boss.kind === 'drone' || boss.kind === 'wyrm' || enragedKrampus;
+          boss.kind === 'drone' ||
+          boss.kind === 'wyrm' ||
+          boss.kind === 'kraken' ||
+          boss.kind === 'omega' ||
+          enragedKrampus;
         if (isAirBoss) {
           const laneY = rng() < 0.55 ? GROUND_Y - 31 : GROUND_Y - 54;
           state.hazards.push({
@@ -2279,7 +2821,10 @@ export function stepSimulation(
       const playerFallingFromAbove = effectiveStompVy > 0 && prevY <= boss.y + boss.height * 0.78;
       if (boss.stompCooldown <= 0 && (p.turboDashTimer > 0 || playerFallingFromAbove)) {
         const isGroundedBoss =
-          boss.kind === 'beetle' || boss.kind === 'golem' || boss.kind === 'krampus';
+          boss.kind === 'beetle' ||
+          boss.kind === 'golem' ||
+          boss.kind === 'krampus' ||
+          boss.kind === 'automaton';
         const isSlamHit = p.slamArmed && isGroundedBoss;
         const bossDmg = isSlamHit || hasRelic(state, 'glassCannon') ? 2 : 1;
         boss.hp = Math.max(0, boss.hp - bossDmg);
@@ -2321,17 +2866,79 @@ export function stepSimulation(
         );
 
         if (boss.hp <= 0) {
+          const isOmega = boss.kind === 'omega';
           state.bossesDefeated += 1;
-          if (boss.kind === 'krampus') {
-            state.krampusDefeated = true;
+          if (boss.kind === 'krampus') state.krampusDefeated = true;
+          if (boss.kind === 'kraken') state.krakenDefeated = true;
+          if (boss.kind === 'automaton') state.automatonDefeated = true;
+          if (isOmega) {
+            state.omegaDefeated = true;
+            state.omegaPhase = 0;
           }
-          const bossPts = Math.round(500 * scoreMult);
+          const baseBossPts = isOmega ? OMEGA_BOSS_BONUS_POINTS : 500;
+          const bossCoins = isOmega ? OMEGA_BOSS_BONUS_COINS : 25;
+          const bossPts = Math.round(baseBossPts * scoreMult);
           state.bonusScore += bossPts + LEVEL_BONUS_POINTS;
-          state.coins += 25;
-          state.level = Math.max(state.level + 1, boss.pendingLevel);
-          state.levelBannerTimer = 2.8;
+          state.coins += bossCoins;
           state.bossProjectiles.length = 0;
           triggerHeroEmote(state);
+
+          spawnParticles(
+            state,
+            boss.x + boss.width * 0.5,
+            boss.y + boss.height * 0.5,
+            isOmega ? 40 : 28,
+            isOmega
+              ? ['#FFE05C', '#FF88F4', '#78F0FF', '#FFFFFF']
+              : boss.kind === 'krampus'
+                ? ['#FF4858', '#48E088', '#FFE05C', '#78E8FF', '#FFFFFF']
+                : ['#FFE05C', '#78F0A8', '#FF5874', '#FFFFFF'],
+            70,
+            195,
+            240,
+            rng,
+            -75,
+          );
+
+          if (state.gameMode === 'odyssey') {
+            const stageDef = getOdysseyStage(state.odysseyStage ?? state.level);
+            state.score = Math.floor(state.distance * 10 + state.bonusScore);
+            state.odysseyCleared = true;
+            state.odysseyStarsEarned = computeStageStars(
+              true,
+              state.score,
+              stageDef.targetScore,
+              state.odysseyHitsTaken,
+              state.runStarCoins,
+            );
+            if (state.activeGhost) {
+              const sample = sampleGhostPlayback(state.activeGhost, state.runTime);
+              state.ghostState = sample;
+              state.ghostSplitMeters = Math.round((state.distance - sample.distanceMeters) * 10) / 10;
+              if (state.distance >= sample.distanceMeters || state.distance > state.activeGhost.finalDistance) {
+                state.ghostBeaten = true;
+              }
+            }
+            spawnFloatingText(
+              state,
+              VIRTUAL_WIDTH * 0.5,
+              58,
+              isOmega ? `OMEGA VANQUISHED! +${bossPts}` : `STAGE ${stageDef.stage} CLEAR!`,
+              '#FFE05C',
+            );
+            state.audioQueue.push({ type: 'victory' });
+            state.boss = null;
+            state.pendingRelicDraftTimer = 0;
+            finalizeRunSnapshot(state);
+            state.phase = 'gameover';
+            return;
+          }
+
+          state.level = Math.max(state.level + 1, boss.pendingLevel);
+          if (isOmega) {
+            state.odysseyLoop += 1;
+          }
+          state.levelBannerTimer = 2.8;
           if (state.activeRelics.length < RELIC_CATALOG.length) {
             state.pendingRelicDraftTimer = 0.55;
           }
@@ -2360,26 +2967,12 @@ export function stepSimulation(
               });
             }
           }
-          spawnParticles(
-            state,
-            boss.x + boss.width * 0.5,
-            boss.y + boss.height * 0.5,
-            28,
-            boss.kind === 'krampus'
-              ? ['#FF4858', '#48E088', '#FFE05C', '#78E8FF', '#FFFFFF']
-              : ['#FFE05C', '#78F0A8', '#FF5874', '#FFFFFF'],
-            70,
-            195,
-            240,
-            rng,
-            -75,
-          );
           const levelTitle = LEVEL_NAMES[(state.level - 1) % LEVEL_NAMES.length];
           spawnFloatingText(
             state,
             VIRTUAL_WIDTH * 0.5,
             62,
-            `BOSS KO! +${bossPts} +25C`,
+            isOmega ? `OMEGA KO! +${bossPts} +${bossCoins}C` : `BOSS KO! +${bossPts} +${bossCoins}C`,
             '#FFE05C',
           );
           spawnFloatingText(
@@ -2389,12 +2982,30 @@ export function stepSimulation(
             `LV ${state.level} ${levelTitle}`,
             '#78F0A8',
           );
-          state.audioQueue.push({ type: 'zoneUp' });
+          state.audioQueue.push({ type: isOmega ? 'victory' : 'zoneUp' });
           state.boss = null;
           if (state.gameMode === 'bossRush') {
             state.bossRushCooldown = 4.0;
           }
         } else {
+          // Immediately update Omega phase if stomp crossed a phase threshold
+          if (boss.kind === 'omega') {
+            const nextPhase: 1 | 2 | 3 = boss.hp >= 6 ? 1 : boss.hp >= 3 ? 2 : 3;
+            if (nextPhase !== state.omegaPhase) {
+              const prevPhase = state.omegaPhase;
+              state.omegaPhase = nextPhase;
+              if (nextPhase === 2 && prevPhase < 2) {
+                boss.enraged = true;
+                spawnFloatingText(state, VIRTUAL_WIDTH * 0.5, 54, 'PHASE 2: ECLIPSE!', '#FF88F4');
+              } else if (nextPhase === 3 && prevPhase < 3) {
+                boss.enraged = true;
+                state.windDirection = -1;
+                state.windTelegraphTimer = WIND_TELEGRAPH_SECONDS;
+                spawnFloatingText(state, VIRTUAL_WIDTH * 0.5, 54, 'FINAL PHASE: OMEGA!', '#FFE05C');
+                state.audioQueue.push({ type: 'wind', direction: -1 });
+              }
+            }
+          }
           spawnFloatingText(
             state,
             boss.x + 6,
@@ -2732,6 +3343,33 @@ export function stepSimulation(
         );
         spawnFloatingText(state, item.x, item.y - 6, `+3 GIFTS! +${pts}`, '#FFE05C');
         state.audioQueue.push({ type: 'powerup', kind: 'doubleScore' });
+      } else if (item.kind === 'starCoin') {
+        state.runStarCoins += 1;
+        state.coins += 5;
+        state.combo = Math.min(5, state.comboTimer > 0 ? state.combo + 1 : 1);
+        state.comboTimer = getComboDuration(state);
+        const pts = Math.round(250 * scoreMult);
+        state.bonusScore += pts;
+        spawnParticles(
+          state,
+          item.x + 7,
+          item.y + 7,
+          18,
+          ['#FFE048', '#FFF8C4', '#FF98E0', '#FFFFFF'],
+          45,
+          140,
+          120,
+          rng,
+          -40,
+        );
+        spawnFloatingText(
+          state,
+          item.x,
+          item.y - 8,
+          `STAR COIN ${state.runStarCoins}/3!`,
+          '#FFE05C',
+        );
+        state.audioQueue.push({ type: 'starCoin', count: state.runStarCoins });
       } else if (item.kind === 'shield') {
         p.shieldActive = true;
         state.bonusScore += Math.round(100 * scoreMult);
@@ -2788,6 +3426,44 @@ export function stepSimulation(
     state.modeBestScores[state.gameMode] = state.score;
   }
 
+  // 5Hz Offline Ghost Replay recording (capped at GHOST_MAX_FRAMES = 600 = 120s)
+  state.ghostSampleTimer += dt;
+  while (
+    state.ghostSampleTimer + 1e-6 >= GHOST_SAMPLE_INTERVAL &&
+    state.ghostRecordedFrames.length < GHOST_MAX_FRAMES
+  ) {
+    state.ghostSampleTimer = Math.max(0, state.ghostSampleTimer - GHOST_SAMPLE_INTERVAL);
+    const deltaMeters = Math.max(0, state.distance - state.ghostLastRecordedDist);
+    const deltaDistStep = Math.max(0, Math.min(255, Math.round(deltaMeters / 0.2)));
+    state.ghostLastRecordedDist += deltaDistStep * 0.2;
+    const heightPx = Math.max(0, GROUND_Y - p.y);
+    const heightStep = Math.max(0, Math.min(63, Math.round(heightPx / 4)));
+    const special = p.dashTimer > 0 || p.grinding || p.turboDashTimer > 0;
+    state.ghostRecordedFrames.push({
+      deltaDistStep,
+      heightStep,
+      ducking: p.isDucking,
+      special,
+    });
+  }
+
+  // Live Ghost Replay playback & split meters
+  if (state.activeGhost) {
+    const sample = sampleGhostPlayback(state.activeGhost, state.runTime);
+    state.ghostState = sample;
+    state.ghostSplitMeters = Math.round((state.distance - sample.distanceMeters) * 10) / 10;
+    if (
+      !state.ghostBeaten &&
+      state.activeGhost.finalDistance > 0 &&
+      state.distance > state.activeGhost.finalDistance
+    ) {
+      state.ghostBeaten = true;
+      triggerHeroEmote(state);
+      spawnFloatingText(state, VIRTUAL_WIDTH * 0.5, 48, 'GHOST BEATEN!', '#78FFF0');
+      state.audioQueue.push({ type: 'zoneUp' });
+    }
+  }
+
   // Check Offline Challenge target completion
   if (
     state.activeChallenge &&
@@ -2834,6 +3510,10 @@ export function extractHudSnapshot(state: GameState): HudSnapshot {
     dashCooldown: state.player.dashCooldown,
     dashMaxCooldown: state.player.dashMaxCooldown,
     dashReady: state.player.dashCooldown <= 0 && state.player.dashTimer <= 0,
+    grinding: state.player.grinding,
+    windDirection: state.windDirection,
+    windTelegraphTimer: state.windTelegraphTimer,
+    windActiveTimer: state.windActiveTimer,
     activeRelics: [...state.activeRelics],
     pendingRelicChoices: [...state.pendingRelicChoices],
     activeChallenge: state.activeChallenge ?? null,
@@ -2847,6 +3527,20 @@ export function extractHudSnapshot(state: GameState): HudSnapshot {
     bossName: state.boss ? state.boss.name : null,
     bossHp: state.boss ? state.boss.hp : 0,
     bossMaxHp: state.boss ? state.boss.maxHp : 0,
+    omegaDefeated: state.omegaDefeated,
+    omegaPhase: state.omegaPhase,
+    odysseyLoop: state.odysseyLoop,
+    odysseyStage: state.odysseyStage,
+    odysseyRemix: state.odysseyRemix,
+    odysseyCleared: state.odysseyCleared,
+    odysseyStarsEarned: state.odysseyStarsEarned,
+    runStarCoins: state.runStarCoins,
+    runGrindMeters: Math.round(state.runGrindMeters),
+    runWindGustsSurvived: state.runWindGustsSurvived,
+    activeGhost: state.activeGhost,
+    ghostState: state.ghostState,
+    ghostSplitMeters: state.ghostSplitMeters,
+    ghostBeaten: state.ghostBeaten,
     finalRun: state.finalRun,
   };
 }

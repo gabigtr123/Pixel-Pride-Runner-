@@ -86,6 +86,12 @@ enum class UiAction {
     BUY_HERO,
     COPY_CHALLENGE,
     IMPORT_CHALLENGE,
+    OPEN_WORLD_MAP,
+    START_ODYSSEY_STAGE,
+    TOGGLE_ODYSSEY_REMIX,
+    NEXT_ODYSSEY_STAGE,
+    CYCLE_JUKEBOX,
+    COPY_GHOST,
 }
 
 data class HitButton(

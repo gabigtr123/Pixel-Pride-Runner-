@@ -12,14 +12,20 @@ import {
 import { buildCustomSpriteSet } from './creator';
 import { getEffectiveHeroPerk } from './engine';
 import {
+  BOSS_AUTOMATON_PALETTE,
+  BOSS_AUTOMATON_SPRITE,
   BOSS_BEETLE_PALETTE,
   BOSS_BEETLE_SPRITE,
   BOSS_DRONE_PALETTE,
   BOSS_DRONE_SPRITE,
   BOSS_GOLEM_PALETTE,
   BOSS_GOLEM_SPRITE,
+  BOSS_KRAKEN_PALETTE,
+  BOSS_KRAKEN_SPRITE,
   BOSS_KRAMPUS_PALETTE,
   BOSS_KRAMPUS_SPRITE,
+  BOSS_OMEGA_PALETTE,
+  BOSS_OMEGA_SPRITE,
   BOSS_WYRM_PALETTE,
   BOSS_WYRM_SPRITE,
   CHARACTER_SPRITES,
@@ -55,6 +61,8 @@ import {
   SLOWMO_SPRITE,
   SPIKE_PALETTE,
   SPIKE_SPRITE,
+  STAR_COIN_PALETTE,
+  STAR_COIN_SPRITE,
   SWOOPER_DOWN,
   SWOOPER_PALETTE,
   SWOOPER_UP,
@@ -68,13 +76,16 @@ import {
   XMAS_SWOOPER_DOWN,
   XMAS_SWOOPER_PALETTE,
   XMAS_SWOOPER_UP,
+  type PixelGrid,
 } from './sprites';
-import type { BiomePalette, GameState, OrientationMode, RenderViewport } from './types';
+import type { BiomePalette, BossKind, GameState, OrientationMode, RenderViewport } from './types';
 import {
   CHRISTMAS_BIOME_PALETTE,
   WINTER_BIOME_PALETTE,
   type WeatherCondition,
 } from './weather';
+
+type ActiveWeather = WeatherCondition | 'embers' | 'bubbles' | null;
 
 export interface RenderEnvironment {
   winterTheme?: boolean;
@@ -188,7 +199,80 @@ function getBlendedBiome(state: GameState): BiomePalette {
     dirtMain: lerpColor(curr.dirtMain, next.dirtMain, t),
     dirtDark: lerpColor(curr.dirtDark, next.dirtDark, t),
     dirtAccent: lerpColor(curr.dirtAccent, next.dirtAccent, t),
+    weather: curr.weather,
   };
+}
+
+function getWorldThemeFlags(state: GameState, christmasTheme: boolean) {
+  const worldIdx = Math.max(0, state.level - 1) % 8;
+  const biomeIdx = state.zoneIndex % BIOMES.length;
+  const isAtlantis = !christmasTheme && (biomeIdx === 7 || (biomeIdx < 6 && worldIdx === 5));
+  const isClockwork =
+    !christmasTheme && !isAtlantis && (biomeIdx === 8 || (biomeIdx < 6 && worldIdx === 6));
+  const isAstral =
+    !christmasTheme &&
+    !isAtlantis &&
+    !isClockwork &&
+    (biomeIdx === 9 || (biomeIdx < 6 && worldIdx === 7));
+  const isCyberSkyway =
+    !christmasTheme &&
+    !isAtlantis &&
+    !isClockwork &&
+    !isAstral &&
+    (biomeIdx === 6 || (biomeIdx < 6 && worldIdx === 4));
+  return {
+    classicIdx: worldIdx % 4,
+    isCyberSkyway,
+    isAtlantis,
+    isClockwork,
+    isAstral,
+  };
+}
+
+function drawSteppedBrassGear(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  outerR: number,
+  teeth: number,
+  angle: number,
+  mainColor: string,
+  highlightColor: string,
+  darkColor: string,
+): void {
+  const innerR = Math.max(4, Math.round(outerR * 0.72));
+  const toothSize = Math.max(3, Math.round(outerR * 0.24));
+  // Rotating stepped gear teeth
+  for (let i = 0; i < teeth; i++) {
+    const a = angle + (i * Math.PI * 2) / teeth;
+    const tx = Math.round(cx + Math.cos(a) * outerR - toothSize * 0.5);
+    const ty = Math.round(cy + Math.sin(a) * outerR - toothSize * 0.5);
+    ctx.fillStyle = darkColor;
+    ctx.fillRect(tx - 1, ty - 1, toothSize + 2, toothSize + 2);
+    ctx.fillStyle = i % 2 === 0 ? highlightColor : mainColor;
+    ctx.fillRect(tx, ty, toothSize, toothSize);
+  }
+  // Stepped octagonal gear rim
+  ctx.fillStyle = darkColor;
+  ctx.fillRect(Math.round(cx - innerR - 1), Math.round(cy - innerR * 0.7 - 1), innerR * 2 + 2, Math.round(innerR * 1.4) + 2);
+  ctx.fillRect(Math.round(cx - innerR * 0.7 - 1), Math.round(cy - innerR - 1), Math.round(innerR * 1.4) + 2, innerR * 2 + 2);
+  ctx.fillStyle = mainColor;
+  ctx.fillRect(Math.round(cx - innerR), Math.round(cy - innerR * 0.7), innerR * 2, Math.round(innerR * 1.4));
+  ctx.fillRect(Math.round(cx - innerR * 0.7), Math.round(cy - innerR), Math.round(innerR * 1.4), innerR * 2);
+  // Inner hollow cutout & rotating spokes
+  const holeR = Math.max(3, Math.round(innerR * 0.52));
+  ctx.fillStyle = darkColor;
+  ctx.fillRect(Math.round(cx - holeR), Math.round(cy - holeR), holeR * 2, holeR * 2);
+  for (let s = 0; s < 4; s++) {
+    const sa = angle + (s * Math.PI) / 2;
+    const sx = Math.round(cx + Math.cos(sa) * (holeR * 0.65));
+    const sy = Math.round(cy + Math.sin(sa) * (holeR * 0.65));
+    ctx.fillStyle = highlightColor;
+    ctx.fillRect(sx - 1, sy - 1, 3, 3);
+  }
+  // Center axle hub
+  ctx.fillStyle = highlightColor;
+  ctx.fillRect(Math.round(cx - 2), Math.round(cy - 2), 4, 4);
 }
 
 function applyDayNightCycle(biome: BiomePalette, nightFactor: number): BiomePalette {
@@ -286,9 +370,56 @@ function drawSkyAndCelestial(
   }
 
   // Celestial body (pixel sun / sunset disc / crescent moon) anchored to active viewport
-  const isCyberSkyway =
-    !christmasTheme &&
-    (state.zoneIndex % BIOMES.length === 6 || (Math.max(0, state.level - 1) % 5) === 4);
+  const { isCyberSkyway, isAtlantis, isClockwork, isAstral } = getWorldThemeFlags(
+    state,
+    christmasTheme,
+  );
+
+  // World 8: Astral Citadel nebula dither sky bands
+  if (isAstral) {
+    const nebStart = Math.floor(left / 12) * 12;
+    for (let x = nebStart, col = 0; x < left + width; x += 12, col++) {
+      const wave = Math.round(Math.sin(state.elapsed * 0.7 + col * 0.45) * 10);
+      const ny = 34 + wave;
+      ctx.fillStyle =
+        col % 3 === 0
+          ? 'rgba(216, 88, 248, 0.22)'
+          : col % 3 === 1
+            ? 'rgba(136, 72, 200, 0.2)'
+            : 'rgba(120, 248, 255, 0.14)';
+      ctx.fillRect(x, ny, 12, 20);
+      // Checkerboard pixel dither fringe
+      ctx.fillStyle = 'rgba(255, 136, 244, 0.22)';
+      for (let dx = 0; dx < 12; dx += 4) {
+        ctx.fillRect(x + dx, ny - 2, 2, 2);
+        ctx.fillRect(x + dx + 2, ny + 20, 2, 2);
+      }
+    }
+  }
+
+  // World 6: Sunken Atlantis underwater caustic light rays
+  if (isAtlantis) {
+    for (let r = 0; r < 6; r++) {
+      const sway = Math.round(Math.sin(state.elapsed * 0.85 + r * 1.1) * 10);
+      const rayX = Math.round(view.cameraX + ((r * 86 + 24 + sway) % (view.width + 60)) - 20);
+      const rayW = 14 + (r % 3) * 6;
+      for (let band = 0; band < 7; band++) {
+        const y = top + band * 34;
+        const slant = band * 5;
+        ctx.fillStyle =
+          band < 3 ? 'rgba(152, 255, 244, 0.14)' : 'rgba(88, 248, 232, 0.08)';
+        ctx.fillRect(rayX + slant, y, rayW, 34);
+      }
+    }
+    // Shimmering ocean surface caustics along upper band
+    ctx.fillStyle = 'rgba(152, 255, 244, 0.22)';
+    const surfStart = Math.floor(left / 16) * 16;
+    for (let x = surfStart, idx = 0; x < left + width; x += 16, idx++) {
+      const sy = top + 6 + Math.round(Math.sin(state.elapsed * 2.4 + idx) * 2);
+      ctx.fillRect(x, sy, 10, 2);
+    }
+  }
+
   const cx = view.cameraX + view.width - (view.mode === 'portrait' ? 54 : 82);
   const cy = biome.celestialType === 'sunset' ? 128 : view.mode === 'portrait' ? 16 : 54;
   ctx.fillStyle = biome.celestialColor;
@@ -304,10 +435,59 @@ function drawSkyAndCelestial(
     ctx.fillRect(left, GROUND_Y - 38, width, 16);
     ctx.fillStyle = 'rgba(72, 240, 255, 0.25)';
     ctx.fillRect(left, GROUND_Y - 22, width, 22);
+  } else if (isAstral) {
+    // Cosmic ringed eclipse disc
+    ctx.fillStyle = '#08041C';
+    ctx.fillRect(cx - 8, cy - 8, 16, 16);
+    ctx.fillStyle = '#FFE858';
+    ctx.fillRect(cx - 22, cy - 1, 44, 2);
+    ctx.fillStyle = '#FF88F4';
+    ctx.fillRect(cx - 18, cy + 1, 36, 1);
+  } else if (isAtlantis) {
+    // Soft luminous ocean sun-glow disc
+    ctx.fillStyle = 'rgba(152, 255, 244, 0.24)';
+    ctx.fillRect(cx - 18, cy - 18, 36, 36);
   } else if (biome.celestialType === 'moon') {
     ctx.fillStyle = biome.skyTop;
     ctx.fillRect(cx - 4, cy - 12, 14, 22);
     ctx.fillRect(cx - 8, cy - 8, 14, 14);
+  }
+
+  // World 7: Clockwork Skyship distant dirigible airship silhouettes
+  if (isClockwork) {
+    for (let s = 0; s < 2; s++) {
+      const span = view.width + 180;
+      const dir = s === 0 ? 1 : -1;
+      const ax = Math.round(
+        view.cameraX -
+          70 +
+          ((((s * 210 + state.elapsed * (s === 0 ? 12 : 8) * dir) % span) + span) % span),
+      );
+      const ay = (s === 0 ? 46 : 74) + Math.round(Math.sin(state.elapsed * 1.4 + s * 2) * 3);
+      // Dirigible envelope
+      ctx.fillStyle = '#361E14';
+      ctx.fillRect(ax + 4, ay, 30, 12);
+      ctx.fillRect(ax, ay + 2, 38, 8);
+      ctx.fillStyle = '#9C5C30';
+      ctx.fillRect(ax + 6, ay + 2, 26, 4);
+      ctx.fillStyle = '#F4C860';
+      ctx.fillRect(ax + 2, ay + 6, 34, 2);
+      // Tail fin & spinning propeller
+      ctx.fillStyle = '#6C4828';
+      ctx.fillRect(ax - 4, ay + 1, 5, 4);
+      ctx.fillRect(ax - 4, ay + 7, 5, 4);
+      if (Math.floor(state.elapsed * 16 + s) % 2 === 0) {
+        ctx.fillStyle = '#FFF0A0';
+        ctx.fillRect(ax - 5, ay + 3, 2, 6);
+      }
+      // Gondola cabin underneath
+      ctx.fillStyle = '#4A2818';
+      ctx.fillRect(ax + 13, ay + 13, 12, 5);
+      ctx.fillStyle = '#FFE070';
+      ctx.fillRect(ax + 15, ay + 14, 2, 2);
+      ctx.fillRect(ax + 19, ay + 14, 2, 2);
+      ctx.fillRect(ax + 23, ay + 14, 2, 2);
+    }
   }
 
   // Santa's Sleigh & 2 Reindeer silhouette gliding across the Christmas sky
@@ -379,9 +559,13 @@ function drawParallaxWorld(
     ctx.fillRect(x + 12, c.y - 8, Math.max(10, c.w - 26), 6);
   }
 
-  const landscapeIdx = Math.max(0, state.level - 1) % 5;
-  const isCyberSkyway =
-    !christmasTheme && (landscapeIdx === 4 || state.zoneIndex % BIOMES.length === 6);
+  const {
+    classicIdx: landscapeIdx,
+    isCyberSkyway,
+    isAtlantis,
+    isClockwork,
+    isAstral,
+  } = getWorldThemeFlags(state, christmasTheme);
 
   // 2. Far parallax silhouettes (unique architecture per landscape level)
   const mtnScroll = scroll * 0.2;
@@ -407,6 +591,82 @@ function drawParallaxWorld(
         ctx.fillStyle = 'rgba(255, 224, 92, 0.35)';
         ctx.fillRect(bx + 82, GROUND_Y - 54, 22, 12);
       }
+    } else if (isAtlantis) {
+      // World 6 / BIOMES[7]: Sunken Atlantis — distant domed temple silhouettes & deep coral spires
+      ctx.fillStyle = biome.farMountain;
+      ctx.fillRect(bx + 8, GROUND_Y - 52, 46, 52);
+      ctx.fillRect(bx + 14, GROUND_Y - 64, 34, 12);
+      ctx.fillRect(bx + 22, GROUND_Y - 72, 18, 8);
+      // Glowing cyan trident spire
+      ctx.fillStyle = '#58F8E8';
+      ctx.fillRect(bx + 30, GROUND_Y - 82, 2, 10);
+      ctx.fillRect(bx + 26, GROUND_Y - 80, 10, 2);
+      // Temple archways
+      ctx.fillStyle = biome.skyHorizon;
+      ctx.fillRect(bx + 16, GROUND_Y - 32, 8, 22);
+      ctx.fillRect(bx + 36, GROUND_Y - 32, 8, 22);
+      // Tall coral spire silhouettes
+      ctx.fillStyle = '#12506A';
+      ctx.fillRect(bx + 72, GROUND_Y - 60, 8, 60);
+      ctx.fillRect(bx + 66, GROUND_Y - 44, 6, 4);
+      ctx.fillRect(bx + 80, GROUND_Y - 50, 8, 4);
+      ctx.fillRect(bx + 96, GROUND_Y - 40, 12, 40);
+      ctx.fillStyle = '#38E8C8';
+      ctx.fillRect(bx + 74, GROUND_Y - 62, 4, 4);
+      ctx.fillRect(bx + 100, GROUND_Y - 42, 4, 4);
+    } else if (isClockwork) {
+      // World 7 / BIOMES[8]: Clockwork Skyship — giant rotating stepped brass gears & copper cloud towers
+      drawSteppedBrassGear(
+        ctx,
+        bx + 34,
+        GROUND_Y - 46,
+        24,
+        10,
+        state.elapsed * 0.45,
+        '#9E622C',
+        '#F4C860',
+        '#462414',
+      );
+      drawSteppedBrassGear(
+        ctx,
+        bx + 86,
+        GROUND_Y - 30,
+        17,
+        8,
+        -state.elapsed * 0.65 + 0.4,
+        '#8A5226',
+        '#E8B44C',
+        '#3C1E12',
+      );
+      // Copper skyship cloud bank at horizon
+      ctx.fillStyle = '#C48448';
+      ctx.fillRect(bx, GROUND_Y - 12, 120, 12);
+      ctx.fillStyle = '#E8A854';
+      ctx.fillRect(bx + 10, GROUND_Y - 16, 44, 6);
+      ctx.fillRect(bx + 68, GROUND_Y - 14, 38, 4);
+    } else if (isAstral) {
+      // World 8 / BIOMES[9]: Astral Citadel — floating obsidian monoliths with glowing rune slits
+      const bob1 = Math.round(Math.sin(state.elapsed * 1.3 + base * 0.03) * 4);
+      const bob2 = Math.round(Math.cos(state.elapsed * 1.1 + base * 0.05) * 3);
+      // Tall hovering monolith
+      ctx.fillStyle = '#180A34';
+      ctx.fillRect(bx + 14, GROUND_Y - 94 + bob1, 22, 62);
+      ctx.fillRect(bx + 18, GROUND_Y - 102 + bob1, 14, 8);
+      ctx.fillRect(bx + 18, GROUND_Y - 32 + bob1, 14, 6);
+      ctx.fillStyle = '#FF78E8';
+      ctx.fillRect(bx + 23, GROUND_Y - 86 + bob1, 4, 40);
+      ctx.fillStyle = '#78F8FF';
+      ctx.fillRect(bx + 24, GROUND_Y - 80 + bob1, 2, 28);
+      // Secondary floating crystal obelisk
+      ctx.fillStyle = '#24104A';
+      ctx.fillRect(bx + 72, GROUND_Y - 76 + bob2, 26, 44);
+      ctx.fillRect(bx + 78, GROUND_Y - 84 + bob2, 14, 8);
+      ctx.fillStyle = '#B878FF';
+      ctx.fillRect(bx + 72, GROUND_Y - 76 + bob2, 2, 44);
+      ctx.fillRect(bx + 82, GROUND_Y - 68 + bob2, 6, 4);
+      ctx.fillRect(bx + 82, GROUND_Y - 56 + bob2, 6, 4);
+      ctx.fillStyle = '#FFE858';
+      ctx.fillRect(bx + 84, GROUND_Y - 46 + bob2, 2, 8);
     } else if (isCyberSkyway) {
       // Level 5 / BIOMES[6]: Cyber Neon Skyway — cyberpunk neon skyline spires & holograms
       const cyberTowers = [
@@ -611,6 +871,98 @@ function drawParallaxWorld(
       ctx.fillRect(bx + 114, GROUND_Y - 26, 6, 5);
       ctx.fillStyle = '#FF3848';
       ctx.fillRect(bx + 116, GROUND_Y - 24, 2, 2);
+    } else if (isAtlantis) {
+      // World 6 / BIOMES[7]: Sunken Atlantis — coral arches, bioluminescent pillars & kelp
+      ctx.fillStyle = biome.nearHill;
+      ctx.fillRect(bx + 6, GROUND_Y - 18, 86, 18);
+      ctx.fillRect(bx + 18, GROUND_Y - 26, 60, 8);
+      // Vibrant coral arch
+      ctx.fillStyle = '#E85888';
+      ctx.fillRect(bx + 18, GROUND_Y - 42, 8, 42);
+      ctx.fillRect(bx + 54, GROUND_Y - 42, 8, 42);
+      ctx.fillRect(bx + 22, GROUND_Y - 48, 36, 8);
+      ctx.fillStyle = '#FF98B8';
+      ctx.fillRect(bx + 24, GROUND_Y - 48, 32, 3);
+      ctx.fillRect(bx + 18, GROUND_Y - 36, 3, 28);
+      // Bioluminescent sunken Atlantean obelisk
+      ctx.fillStyle = biome.ruinColor;
+      ctx.fillRect(bx + 104, GROUND_Y - 50, 18, 50);
+      ctx.fillRect(bx + 100, GROUND_Y - 54, 26, 5);
+      ctx.fillStyle = blinkPhase % 2 === 0 ? '#58F8E8' : '#98FFF4';
+      ctx.fillRect(bx + 111, GROUND_Y - 44, 4, 26);
+      // Swaying pixel kelp fronds
+      const kelpSway = Math.round(Math.sin(state.elapsed * 2.8 + bx * 0.05) * 2);
+      ctx.fillStyle = '#18A888';
+      ctx.fillRect(bx + 84, GROUND_Y - 14, 3, 14);
+      ctx.fillRect(bx + 84 + kelpSway, GROUND_Y - 28, 3, 14);
+      ctx.fillRect(bx + 136, GROUND_Y - 16, 3, 16);
+      ctx.fillRect(bx + 136 - kelpSway, GROUND_Y - 30, 3, 14);
+    } else if (isClockwork) {
+      // World 7 / BIOMES[8]: Clockwork Skyship — interlocking brass cogs, riveted iron girders & steam puffs
+      ctx.fillStyle = '#4A2A1A';
+      ctx.fillRect(bx, GROUND_Y - 16, 160, 16);
+      // Riveted skyship railing
+      ctx.fillStyle = '#B87834';
+      ctx.fillRect(bx, GROUND_Y - 22, 160, 3);
+      for (let rx = 8; rx < 160; rx += 16) {
+        ctx.fillStyle = '#784820';
+        ctx.fillRect(bx + rx, GROUND_Y - 22, 3, 22);
+        ctx.fillStyle = '#F4C860';
+        ctx.fillRect(bx + rx + 1, GROUND_Y - 21, 1, 2);
+      }
+      // Interlocking midground cogs
+      drawSteppedBrassGear(
+        ctx,
+        bx + 42,
+        GROUND_Y - 28,
+        14,
+        8,
+        state.elapsed * 0.9,
+        '#C88838',
+        '#FFF098',
+        '#4A2412',
+      );
+      drawSteppedBrassGear(
+        ctx,
+        bx + 68,
+        GROUND_Y - 20,
+        10,
+        6,
+        -state.elapsed * 1.2 + 0.5,
+        '#A86428',
+        '#F4C860',
+        '#3C1C10',
+      );
+      // Brass boiler stack + rising steam puffs
+      ctx.fillStyle = '#6C4224';
+      ctx.fillRect(bx + 112, GROUND_Y - 46, 16, 46);
+      ctx.fillStyle = '#F4C860';
+      ctx.fillRect(bx + 110, GROUND_Y - 48, 20, 4);
+      const steamLift = Math.floor((state.elapsed * 16 + bx) % 18);
+      ctx.fillStyle = 'rgba(255, 236, 200, 0.52)';
+      ctx.fillRect(bx + 116, GROUND_Y - 54 - steamLift, 6, 5);
+      ctx.fillRect(bx + 120, GROUND_Y - 62 - ((steamLift + 9) % 18), 7, 5);
+    } else if (isAstral) {
+      // World 8 / BIOMES[9]: Astral Citadel — floating islands & glowing starlight bridges
+      ctx.fillStyle = biome.nearHill;
+      ctx.fillRect(bx + 6, GROUND_Y - 36, 44, 36);
+      ctx.fillRect(bx + 106, GROUND_Y - 42, 46, 42);
+      // Glowing magenta spire tips
+      ctx.fillStyle = '#FF78E8';
+      ctx.fillRect(bx + 24, GROUND_Y - 46, 6, 10);
+      ctx.fillRect(bx + 126, GROUND_Y - 54, 6, 12);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(bx + 26, GROUND_Y - 48, 2, 4);
+      ctx.fillRect(bx + 128, GROUND_Y - 56, 2, 4);
+      // Starlight energy bridge spanning between islands
+      ctx.fillStyle = 'rgba(184, 120, 255, 0.45)';
+      ctx.fillRect(bx + 50, GROUND_Y - 28, 56, 6);
+      ctx.fillStyle = blinkPhase % 2 === 0 ? '#78F8FF' : '#FF88F4';
+      ctx.fillRect(bx + 50, GROUND_Y - 28, 56, 2);
+      for (let sx = 54; sx < 104; sx += 10) {
+        ctx.fillStyle = '#FFE858';
+        ctx.fillRect(bx + sx, GROUND_Y - 31, 2, 3);
+      }
     } else if (isCyberSkyway) {
       // Level 5 / BIOMES[6]: Cyber Neon Skyway — synthwave neon grid & holographic skyway arches
       ctx.fillStyle = '#181038';
@@ -816,7 +1168,8 @@ function drawGround(
   state: GameState,
   biome: BiomePalette,
   view: RenderViewport,
-  activeWeather: WeatherCondition | 'embers' | null = null,
+  activeWeather: ActiveWeather = null,
+  christmasTheme = false,
 ): void {
   const tileSize = 16;
   const scrollOffset = -Math.floor(((state.worldScroll % tileSize) + tileSize) % tileSize);
@@ -825,6 +1178,7 @@ function drawGround(
   const groundBottom = view.height - view.worldOffsetY + 12;
   const isWet = activeWeather === 'rain' || activeWeather === 'storm';
   const isSnow = activeWeather === 'snow';
+  const { isAtlantis } = getWorldThemeFlags(state, christmasTheme);
 
   // Sub-earth fill extending cleanly to bottom of portrait/landscape canvas
   ctx.fillStyle = biome.dirtMain;
@@ -853,12 +1207,25 @@ function drawGround(
 
   const maxX = view.cameraX + view.width + tileSize;
   const baseTileIndex = Math.floor(state.worldScroll / tileSize);
+  const bioPulse = Math.floor(state.elapsed * 5) % 2 === 0;
   for (let x = scrollOffset - tileSize, idx = 0; x < maxX; x += tileSize, idx++) {
     const worldTile = baseTileIndex + idx;
     // Grass / snow overhang notch
     ctx.fillStyle = isSnow ? '#C4E8FF' : biome.grassTrim;
     ctx.fillRect(x + 4, GROUND_Y + 9, 4, 2);
     ctx.fillRect(x + 12, GROUND_Y + 9, 2, 3);
+
+    // Sunken Atlantis bioluminescent coral trim & glowing veins
+    if (isAtlantis && !isSnow) {
+      ctx.fillStyle = bioPulse && worldTile % 2 === 0 ? '#98FFF4' : '#58F8E8';
+      ctx.fillRect(x + 2, GROUND_Y + 2, 6, 1);
+      if (worldTile % 3 === 0) {
+        ctx.fillStyle = '#E85888';
+        ctx.fillRect(x + 10, GROUND_Y + 1, 3, 2);
+        ctx.fillStyle = '#98FFF4';
+        ctx.fillRect(x + 11, GROUND_Y + 5, 2, 3);
+      }
+    }
 
     // Rain / Storm: glistening puddles on top + water trickling down the terrain masonry
     if (isWet) {
@@ -895,6 +1262,58 @@ function drawGround(
         ctx.fillRect(tx, GROUND_Y + 5 + Math.max(0, trickleLen - 4), 2, 3);
       }
     }
+  }
+}
+
+function drawGeysers(ctx: CanvasRenderingContext2D, state: GameState): void {
+  if (!state.geysers || state.geysers.length === 0) return;
+  for (let i = 0; i < state.geysers.length; i++) {
+    const g = state.geysers[i];
+    const gx = Math.round(g.x);
+    const gw = Math.round(g.width);
+    const gh = Math.round(g.height);
+    const topY = GROUND_Y - gh;
+
+    if (g.active) {
+      // Shimmering translucent bubble column
+      ctx.fillStyle = 'rgba(88, 248, 232, 0.22)';
+      ctx.fillRect(gx + 2, topY, gw - 4, gh - 4);
+      ctx.fillStyle = 'rgba(152, 255, 244, 0.36)';
+      ctx.fillRect(gx + 5, topY + 4, 2, gh - 10);
+      ctx.fillRect(gx + gw - 7, topY + 6, 2, gh - 12);
+      // Rising pixel bubble rings inside the updraft column
+      for (let b = 0; b < 7; b++) {
+        const rise = ((state.elapsed * 92 + b * 19 + g.id * 7) % Math.max(16, gh - 10));
+        const by = Math.round(GROUND_Y - 8 - rise);
+        const sway = Math.round(Math.sin(state.elapsed * 6 + b * 1.4) * 3);
+        const bx = gx + 4 + ((b * 7) % Math.max(6, gw - 10)) + sway;
+        const bsz = b % 2 === 0 ? 4 : 3;
+        ctx.fillStyle = '#58F8E8';
+        ctx.fillRect(bx, by, bsz, bsz);
+        ctx.fillStyle = '#0E4868';
+        if (bsz >= 4) ctx.fillRect(bx + 1, by + 1, 2, 2);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(bx + 1, by + 1, 1, 1);
+      }
+      // Upward chevrons at top of column
+      const capPulse = Math.floor(state.elapsed * 12) % 3;
+      ctx.fillStyle = '#98FFF4';
+      ctx.fillRect(gx + Math.round(gw * 0.5) - 3, topY - capPulse, 6, 2);
+    } else if (g.phaseTimer < 0.65) {
+      // Vent telegraph fizz right before erupting
+      const pulse = Math.floor(state.elapsed * 16) % 2 === 0;
+      ctx.fillStyle = pulse ? '#98FFF4' : '#58F8E8';
+      ctx.fillRect(gx + 6, GROUND_Y - 10, gw - 12, 3);
+      ctx.fillRect(gx + 10, GROUND_Y - 14, 3, 3);
+    }
+
+    // Seafloor carved Atlantis vent nozzle
+    ctx.fillStyle = '#0A1A2C';
+    ctx.fillRect(gx - 1, GROUND_Y - 6, gw + 2, 7);
+    ctx.fillStyle = '#1E6478';
+    ctx.fillRect(gx, GROUND_Y - 5, gw, 5);
+    ctx.fillStyle = g.active ? '#98FFF4' : '#38E8C8';
+    ctx.fillRect(gx + 2, GROUND_Y - 5, gw - 4, 2);
   }
 }
 
@@ -959,7 +1378,7 @@ function drawPlatforms(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   biome: BiomePalette,
-  activeWeather: WeatherCondition | 'embers' | null = null,
+  activeWeather: ActiveWeather = null,
   christmasTheme = false,
 ): void {
   const isWet = activeWeather === 'rain' || activeWeather === 'storm';
@@ -1034,6 +1453,70 @@ function drawPlatforms(
       continue;
     }
 
+    if (kind === 'moving') {
+      // Subtle patrol guide rail behind the moving platform
+      const amp = Math.round(plat.patrolAmp ?? 18);
+      if (plat.patrolAxis === 'y' && typeof plat.originY === 'number') {
+        const guideX = x + Math.round(plat.width * 0.5);
+        const topG = Math.round(plat.originY - amp);
+        ctx.fillStyle = 'rgba(120, 240, 255, 0.28)';
+        for (let gy = topG; gy <= Math.round(plat.originY + amp); gy += 5) {
+          ctx.fillRect(guideX, gy, 2, 3);
+        }
+      } else {
+        ctx.fillStyle = 'rgba(120, 240, 255, 0.25)';
+        ctx.fillRect(x - 6, y + Math.round(plat.height * 0.5), plat.width + 12, 1);
+      }
+
+      // Metallic hovering moving platform with glowing rail & chevron ends
+      ctx.fillStyle = '#121526';
+      ctx.fillRect(x - 1, y - 1, plat.width + 2, plat.height + 2);
+      ctx.fillStyle = '#2B3A68';
+      ctx.fillRect(x, y, plat.width, plat.height);
+      // Glowing cyan top contact rail
+      ctx.fillStyle = '#58F0FF';
+      ctx.fillRect(x + 2, y, plat.width - 4, 2);
+      ctx.fillStyle = '#E4FFFF';
+      ctx.fillRect(x + 6, y, plat.width - 12, 1);
+      // Center pulsing thruster core
+      const corePulse = blinkPhase % 2 === 0;
+      ctx.fillStyle = corePulse ? '#FFE05C' : '#58F0FF';
+      ctx.fillRect(x + Math.round(plat.width * 0.5) - 6, y + 4, 12, 3);
+      // Glowing directional chevron ends
+      ctx.fillStyle = '#FFE05C';
+      ctx.fillRect(x + 1, y + 3, 2, 4);
+      ctx.fillRect(x + 3, y + 4, 2, 2);
+      ctx.fillRect(x + plat.width - 3, y + 3, 2, 4);
+      ctx.fillRect(x + plat.width - 5, y + 4, 2, 2);
+      continue;
+    }
+
+    if (kind === 'zipRail') {
+      // Overhead brass/neon grind rail with animated energy sparks & end brackets
+      const h = Math.max(5, plat.height);
+      ctx.fillStyle = '#121324';
+      ctx.fillRect(x - 2, y - 1, plat.width + 4, h + 2);
+      // Heavy brass end stanchions
+      ctx.fillStyle = '#C88834';
+      ctx.fillRect(x - 1, y - 1, 5, h + 2);
+      ctx.fillRect(x + plat.width - 4, y - 1, 5, h + 2);
+      ctx.fillStyle = '#FFF098';
+      ctx.fillRect(x, y, 2, h);
+      ctx.fillRect(x + plat.width - 3, y, 2, h);
+      // Main electrified rail beam
+      ctx.fillStyle = '#5C3A24';
+      ctx.fillRect(x + 4, y + 2, plat.width - 8, Math.max(2, h - 2));
+      ctx.fillStyle = '#FFE05C';
+      ctx.fillRect(x + 4, y, plat.width - 8, 2);
+      // Animated neon energy dashes speeding rightward along the grind surface
+      const dashShift = Math.floor(state.elapsed * 48) % 14;
+      ctx.fillStyle = '#78F8FF';
+      for (let rx = x + 4 + dashShift; rx < x + plat.width - 6; rx += 14) {
+        ctx.fillRect(rx, y, Math.min(6, x + plat.width - 4 - rx), 2);
+      }
+      continue;
+    }
+
     // Solid platform (original masonry + weather details)
     // Outline
     ctx.fillStyle = '#121526';
@@ -1099,6 +1582,14 @@ function drawPickups(ctx: CanvasRenderingContext2D, state: GameState): void {
 
     if (item.kind === 'coin') {
       drawPixelGrid(ctx, COIN_FRAMES[spinFrame], COIN_PALETTE, x, y, 1);
+    } else if (item.kind === 'starCoin') {
+      const pulse = Math.floor(state.elapsed * 8 + item.id) % 2 === 0;
+      ctx.fillStyle = pulse ? 'rgba(255, 224, 92, 0.42)' : 'rgba(120, 248, 255, 0.35)';
+      ctx.fillRect(x - 2, y - 2, 18, 18);
+      drawPixelGrid(ctx, STAR_COIN_SPRITE, STAR_COIN_PALETTE, x, y, 1);
+      // Orbiting corner glint
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(pulse ? x - 2 : x + 14, pulse ? y : y + 12, 2, 2);
     } else if (item.kind === 'gift') {
       if (Math.floor(state.elapsed * 6 + item.id) % 2 === 0) {
         ctx.fillStyle = 'rgba(255, 224, 92, 0.45)';
@@ -1128,7 +1619,7 @@ function drawBiomeWeather(
   view: RenderViewport,
   weatherOverride: WeatherCondition | null = null,
 ): void {
-  const activeWeather: WeatherCondition | 'embers' | null =
+  const activeWeather: ActiveWeather =
     weatherOverride !== null ? weatherOverride : (biome.weather ?? null);
   if (!activeWeather || activeWeather === 'clear') return;
 
@@ -1182,6 +1673,37 @@ function drawBiomeWeather(
     return;
   }
 
+  if (activeWeather === 'bubbles') {
+    // Rising underwater pixel bubbles for Sunken Atlantis
+    for (let i = 0; i < 28; i++) {
+      const sway = Math.sin(state.elapsed * 2.4 + i * 1.1) * 5;
+      const x =
+        view.cameraX +
+        ((((i * 43 + sway - state.elapsed * (10 + (i % 3) * 5)) % view.width) + view.width) %
+          view.width);
+      const y =
+        top +
+        ((((i * 31 - state.elapsed * (24 + (i % 4) * 10)) % spanY) + spanY) % spanY);
+      const bx = Math.round(x);
+      const by = Math.round(y);
+      const big = i % 3 === 0;
+      ctx.fillStyle = 'rgba(152, 255, 244, 0.65)';
+      if (big) {
+        ctx.fillRect(bx, by, 4, 1);
+        ctx.fillRect(bx, by + 3, 4, 1);
+        ctx.fillRect(bx, by, 1, 4);
+        ctx.fillRect(bx + 3, by, 1, 4);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(bx + 1, by + 1, 1, 1);
+      } else {
+        ctx.fillRect(bx, by, 2, 2);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(bx, by, 1, 1);
+      }
+    }
+    return;
+  }
+
   const count = activeWeather === 'snow' ? 32 : 24;
   for (let i = 0; i < count; i++) {
     if (activeWeather === 'snow') {
@@ -1201,6 +1723,67 @@ function drawBiomeWeather(
       ctx.fillStyle = i % 2 === 0 ? '#FFE05C' : '#FF6828';
       ctx.fillRect(Math.round(x), Math.round(y), 2, 2);
     }
+  }
+}
+
+function drawWindEffects(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  view: RenderViewport,
+): void {
+  const dir = state.windDirection;
+  if (dir === 0 || (state.windTelegraphTimer <= 0 && state.windActiveTimer <= 0)) return;
+  const isTelegraph = state.windTelegraphTimer > 0;
+  const isTailwind = dir > 0;
+  const top = -view.worldOffsetY;
+  const spanY = GROUND_Y - top;
+
+  // Flying directional wind streaks
+  const streakCount = isTelegraph ? 10 : 22;
+  const speed = isTelegraph ? 150 : 340;
+  const mainColor = isTailwind
+    ? isTelegraph
+      ? 'rgba(120, 248, 224, 0.35)'
+      : 'rgba(120, 248, 224, 0.72)'
+    : isTelegraph
+      ? 'rgba(255, 136, 216, 0.35)'
+      : 'rgba(255, 136, 216, 0.72)';
+
+  for (let i = 0; i < streakCount; i++) {
+    const len = isTelegraph ? 12 + (i % 3) * 6 : 22 + (i % 4) * 10;
+    const rawX =
+      ((((i * 61 + dir * state.elapsed * (speed + (i % 4) * 40)) % (view.width + 60)) +
+        (view.width + 60)) %
+        (view.width + 60)) -
+      30;
+    const x = Math.round(view.cameraX + rawX);
+    const y = Math.round(top + 24 + ((i * 29) % Math.max(40, spanY - 34)));
+    ctx.fillStyle = mainColor;
+    ctx.fillRect(x, y, len, isTelegraph ? 1 : 2);
+    if (!isTelegraph && i % 3 === 0) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(isTailwind ? x + len - 4 : x, y, 4, 1);
+    }
+  }
+
+  // Telegraphed directional wind banner in upper sky
+  if (isTelegraph && Math.floor(state.elapsed * 10) % 2 === 0) {
+    const label = isTailwind ? '>>> TAILWIND >>>' : '<<< HEADWIND <<<';
+    const cx = Math.round(view.cameraX + view.width * 0.5);
+    const by = 46;
+    ctx.save();
+    ctx.font = '7px "Press Start 2P", monospace';
+    ctx.textAlign = 'center';
+    const tw = ctx.measureText(label).width;
+    const pw = Math.ceil(tw) + 12;
+    ctx.fillStyle = 'rgba(12, 16, 36, 0.82)';
+    ctx.fillRect(Math.round(cx - pw * 0.5), by - 10, pw, 14);
+    ctx.strokeStyle = isTailwind ? '#78F8E0' : '#FF88D8';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(Math.round(cx - pw * 0.5) + 0.5, by - 9.5, pw - 1, 13);
+    ctx.fillStyle = isTailwind ? '#78F8E0' : '#FF88D8';
+    ctx.fillText(label, cx, by);
+    ctx.restore();
   }
 }
 
@@ -1302,6 +1885,89 @@ function drawHazards(
   }
 }
 
+const GHOST_RUNNER_PALETTE: Record<string, string> = {
+  K: '#0B3A54',
+  H: '#38D8F8',
+  h: '#B8FFFF',
+  V: '#FFFFFF',
+  G: '#FFFFFF',
+  F: '#E8FFFF',
+  L: '#78FFF0',
+  E: '#0B3A54',
+  S: '#98F8FF',
+  R: '#78FFF0',
+  r: '#2498C8',
+  T: '#58ECFF',
+  t: '#2498C8',
+  B: '#1E78A8',
+  O: '#98FFF4',
+  o: '#2488B8',
+};
+
+function drawGhostRunner(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  view: RenderViewport,
+): void {
+  const ghost = state.activeGhost;
+  const sample = state.ghostState;
+  if (!ghost || !sample || state.phase === 'title') return;
+
+  const ghostX = Math.round(
+    state.player.x + (sample.distanceMeters - state.distance) / 0.085,
+  );
+  if (ghostX < view.cameraX - 42 || ghostX > view.cameraX + view.width + 42) return;
+
+  const spriteSet =
+    ghost.hero === 'custom'
+      ? CHARACTER_SPRITES.stride
+      : (CHARACTER_SPRITES[ghost.hero] ?? CHARACTER_SPRITES.stride);
+  let grid = spriteSet.frames.jump;
+  if (sample.ducking) {
+    grid = spriteSet.frames.duck;
+  } else if (sample.heightAboveGroundPx <= 4) {
+    const idx = Math.floor(sample.distanceMeters * 0.8) % spriteSet.frames.run.length;
+    grid = spriteSet.frames.run[idx];
+  }
+
+  const spriteH = grid.length;
+  const spriteW = grid[0].length;
+  const anchorX = Math.round(ghostX + state.player.width * 0.5);
+  const anchorY = Math.round(sample.feetY);
+
+  ctx.save();
+  ctx.globalAlpha = sample.finished ? 0.34 : 0.56;
+  // Subtle cyan hologram speedlines when ghost is dashing/grinding
+  if (sample.special && !sample.finished) {
+    ctx.fillStyle = '#78FFF0';
+    ctx.fillRect(anchorX - 20, anchorY - Math.round(spriteH * 0.7), 11, 2);
+    ctx.fillRect(anchorX - 24, anchorY - Math.round(spriteH * 0.4), 14, 2);
+  }
+  drawPixelGrid(
+    ctx,
+    grid,
+    GHOST_RUNNER_PALETTE,
+    Math.round(anchorX - spriteW * 0.5),
+    Math.round(anchorY - spriteH),
+    1,
+    false,
+  );
+
+  // Subtle "GHOST" pixel tag above head
+  ctx.globalAlpha = sample.finished ? 0.5 : 0.85;
+  ctx.font = '5px "Press Start 2P", monospace';
+  ctx.textAlign = 'center';
+  const tagY = Math.round(anchorY - spriteH - 4);
+  ctx.fillStyle = '#081C2C';
+  ctx.fillText('GHOST', anchorX - 1, tagY);
+  ctx.fillText('GHOST', anchorX + 1, tagY);
+  ctx.fillText('GHOST', anchorX, tagY - 1);
+  ctx.fillText('GHOST', anchorX, tagY + 1);
+  ctx.fillStyle = '#78FFF0';
+  ctx.fillText('GHOST', anchorX, tagY);
+  ctx.restore();
+}
+
 function drawPlayer(ctx: CanvasRenderingContext2D, state: GameState): void {
   const p = state.player;
   // Invulnerability blink frame
@@ -1316,6 +1982,21 @@ function drawPlayer(ctx: CanvasRenderingContext2D, state: GameState): void {
     const shadowW = Math.max(6, Math.round(14 - altitude * 0.08));
     ctx.fillStyle = 'rgba(12, 14, 30, 0.45)';
     ctx.fillRect(Math.round(p.x + (p.width - shadowW) * 0.5), Math.round(shadowY - 1), shadowW, 3);
+  }
+
+  // Zip-Rail grinding sparks trailing behind boots
+  if (p.grinding && !p.koActive) {
+    const footX = Math.round(p.x + 2);
+    const footY = Math.round(p.y - 1);
+    const sparkFrame = Math.floor(state.elapsed * 24);
+    for (let si = 0; si < 5; si++) {
+      const dist = 3 + ((sparkFrame * 3 + si * 5) % 16);
+      const lift = ((si * 3 + sparkFrame) % 7) + 1;
+      ctx.fillStyle = si % 3 === 0 ? '#FFFFFF' : si % 2 === 0 ? '#FFE858' : '#78F8FF';
+      ctx.fillRect(footX - dist, footY - lift, si % 2 === 0 ? 2 : 1, 2);
+    }
+    ctx.fillStyle = '#FFE858';
+    ctx.fillRect(footX - 3, footY - 1, 10, 2);
   }
 
   // Select sprite frame synced to distance traveled for the active character
@@ -1721,13 +2402,16 @@ function drawPet(ctx: CanvasRenderingContext2D, state: GameState): void {
   }
 }
 
-const BOSS_SPRITE_MAP = {
+const BOSS_SPRITE_MAP: Record<BossKind, { grid: PixelGrid; palette: Record<string, string> }> = {
   beetle: { grid: BOSS_BEETLE_SPRITE, palette: BOSS_BEETLE_PALETTE },
   golem: { grid: BOSS_GOLEM_SPRITE, palette: BOSS_GOLEM_PALETTE },
   drone: { grid: BOSS_DRONE_SPRITE, palette: BOSS_DRONE_PALETTE },
   wyrm: { grid: BOSS_WYRM_SPRITE, palette: BOSS_WYRM_PALETTE },
   krampus: { grid: BOSS_KRAMPUS_SPRITE, palette: BOSS_KRAMPUS_PALETTE },
-} as const;
+  kraken: { grid: BOSS_KRAKEN_SPRITE, palette: BOSS_KRAKEN_PALETTE },
+  automaton: { grid: BOSS_AUTOMATON_SPRITE, palette: BOSS_AUTOMATON_PALETTE },
+  omega: { grid: BOSS_OMEGA_SPRITE, palette: BOSS_OMEGA_PALETTE },
+};
 
 function drawBoss(ctx: CanvasRenderingContext2D, state: GameState): void {
   const boss = state.boss;
@@ -1740,6 +2424,53 @@ function drawBoss(ctx: CanvasRenderingContext2D, state: GameState): void {
   // Boss ground shadow
   ctx.fillStyle = 'rgba(12, 14, 30, 0.45)';
   ctx.fillRect(bx + 4, GROUND_Y - 2, boss.width - 8, 4);
+
+  // Omega Eclipse 3-phase cosmic radiant aura behind the Final Boss
+  if (boss.kind === 'omega') {
+    const phase = Math.max(1, state.omegaPhase);
+    const cx = Math.round(bx + boss.width * 0.5);
+    const cy = Math.round(by + boss.height * 0.5);
+    const pulse = Math.round(Math.sin(state.elapsed * (4 + phase * 3)) * 3);
+    const auraR = 24 + phase * 4 + pulse;
+    ctx.fillStyle =
+      phase === 3
+        ? 'rgba(255, 72, 128, 0.28)'
+        : phase === 2
+          ? 'rgba(216, 88, 248, 0.26)'
+          : 'rgba(136, 72, 200, 0.22)';
+    ctx.fillRect(cx - auraR, cy - auraR + 4, auraR * 2, auraR * 2 - 8);
+    ctx.fillRect(cx - auraR + 4, cy - auraR, auraR * 2 - 8, auraR * 2);
+
+    // Inner solar eclipse gold corona ring for Phase 2 & 3
+    if (phase >= 2) {
+      const ringR = auraR - 4;
+      ctx.fillStyle = phase === 3 ? 'rgba(255, 232, 88, 0.42)' : 'rgba(255, 136, 244, 0.34)';
+      ctx.fillRect(cx - ringR, cy - ringR, ringR * 2, 2);
+      ctx.fillRect(cx - ringR, cy + ringR - 2, ringR * 2, 2);
+      ctx.fillRect(cx - ringR, cy - ringR, 2, ringR * 2);
+      ctx.fillRect(cx + ringR - 2, cy - ringR, 2, ringR * 2);
+    }
+
+    // Orbiting cosmic eclipse shards (4 / 6 / 8 shards accelerating per phase)
+    const shardCount = 2 + phase * 2;
+    const orbitSpeed = 2.4 + phase * 1.4;
+    for (let si = 0; si < shardCount; si++) {
+      const a = state.elapsed * orbitSpeed + (si * Math.PI * 2) / shardCount;
+      const sx = Math.round(cx + Math.cos(a) * (auraR + 2)) - 2;
+      const sy = Math.round(cy + Math.sin(a) * (auraR - 2)) - 2;
+      ctx.fillStyle =
+        phase === 3
+          ? si % 2 === 0
+            ? '#FFE858'
+            : '#FF4878'
+          : si % 2 === 0
+            ? '#FF88F4'
+            : '#78F8FF';
+      ctx.fillRect(sx, sy, 4, 4);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(sx + 1, sy + 1, 2, 2);
+    }
+  }
 
   // Clear telegraph aura & flashing "!" badge right before boss charges or attacks
   const cycle = boss.phaseTimer % 4.6;
@@ -1769,33 +2500,80 @@ function drawBossProjectiles(
   christmasTheme = false,
 ): void {
   if (!state.bossProjectiles || state.bossProjectiles.length === 0) return;
-  const isFrost = christmasTheme || state.boss?.kind === 'krampus';
+  const bossKind = state.boss?.kind;
+  const isFrost = christmasTheme || bossKind === 'krampus';
+  const isKraken = bossKind === 'kraken';
+  const isOmega = bossKind === 'omega';
   const pulse = Math.floor(state.elapsed * 16) % 2 === 0;
   for (let i = 0; i < state.bossProjectiles.length; i++) {
     const pr = state.bossProjectiles[i];
     const sz = Math.max(6, Math.round(pr.size));
-    const x = Math.round(pr.x);
-    const y = Math.round(pr.y);
+
+    // Chrono Automaton & Omega returning gear-saw boomerangs
+    if (pr.returning) {
+      const cx = Math.round(pr.x);
+      const cy = Math.round(pr.y);
+      const r = Math.max(5, Math.round(sz * 0.55));
+      const spin = state.elapsed * (pr.vx >= 0 ? -15 : 15);
+      // Motion trail opposite to velocity
+      const tailDir = pr.vx >= 0 ? -1 : 1;
+      ctx.fillStyle = isOmega ? 'rgba(255, 136, 244, 0.55)' : 'rgba(244, 200, 96, 0.55)';
+      ctx.fillRect(cx + tailDir * (r + 1) - (tailDir < 0 ? 5 : 0), cy - 2, 5, 4);
+      ctx.fillRect(cx + tailDir * (r + 6) - (tailDir < 0 ? 3 : 0), cy - 1, 3, 2);
+      // Spinning sawtooth gear
+      drawSteppedBrassGear(
+        ctx,
+        cx,
+        cy,
+        r,
+        6,
+        spin,
+        isOmega ? '#D858F8' : '#E8A838',
+        isOmega ? '#FFE858' : '#FFF4A8',
+        '#141020',
+      );
+      // Blazing red/cyan core indicating returning danger
+      ctx.fillStyle = pr.vx > 0 ? '#FF4868' : isOmega ? '#78F8FF' : '#FFFFFF';
+      ctx.fillRect(cx - 1, cy - 1, 3, 3);
+      continue;
+    }
+
+    const x = Math.round(pr.x - sz * 0.5);
+    const y = Math.round(pr.y - sz * 0.5);
     // Outer retro glow halo
-    ctx.fillStyle = isFrost ? 'rgba(88, 240, 255, 0.4)' : 'rgba(255, 72, 168, 0.4)';
+    ctx.fillStyle = isFrost
+      ? 'rgba(88, 240, 255, 0.4)'
+      : isKraken
+        ? 'rgba(88, 248, 232, 0.45)'
+        : isOmega
+          ? 'rgba(216, 88, 248, 0.48)'
+          : 'rgba(255, 72, 168, 0.4)';
     ctx.fillRect(x - 2, y - 2, sz + 4, sz + 4);
     // Crisp dark outline
     ctx.fillStyle = '#121324';
     ctx.fillRect(x - 1, y - 1, sz + 2, sz + 2);
-    // Energy/frost orb body
+    // Energy/frost/abyssal orb body
     ctx.fillStyle = isFrost
       ? pulse
         ? '#78F4FF'
         : '#38B8F8'
-      : pulse
-        ? '#FF58A8'
-        : '#FFE048';
+      : isKraken
+        ? pulse
+          ? '#98FFF4'
+          : '#38D8C8'
+        : isOmega
+          ? pulse
+            ? '#FF88F4'
+            : '#FFE858'
+          : pulse
+            ? '#FF58A8'
+            : '#FFE048';
     ctx.fillRect(x, y, sz, sz);
     // White-hot pixel core glint
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(x + 2, y + 2, Math.max(2, sz - 4), Math.max(2, sz - 4));
     // Trailing energy tail (orbs travel left)
-    ctx.fillStyle = isFrost ? 'rgba(168, 244, 255, 0.7)' : 'rgba(255, 168, 88, 0.7)';
+    ctx.fillStyle = isFrost || isKraken ? 'rgba(168, 244, 255, 0.7)' : 'rgba(255, 168, 88, 0.7)';
     ctx.fillRect(x + sz + 1, y + 2, 4, Math.max(2, sz - 4));
     ctx.fillRect(x + sz + 5, y + 3, 2, Math.max(1, sz - 6));
   }
@@ -1865,7 +2643,7 @@ export function renderGameWorld(
     typeof env?.nightFactor === 'number' && !christmasTheme
       ? applyDayNightCycle(baseBiome, env.nightFactor)
       : baseBiome;
-  const activeWeather: WeatherCondition | 'embers' | null =
+  const activeWeather: ActiveWeather =
     env?.weatherOverride !== undefined && env.weatherOverride !== null
       ? env.weatherOverride
       : (baseBiome.weather ?? null);
@@ -1884,17 +2662,20 @@ export function renderGameWorld(
 
   drawSkyAndCelestial(ctx, state, biome, view, christmasTheme);
   drawParallaxWorld(ctx, state, biome, view, winterTheme, christmasTheme);
-  drawGround(ctx, state, biome, view, activeWeather);
+  drawGround(ctx, state, biome, view, activeWeather, christmasTheme);
+  drawGeysers(ctx, state);
   drawBestDistanceFlag(ctx, state, view);
   drawPlatforms(ctx, state, biome, activeWeather, christmasTheme);
   drawPickups(ctx, state);
   drawHazards(ctx, state, view, christmasTheme);
   drawBoss(ctx, state);
   drawBossProjectiles(ctx, state, christmasTheme);
+  drawGhostRunner(ctx, state, view);
   drawPet(ctx, state);
   drawPlayer(ctx, state);
   drawParticlesAndPopups(ctx, state, view);
   drawBiomeWeather(ctx, state, biome, view, env?.weatherOverride ?? null);
+  drawWindEffects(ctx, state, view);
   ctx.restore();
 
   // Subtle cyan time-dilation border when Slow-Mo Hourglass is active

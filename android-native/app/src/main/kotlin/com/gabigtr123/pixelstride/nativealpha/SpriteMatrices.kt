@@ -119,6 +119,24 @@ internal object SpriteMatrices {
         'o' to 0xFF783814.toInt(),
     )
 
+    val GHOST_HERO_PALETTE: Map<Char, Int> = mapOf(
+        'K' to 0xFF0A2C44.toInt(),
+        'H' to 0xFF38C8E8.toInt(),
+        'h' to 0xFFC0FFFF.toInt(),
+        'V' to 0xFFFFFFFF.toInt(),
+        'S' to 0xFF88F4FF.toInt(),
+        'R' to 0xFF58F0FF.toInt(),
+        'r' to 0xFF1E8CB8.toInt(),
+        'T' to 0xFFA8FAFF.toInt(),
+        't' to 0xFF48C8E4.toInt(),
+        'B' to 0xFF1E7EA8.toInt(),
+        'O' to 0xFF78F4FF.toInt(),
+        'o' to 0xFF2898C4.toInt(),
+        'F' to 0xFFE8FFFF.toInt(),
+        'L' to 0xFF78F4FF.toInt(),
+        'E' to 0xFF0A2C44.toInt(),
+    )
+
     val RUNNER_RUN_0: List<String> = listOf(
         ".....KKKKKK.....",
         "....KhhhhHHK....",
@@ -716,6 +734,28 @@ internal object SpriteMatrices {
         "..KKK.....",
     )
 
+    val STAR_COIN_PALETTE: Map<Char, Int> = mapOf(
+        'K' to 0xFF261608.toInt(),
+        'Y' to 0xFFFFDC38.toInt(),
+        'L' to 0xFFFFFCE0.toInt(),
+        'O' to 0xFFE88C18.toInt(),
+        'W' to 0xFFFFFFFF.toInt(),
+    )
+
+    val STAR_COIN_SPRITE: List<String> = listOf(
+        "...KKKKKK...",
+        "..KLLYYYYK..",
+        ".KLYYWWYYOK.",
+        "KLYYYWWYYYOK",
+        "KLYWWLLWWYOK",
+        "KLYYLLLLYYOK",
+        "KLYYYLLYYYOK",
+        "KLYYLYYLYYOK",
+        ".KYYOYYOOYK.",
+        "..KOOOOOOK..",
+        "...KKKKKK...",
+    )
+
     // -------------------------------------------------------------------------
     // Boss palettes & sprites
     // -------------------------------------------------------------------------
@@ -833,6 +873,85 @@ internal object SpriteMatrices {
         ".KIIiWWGGGGWWiIIK.",
         "..KiiiiRRRRiiiiK..",
         "..KKKiiKKKKiiKKK..",
+    )
+
+    val BOSS_KRAKEN_PALETTE: Map<Char, Int> = mapOf(
+        'K' to 0xFF0A1424.toInt(),
+        'T' to 0xFF1C6888.toInt(),
+        't' to 0xFF10425C.toInt(),
+        'L' to 0xFF3CA8B8.toInt(),
+        'C' to 0xFF58F8E8.toInt(),
+        'Y' to 0xFFFFE858.toInt(),
+        'W' to 0xFFFFFFFF.toInt(),
+    )
+
+    val BOSS_KRAKEN_SPRITE: List<String> = listOf(
+        ".....KKKKKKKK.....",
+        "...KKLLTTTTTTKK...",
+        "..KLLTTTTTTTTttK..",
+        ".KLTTCCCTTTCCtttK.",
+        ".KLTTTTTTTTTTtttK.",
+        ".KTTYYWKTTKYYWttK.",
+        ".KTTYYKKTTKYYKttK.",
+        "..KTTTTCCCCttttK..",
+        "..KKTTTTTTTTttKK..",
+        ".KTTKTTKTTKTTKttK.",
+        "KTTK.KTK..KTK.KttK",
+        "KCK..KTK..KTK..KCK",
+        ".KK..KCK..KCK..KK.",
+    )
+
+    val BOSS_AUTOMATON_PALETTE: Map<Char, Int> = mapOf(
+        'K' to 0xFF14101C.toInt(),
+        'B' to 0xFFC89438.toInt(),
+        'b' to 0xFF7C4E1C.toInt(),
+        'L' to 0xFFFFE878.toInt(),
+        'G' to 0xFF58F0FF.toInt(),
+        'R' to 0xFFFF5838.toInt(),
+        'W' to 0xFFFFFFFF.toInt(),
+    )
+
+    val BOSS_AUTOMATON_SPRITE: List<String> = listOf(
+        "..KK..KK..KK..KK..",
+        "..KLLKLLKKLLKLLK..",
+        "..KBBBBBBBBBBBBK..",
+        ".KLBBBBBBBBBBBBbK.",
+        ".KBBBGGGBBGGGBBbK.",
+        ".KBBBGWGBBGWGBBbK.",
+        "KKLBBBBBBBBBBBBbKK",
+        "KLBBbBBRRRRBBbBBbK",
+        "KBBBbBBRLLRBBbBBbK",
+        ".KbbbbBBBBBBbbbbK.",
+        "..KbbbKBBBBKbbbK..",
+        "..KbbK.KKKK.KbbK..",
+        "..KKKK......KKKK..",
+    )
+
+    val BOSS_OMEGA_PALETTE: Map<Char, Int> = mapOf(
+        'K' to 0xFF0A0618.toInt(),
+        'V' to 0xFF2C1854.toInt(),
+        'P' to 0xFF7834C8.toInt(),
+        'M' to 0xFFFF58D8.toInt(),
+        'G' to 0xFFFFE868.toInt(),
+        'C' to 0xFF78F4FF.toInt(),
+        'W' to 0xFFFFFFFF.toInt(),
+    )
+
+    val BOSS_OMEGA_SPRITE: List<String> = listOf(
+        "KK......KKKK......KK",
+        "KMK...KKGGGGKK...KMK",
+        "KMMK.KGGVVVVGGK.KMMK",
+        ".KPMKGGVVPPVVGGKMPK.",
+        ".KPPKGVVPMMPVVGKPPK.",
+        "..KKKGVPWWWWPVGKKK..",
+        "KCCKKGVPWGGWPVGKKCCK",
+        "KMMKKGVPWWWWPVGKKMMK",
+        "..KKKGVVPMMPVVGKKK..",
+        ".KPPKGGVVPPVVGGKPPK.",
+        ".KPMK.KGGVVGGK.KMPK.",
+        "KMMK...KKGGKK...KMMK",
+        "KMK......KK......KMK",
+        "KK................KK",
     )
 
     // -------------------------------------------------------------------------
@@ -1269,5 +1388,44 @@ internal object SpriteMatrices {
         ".KYYKKYYK.",
         ".KOOOOOOK.",
         ".KKKKKKKK.",
+    )
+
+    val ICON_STAR: List<String> = listOf(
+        "....KK....",
+        "...KyyK...",
+        "...KYYK...",
+        "KKKYYYYKKK",
+        "KyyYYYYYOK",
+        ".KYYYYYOK.",
+        "..KYYYOK..",
+        ".KYYKKYOK.",
+        ".KYK..KOK.",
+        "..K....K..",
+    )
+
+    val ICON_MAP: List<String> = listOf(
+        ".KKKKKKKK.",
+        "KGGcCCcGGK",
+        "KGGcYYcGGK",
+        "KGgcYYcgGK",
+        "KcccYYcccK",
+        "KGGcYYcGGK",
+        "KGGcRRcGGK",
+        "KGgcRRcgGK",
+        "KcccCCcccK",
+        ".KKKKKKKK.",
+    )
+
+    val ICON_CROWN: List<String> = listOf(
+        "....KK....",
+        ".KKKyyKKK.",
+        "KyyKYYKyyK",
+        "KYYKYYKYYK",
+        "KYYYYYYYYK",
+        "KYYRYYRYYK",
+        "KYYYYYYYOK",
+        ".KOOOOOOK.",
+        ".KKKKKKKK.",
+        "..........",
     )
 }

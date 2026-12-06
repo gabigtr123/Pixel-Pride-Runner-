@@ -1,4 +1,72 @@
-import type { AudioEvent } from './types';
+import { JUKEBOX_STORAGE_KEY } from './constants';
+import type { AudioEvent, MusicTrackId } from './types';
+
+export { JUKEBOX_STORAGE_KEY } from './constants';
+
+export interface JukeboxTrackInfo {
+  id: MusicTrackId;
+  label: string;
+  mood: string;
+}
+
+export const JUKEBOX_TRACKS: readonly JukeboxTrackInfo[] = [
+  { id: 'auto', label: 'AUTO (DYNAMIC)', mood: 'Matches World & Boss' },
+  { id: 'highlands', label: 'SUNLIT HIGHLANDS', mood: 'Upbeat C-Maj' },
+  { id: 'canyon', label: 'AMBER CANYON', mood: 'Desert Groove' },
+  { id: 'starlight', label: 'STARLIGHT CITADEL', mood: 'Night Synth Arp' },
+  { id: 'peaks', label: 'DAWN PEAKS', mood: 'Heroic Climb' },
+  { id: 'cyber', label: 'CYBER SKYWAY', mood: 'Neon Synthwave' },
+  { id: 'atlantis', label: 'SUNKEN ATLANTIS', mood: 'Deep Sea Dorian' },
+  { id: 'clockwork', label: 'CLOCKWORK SKYSHIP', mood: 'Steampunk Gears' },
+  { id: 'astral', label: 'ASTRAL CITADEL', mood: 'Cosmic Cascade' },
+  { id: 'xmas', label: 'FESTIVE VILLAGE', mood: 'Holiday 8-Bit' },
+  { id: 'boss', label: 'MINI-BOSS DUEL', mood: 'Boss Battle' },
+  { id: 'omegaBoss', label: 'OMEGA ECLIPSE', mood: 'Final Boss Anthem' },
+] as const;
+
+const VALID_TRACK_IDS = new Set<MusicTrackId>(JUKEBOX_TRACKS.map((t) => t.id));
+
+export function loadJukeboxTrack(): MusicTrackId {
+  try {
+    const raw = window.localStorage.getItem(JUKEBOX_STORAGE_KEY);
+    if (raw && VALID_TRACK_IDS.has(raw as MusicTrackId)) {
+      return raw as MusicTrackId;
+    }
+    return 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
+export function saveJukeboxTrack(track: MusicTrackId): void {
+  try {
+    const safe: MusicTrackId = VALID_TRACK_IDS.has(track) ? track : 'auto';
+    window.localStorage.setItem(JUKEBOX_STORAGE_KEY, safe);
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+interface ChiptuneTheme {
+  lead: number[];
+  bass: number[];
+  leadWave?: OscillatorType;
+  leadGain?: number;
+  bassGain?: number;
+}
+
+const BIOME_TO_TRACK_ID: readonly Exclude<MusicTrackId, 'auto'>[] = [
+  'highlands',
+  'canyon',
+  'starlight',
+  'peaks',
+  'peaks',
+  'canyon',
+  'cyber',
+  'atlantis',
+  'clockwork',
+  'astral',
+];
 
 // Authentic 8-bit NES-inspired Web Audio API chiptune SFX & music loop engine
 export class ChiptuneAudio {
@@ -9,9 +77,13 @@ export class ChiptuneAudio {
   private musicStep = 0;
   private musicPlaying = false;
   private biomeIndex = 0;
+  private bossMode = false;
+  private omegaBossMode = false;
+  private christmasMode = false;
+  private musicTrackOverride: MusicTrackId = 'auto';
 
-  // Distinct 16-step retro chiptune lead/bass themes per biome
-  private readonly biomeThemes: { lead: number[]; bass: number[] }[] = [
+  // Distinct 16-step retro chiptune lead/bass themes per biome (0..9 matching BIOMES)
+  private readonly biomeThemes: ChiptuneTheme[] = [
     // 0: Sunlit Highlands (Upbeat C-major adventure)
     {
       lead: [523.25, 0, 659.25, 783.99, 659.25, 0, 880.0, 783.99, 659.25, 587.33, 523.25, 0, 587.33, 659.25, 783.99, 0],
@@ -47,10 +119,147 @@ export class ChiptuneAudio {
       lead: [523.25, 622.25, 783.99, 1046.5, 932.33, 783.99, 622.25, 0, 587.33, 698.46, 880.0, 932.33, 783.99, 622.25, 523.25, 0],
       bass: [130.81, 130.81, 196.0, 130.81, 155.56, 155.56, 233.08, 155.56, 174.61, 174.61, 261.63, 174.61, 196.0, 196.0, 233.08, 196.0],
     },
+    // 7: Sunken Atlantis (Shimmering D-dorian underwater cascade)
+    {
+      lead: [587.33, 659.25, 698.46, 880.0, 987.77, 880.0, 698.46, 0, 659.25, 783.99, 880.0, 1046.5, 880.0, 698.46, 587.33, 0],
+      bass: [146.83, 220.0, 146.83, 220.0, 174.61, 261.63, 174.61, 220.0, 196.0, 293.66, 196.0, 246.94, 164.81, 220.0, 146.83, 196.0],
+      leadWave: 'triangle',
+      leadGain: 0.032,
+    },
+    // 8: Clockwork Skyship (Crisp G-minor mechanical tick-tock)
+    {
+      lead: [392.0, 466.16, 587.33, 0, 622.25, 587.33, 466.16, 0, 523.25, 587.33, 698.46, 783.99, 698.46, 587.33, 523.25, 466.16],
+      bass: [196.0, 146.83, 196.0, 233.08, 155.56, 196.0, 155.56, 233.08, 130.81, 196.0, 146.83, 220.0, 196.0, 185.0, 196.0, 146.83],
+    },
+    // 9: Astral Citadel (Ethereal F#-minor cosmic synth cascade)
+    {
+      lead: [739.99, 880.0, 1108.73, 987.77, 880.0, 739.99, 659.25, 0, 739.99, 987.77, 1174.66, 1318.51, 1108.73, 987.77, 739.99, 0],
+      bass: [185.0, 185.0, 277.18, 185.0, 146.83, 146.83, 220.0, 146.83, 164.81, 164.81, 246.94, 164.81, 138.59, 185.0, 220.0, 277.18],
+    },
   ];
+
+  private readonly bossTheme: ChiptuneTheme = {
+    lead: [440, 466.16, 523.25, 0, 587.33, 523.25, 466.16, 440, 659.25, 0, 587.33, 523.25, 466.16, 440, 392, 0],
+    bass: [110, 110, 146.83, 110, 130.81, 130.81, 164.81, 130.81, 116.54, 116.54, 146.83, 116.54, 110, 130.81, 146.83, 164.81],
+    leadWave: 'sawtooth',
+    leadGain: 0.028,
+    bassGain: 0.048,
+  };
+
+  // 32-step climactic E-minor Omega Eclipse final boss anthem
+  private readonly omegaBossTheme: ChiptuneTheme = {
+    lead: [
+      659.25, 659.25, 783.99, 987.77, 932.33, 783.99, 659.25, 587.33,
+      659.25, 739.99, 783.99, 1046.5, 987.77, 880.0, 783.99, 0,
+      1318.51, 1174.66, 987.77, 880.0, 987.77, 1046.5, 1174.66, 0,
+      987.77, 880.0, 783.99, 739.99, 659.25, 783.99, 987.77, 1318.51,
+    ],
+    bass: [
+      164.81, 164.81, 246.94, 164.81, 155.56, 155.56, 233.08, 155.56,
+      146.83, 146.83, 220.0, 146.83, 130.81, 130.81, 196.0, 246.94,
+      164.81, 196.0, 246.94, 164.81, 174.61, 220.0, 261.63, 174.61,
+      146.83, 185.0, 220.0, 146.83, 123.47, 164.81, 196.0, 246.94,
+    ],
+    leadWave: 'sawtooth',
+    leadGain: 0.032,
+    bassGain: 0.052,
+  };
+
+  // 32-step festive C-major Jingle Bells-inspired 8-bit chiptune loop
+  private readonly christmasTheme: ChiptuneTheme = {
+    lead: [
+      659.25, 659.25, 659.25, 0, 659.25, 659.25, 659.25, 0,
+      659.25, 783.99, 523.25, 587.33, 659.25, 0, 0, 0,
+      698.46, 698.46, 698.46, 698.46, 698.46, 659.25, 659.25, 659.25,
+      659.25, 587.33, 587.33, 659.25, 587.33, 0, 783.99, 0,
+    ],
+    bass: [
+      130.81, 196.0, 130.81, 196.0, 130.81, 196.0, 130.81, 196.0,
+      130.81, 196.0, 130.81, 196.0, 130.81, 164.81, 196.0, 130.81,
+      174.61, 220.0, 174.61, 220.0, 130.81, 196.0, 130.81, 196.0,
+      146.83, 196.0, 146.83, 196.0, 196.0, 246.94, 196.0, 146.83,
+    ],
+  };
+
+  private resolveThemeById(trackId: Exclude<MusicTrackId, 'auto'>): ChiptuneTheme {
+    switch (trackId) {
+      case 'highlands':
+        return this.biomeThemes[0];
+      case 'canyon':
+        return this.biomeThemes[1];
+      case 'starlight':
+        return this.biomeThemes[2];
+      case 'peaks':
+        return this.biomeThemes[3];
+      case 'cyber':
+        return this.biomeThemes[6];
+      case 'atlantis':
+        return this.biomeThemes[7];
+      case 'clockwork':
+        return this.biomeThemes[8];
+      case 'astral':
+        return this.biomeThemes[9];
+      case 'xmas':
+        return this.christmasTheme;
+      case 'boss':
+        return this.bossTheme;
+      case 'omegaBoss':
+        return this.omegaBossTheme;
+    }
+  }
+
+  public getActiveThemeId(): Exclude<MusicTrackId, 'auto'> {
+    if (this.musicTrackOverride !== 'auto') {
+      return this.musicTrackOverride;
+    }
+    if (this.omegaBossMode) return 'omegaBoss';
+    if (this.bossMode) return 'boss';
+    if (this.christmasMode) return 'xmas';
+    return BIOME_TO_TRACK_ID[this.biomeIndex] ?? 'highlands';
+  }
+
+  private getActiveTheme(): ChiptuneTheme {
+    if (this.musicTrackOverride !== 'auto') {
+      return this.resolveThemeById(this.musicTrackOverride);
+    }
+    if (this.omegaBossMode) return this.omegaBossTheme;
+    if (this.bossMode) return this.bossTheme;
+    if (this.christmasMode) return this.christmasTheme;
+    return this.biomeThemes[this.biomeIndex] ?? this.biomeThemes[0];
+  }
+
+  public getThemeNoteCount(track: Exclude<MusicTrackId, 'auto'>): number {
+    return this.resolveThemeById(track).lead.length;
+  }
+
+  public setMusicTrack(track: MusicTrackId): void {
+    this.musicTrackOverride = VALID_TRACK_IDS.has(track) ? track : 'auto';
+  }
+
+  public getMusicTrack(): MusicTrackId {
+    return this.musicTrackOverride;
+  }
 
   public setBiome(zoneIndex: number): void {
     this.biomeIndex = Math.abs(zoneIndex) % this.biomeThemes.length;
+  }
+
+  public setBossMode(active: boolean): void {
+    this.bossMode = active;
+    if (!active) {
+      this.omegaBossMode = false;
+    }
+  }
+
+  public setOmegaBossMode(active: boolean): void {
+    this.omegaBossMode = active;
+    if (active) {
+      this.bossMode = true;
+    }
+  }
+
+  public setChristmasMode(active: boolean): void {
+    this.christmasMode = active;
   }
 
   public isMuted(): boolean {
@@ -153,54 +362,25 @@ export class ChiptuneAudio {
     src.stop(now + duration + 0.02);
   }
 
-  private bossMode = false;
-  private christmasMode = false;
-  private readonly bossTheme = {
-    lead: [440, 466.16, 523.25, 0, 587.33, 523.25, 466.16, 440, 659.25, 0, 587.33, 523.25, 466.16, 440, 392, 0],
-    bass: [110, 110, 146.83, 110, 130.81, 130.81, 164.81, 130.81, 116.54, 116.54, 146.83, 116.54, 110, 130.81, 146.83, 164.81],
-  };
-
-  // 32-step festive C-major Jingle Bells-inspired 8-bit chiptune loop
-  private readonly christmasTheme = {
-    lead: [
-      659.25, 659.25, 659.25, 0, 659.25, 659.25, 659.25, 0,
-      659.25, 783.99, 523.25, 587.33, 659.25, 0, 0, 0,
-      698.46, 698.46, 698.46, 698.46, 698.46, 659.25, 659.25, 659.25,
-      659.25, 587.33, 587.33, 659.25, 587.33, 0, 783.99, 0,
-    ],
-    bass: [
-      130.81, 196.0, 130.81, 196.0, 130.81, 196.0, 130.81, 196.0,
-      130.81, 196.0, 130.81, 196.0, 130.81, 164.81, 196.0, 130.81,
-      174.61, 220.0, 174.61, 220.0, 130.81, 196.0, 130.81, 196.0,
-      146.83, 196.0, 146.83, 196.0, 196.0, 246.94, 196.0, 146.83,
-    ],
-  };
-
-  public setBossMode(active: boolean): void {
-    this.bossMode = active;
-  }
-
-  public setChristmasMode(active: boolean): void {
-    this.christmasMode = active;
-  }
-
   public startMusic(): void {
     if (this.muted || this.musicPlaying || typeof window === 'undefined') return;
     this.musicPlaying = true;
     this.musicTimer = window.setInterval(() => {
       if (this.muted || !this.musicPlaying) return;
-      const theme = this.bossMode
-        ? this.bossTheme
-        : this.christmasMode
-          ? this.christmasTheme
-          : (this.biomeThemes[this.biomeIndex] ?? this.biomeThemes[0]);
+      const theme = this.getActiveTheme();
       const lead = theme.lead[this.musicStep % theme.lead.length];
       const bass = theme.bass[this.musicStep % theme.bass.length];
       if (lead > 0) {
-        this.playTone(this.bossMode ? 'sawtooth' : 'square', lead, lead, 0.09, this.bossMode ? 0.028 : 0.022);
+        this.playTone(
+          theme.leadWave ?? 'square',
+          lead,
+          lead,
+          0.09,
+          theme.leadGain ?? 0.022,
+        );
       }
       if (bass > 0) {
-        this.playTone('triangle', bass, bass, 0.12, this.bossMode ? 0.048 : 0.04);
+        this.playTone('triangle', bass, bass, 0.12, theme.bassGain ?? 0.04);
       }
       this.musicStep += 1;
     }, 145);
@@ -256,6 +436,36 @@ export class ChiptuneAudio {
           this.playTone('square', 1318.51 * boost, 1318.51 * boost, 0.11, 0.06, 0.05);
           break;
         }
+        case 'starCoin': {
+          const pitch = 1 + Math.max(0, ev.count - 1) * 0.08;
+          this.playTone('square', 587.33 * pitch, 587.33 * pitch, 0.06, 0.065, 0);
+          this.playTone('square', 783.99 * pitch, 783.99 * pitch, 0.06, 0.065, 0.055);
+          this.playTone('square', 1046.5 * pitch, 1046.5 * pitch, 0.07, 0.07, 0.11);
+          this.playTone('triangle', 1567.98 * pitch, 1567.98 * pitch, 0.18, 0.075, 0.17);
+          break;
+        }
+        case 'grind':
+          this.playTone('sawtooth', 760, 1240, 0.065, 0.045);
+          this.playNoise(0.055, 0.032);
+          break;
+        case 'wind':
+          this.playNoise(0.22, 0.04);
+          this.playTone(
+            'triangle',
+            ev.direction > 0 ? 220 : 520,
+            ev.direction > 0 ? 540 : 190,
+            0.22,
+            0.045,
+          );
+          break;
+        case 'victory':
+          this.playTone('square', 523.25, 523.25, 0.08, 0.07, 0);
+          this.playTone('square', 659.25, 659.25, 0.08, 0.07, 0.08);
+          this.playTone('square', 783.99, 783.99, 0.08, 0.07, 0.16);
+          this.playTone('square', 1046.5, 1046.5, 0.1, 0.075, 0.24);
+          this.playTone('triangle', 1318.51, 1318.51, 0.12, 0.075, 0.34);
+          this.playTone('square', 1567.98, 1567.98, 0.28, 0.08, 0.44);
+          break;
         case 'powerup':
           this.playTone('square', 523.25, 523.25, 0.07, 0.065, 0);
           this.playTone('square', 659.25, 659.25, 0.07, 0.065, 0.06);

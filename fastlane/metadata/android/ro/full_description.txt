@@ -1,9 +1,11 @@
-Pixel Stride este un endless runner 8-bit rapid și ușor, construit nativ în Kotlin, fără reclame, fără trackere și cu muzică chiptune retro generată procedural.
+Pixel Stride este un runner 8-bit rapid și ușor, construit nativ în Kotlin, fără reclame, fără trackere și cu muzică chiptune retro generată procedural. 100% offline.
 
 Funcționalități:
-- 6 eroi jucabili și Hero Creator: Joacă cu Stride, Lily, Pixel Knight (4 inimi), Shadow Ninja (dublu salt Smoke Dash), Astro Bot (planare în aer) sau creează-ți propriul erou personalizat.
-- Pixel Shop și animăluțe: Deblochează pălării, pelerine, jetpack-uri, aripi, urme de alergare (inclusiv Holiday), upgrade-uri permanente, gadgeturi (Triple Jump, Second Wind) și 4 companioni (Pixel Fox, Frost Owl, Rudolph, Mini Dragon).
-- 4 moduri de joc și 5 mini-boși: Joacă Endless, Daily Seed, Hardcore (1 HP, recompense 2x) sau Boss Rush și înfruntă 5 mini-boși retro (Iron Beetle, Sand Golem, Neon Drone, Crystal Wyrm, Frost Krampus).
-- Lumi dinamice, teme sezoniere și vreme live: Aleargă prin 5 lumi pixelate și 7 biomuri cu ciclu Zi/Noapte, temă de iarnă și temă de Crăciun (XMAS — Satul lui Moș Crăciun) cu Cutii Cadou și muzică chiptune festivă, plus sincronizare opțională cu vremea locală prin Open-Meteo.
-- Trofee și Run Cards: Deblochează 13 realizări (inclusiv Holiday Hero), completează misiuni zilnice cu bonusuri de serie pe 7 zile și exportă carduri PNG 640x900 cu rezultatele tale.
-- Control flexibil și localizare: Gesturi touch, butoane opționale pe ecran, mod stângaci, suport gamepad Bluetooth/tastatură, export/import salvare și interfață în engleză / română.
+- Campania Odyssey: Călătorește pe o hartă prin 8 lumi (de la Highland Meadows la Astral Citadel), adună 3 Star Coins pe etapă, deblochează Odyssey+ Remix și înfruntă boss-ul final în 3 faze Omega Eclipse.
+- 8 eroi jucabili și Hero Creator v2: Stride, Lily, Pixel Knight, Shadow Ninja, Astro Bot, Volt Spark, Terra Golem sau propriul erou cu perk-uri pasive și emote-uri.
+- Relic Rush și mișcări noi: Alege 1 din 3 Relicve după fiecare boss învins, folosește Air Dash și Ground Slam pe platforme mobile, zip-rails, gheizere și rafale de vânt.
+- Pixel Shop și 6 animăluțe: Pălării, pelerine, aripi, urme, upgrade-uri, gadgeturi și companioni precum Cyber Cat și Solar Phoenix.
+- 5 moduri de joc: Odyssey, Endless, Daily Seed, Hardcore și Boss Rush, cu 8 boși.
+- Partajare offline: Coduri Challenge (PS5C-) și Ghost Replays (PS6G-) cross-platform — întrece fantoma unui prieten fără server.
+- Trofee, Jukebox și Run Cards: 24 de realizări, Jukebox chiptune, misiuni zilnice, teme sezoniere, vreme live opțională (Open-Meteo) și carduri PNG 640x900.
+- Control flexibil și localizare: Gesturi touch, butoane pe ecran, mod stângaci, gamepad/tastatură, cod de salvare, engleză / română.

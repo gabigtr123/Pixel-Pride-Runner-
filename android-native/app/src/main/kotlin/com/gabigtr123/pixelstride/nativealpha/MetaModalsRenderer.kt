@@ -1302,10 +1302,10 @@ internal class MetaModalsRenderer(
         val panelRect = frame.panelRect
 
         // Career Stats Strip (auto-fitted so large lifetime numbers never overflow)
-        val careerText = "RUNS:${meta.careerRuns} · ${meta.careerDistance}M · ${meta.careerStomps} STMP · ${meta.careerDashes} DASH · ${meta.careerBosses} BOSS"
+        val careerText = "RUNS:${meta.careerRuns} · ${meta.careerDistance}M · ${meta.careerBosses} BOSS · ★${meta.totalOdysseyStars()}/24"
         drawFittedLeftUi(c, careerText, leftX, topY + 51f * dp, 8.5f * dp, innerW, 0xFF78E8FF.toInt())
 
-        // Dynamic pagination: 6 achievements per page across all 16 achievements -> P1 (1-6), P2 (7-12), P3 (13-16)
+        // Dynamic pagination: 6 achievements per page across all 24 achievements -> P1 (1-6) .. P4 (19-24)
         val perPage = 6
         val totalAchievements = ALL_ACHIEVEMENTS.size
         val pageCount = ((totalAchievements + perPage - 1) / perPage).coerceAtLeast(1)
@@ -1387,9 +1387,9 @@ internal class MetaModalsRenderer(
             y += 57f * dp
         }
 
-        // Dynamic page selector pills (e.g. P1 (1-6) | P2 (7-12) | P3 (13))
+        // Dynamic page selector pills (P1 (1-6) | P2 (7-12) | P3 (13-18) | P4 (19-24))
         val navY = panelRect.bottom - 44f * dp
-        val navGap = 5f * dp
+        val navGap = 4.5f * dp
         val pageBtnW = (innerW - navGap * (pageCount - 1)) / pageCount
         for (p in 0 until pageCount) {
             val rangeStart = p * perPage + 1
@@ -1402,7 +1402,7 @@ internal class MetaModalsRenderer(
             ui.buttons.add(
                 HitButton(
                     action = UiAction.TROPHY_PAGE,
-                    rect = ui.expandHitRect(pRect, 42f * dp, maxPadX = 2.5f * dp, maxPadY = 5f * dp),
+                    rect = ui.expandHitRect(pRect, 40f * dp, maxPadX = 2f * dp, maxPadY = 5f * dp),
                     payload = p.toString(),
                     contentDescription = "Trophy page ${p + 1} of $pageCount, achievements $rangeStr${if (p == safePage) ", selected" else ""}",
                 ),

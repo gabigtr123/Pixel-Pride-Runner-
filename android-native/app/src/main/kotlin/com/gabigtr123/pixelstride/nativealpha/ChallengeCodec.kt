@@ -14,8 +14,8 @@ data class ChallengeSpec(
  * Binary layout (14 bytes Big-Endian, Base64URL without '=' padding -> 19 chars -> 24 chars with "PS5C-"):
  *  - Byte 0      : version (1)
  *  - Bytes 1..4  : seed (UInt32 BE)
- *  - Byte 5      : modeCode (0=ENDLESS, 1=DAILY, 2=HARDCORE, 3=BOSS_RUSH)
- *  - Byte 6      : startLevel (1..5)
+ *  - Byte 5      : modeCode (0=ENDLESS, 1=DAILY, 2=HARDCORE, 3=BOSS_RUSH, 4=ODYSSEY)
+ *  - Byte 6      : startLevel (1..8)
  *  - Byte 7      : heroCode (0=STRIDE, 1=LILY, 2=KNIGHT, 3=NINJA, 4=ASTRO, 5=VOLT, 6=GOLEM, 7=CUSTOM)
  *  - Bytes 8..11 : targetScore (UInt32 BE, >= 0)
  *  - Bytes 12..13: checksum (UInt16 BE)
@@ -38,7 +38,7 @@ object ChallengeCodec {
         bytes[0] = VERSION.toByte()
         writeIntBE(bytes, 1, spec.seed)
         bytes[5] = modeToCode(spec.mode).toByte()
-        bytes[6] = spec.startLevel.coerceIn(1, 5).toByte()
+        bytes[6] = spec.startLevel.coerceIn(1, 8).toByte()
         bytes[7] = heroToCode(spec.hero).toByte()
         writeIntBE(bytes, 8, spec.targetScore.coerceAtLeast(0))
         val checksum = computeChecksum(bytes)
@@ -65,7 +65,7 @@ object ChallengeCodec {
         val seed = readIntBE(bytes, 1)
         val mode = codeToMode(bytes[5].toInt() and 0xFF) ?: return null
         val startLevel = bytes[6].toInt() and 0xFF
-        if (startLevel !in 1..5) return null
+        if (startLevel !in 1..8) return null
         val hero = codeToHero(bytes[7].toInt() and 0xFF) ?: return null
         val targetScore = readIntBE(bytes, 8)
         if (targetScore < 0) return null
@@ -106,6 +106,7 @@ object ChallengeCodec {
         GameMode.DAILY -> 1
         GameMode.HARDCORE -> 2
         GameMode.BOSS_RUSH -> 3
+        GameMode.ODYSSEY -> 4
     }
 
     private fun codeToMode(code: Int): GameMode? = when (code) {
@@ -113,6 +114,7 @@ object ChallengeCodec {
         1 -> GameMode.DAILY
         2 -> GameMode.HARDCORE
         3 -> GameMode.BOSS_RUSH
+        4 -> GameMode.ODYSSEY
         else -> null
     }
 

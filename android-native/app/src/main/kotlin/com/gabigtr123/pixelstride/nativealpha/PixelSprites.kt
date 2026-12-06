@@ -69,6 +69,9 @@ object PixelSprites {
         RELIC(10, 10),
         CHALLENGE(10, 10),
         LOCK(10, 10),
+        STAR(10, 10),
+        MAP(10, 10),
+        CROWN(10, 10),
     }
 
     // -------------------------------------------------------------------------
@@ -165,6 +168,24 @@ object PixelSprites {
         if (hat != HatId.NONE) {
             drawHeroExtras(canvas, hat, CapeId.NONE, anchorX, feetY, frame[0].length, frame.size, scale, alpha)
         }
+    }
+
+    fun drawGhostHero(
+        canvas: Canvas,
+        hero: HeroId,
+        x: Float,
+        y: Float,
+        scale: Float,
+        onGround: Boolean,
+        ducking: Boolean,
+        animTime: Float,
+        custom: CustomHeroConfig = DEFAULT_CUSTOM_HERO,
+        alpha: Int = 115,
+    ) {
+        val isLily = hero == HeroId.LILY || (hero == HeroId.CUSTOM && custom.isFemale)
+        val frameId = heroFrameId(onGround, ducking, animTime)
+        val frame = heroFrameForId(isLily, frameId)
+        drawPixelGrid(canvas, frame, SpriteMatrices.GHOST_HERO_PALETTE, x, y, scale, whiteFlash = false, alpha = alpha)
     }
 
     fun drawHeroExtras(
@@ -316,6 +337,7 @@ object PixelSprites {
             CollectibleType.DOUBLE_SCORE -> drawPixelGrid(canvas, SpriteMatrices.DOUBLE_SPRITE, SpriteMatrices.DOUBLE_PALETTE, x, y, scale)
             CollectibleType.SLOW_MO -> drawPixelGrid(canvas, SpriteMatrices.SLOWMO_SPRITE, SpriteMatrices.SLOWMO_PALETTE, x, y, scale)
             CollectibleType.TURBO_DASH -> drawPixelGrid(canvas, SpriteMatrices.TURBO_SPRITE, SpriteMatrices.TURBO_PALETTE, x, y, scale)
+            CollectibleType.STAR_COIN -> drawPixelGrid(canvas, SpriteMatrices.STAR_COIN_SPRITE, SpriteMatrices.STAR_COIN_PALETTE, x, y, scale)
         }
     }
 
@@ -336,6 +358,9 @@ object PixelSprites {
         BossKind.SAND_GOLEM -> groundY - SpriteMatrices.BOSS_GOLEM_SPRITE.size * scale
         BossKind.NEON_DRONE, BossKind.CRYSTAL_WYRM -> bossY + 2f
         BossKind.FROST_KRAMPUS -> bossY + 2f
+        BossKind.ABYSS_KRAKEN -> bossY + 1f
+        BossKind.CHRONO_AUTOMATON -> groundY - SpriteMatrices.BOSS_AUTOMATON_SPRITE.size * scale
+        BossKind.OMEGA_ECLIPSE -> bossY - 1f
     }
 
     fun drawBoss(canvas: Canvas, kind: BossKind, x: Float, y: Float, scale: Float, whiteFlash: Boolean) {
@@ -345,6 +370,9 @@ object PixelSprites {
             BossKind.NEON_DRONE -> drawPixelGrid(canvas, SpriteMatrices.BOSS_DRONE_SPRITE, SpriteMatrices.BOSS_DRONE_PALETTE, x, y, scale, whiteFlash)
             BossKind.CRYSTAL_WYRM -> drawPixelGrid(canvas, SpriteMatrices.BOSS_WYRM_SPRITE, SpriteMatrices.BOSS_WYRM_PALETTE, x, y, scale, whiteFlash)
             BossKind.FROST_KRAMPUS -> drawPixelGrid(canvas, SpriteMatrices.BOSS_KRAMPUS_SPRITE, SpriteMatrices.BOSS_KRAMPUS_PALETTE, x, y, scale, whiteFlash)
+            BossKind.ABYSS_KRAKEN -> drawPixelGrid(canvas, SpriteMatrices.BOSS_KRAKEN_SPRITE, SpriteMatrices.BOSS_KRAKEN_PALETTE, x, y, scale, whiteFlash)
+            BossKind.CHRONO_AUTOMATON -> drawPixelGrid(canvas, SpriteMatrices.BOSS_AUTOMATON_SPRITE, SpriteMatrices.BOSS_AUTOMATON_PALETTE, x, y, scale, whiteFlash)
+            BossKind.OMEGA_ECLIPSE -> drawPixelGrid(canvas, SpriteMatrices.BOSS_OMEGA_SPRITE, SpriteMatrices.BOSS_OMEGA_PALETTE, x, y, scale, whiteFlash)
         }
     }
 
@@ -384,6 +412,9 @@ object PixelSprites {
             UiIcon.RELIC -> SpriteMatrices.ICON_RELIC
             UiIcon.CHALLENGE -> SpriteMatrices.ICON_CHALLENGE
             UiIcon.LOCK -> SpriteMatrices.ICON_LOCK
+            UiIcon.STAR -> SpriteMatrices.ICON_STAR
+            UiIcon.MAP -> SpriteMatrices.ICON_MAP
+            UiIcon.CROWN -> SpriteMatrices.ICON_CROWN
         }
         drawPixelGrid(canvas, grid, SpriteMatrices.UI_ICON_PALETTE, x, y, scale, alpha = alpha)
     }

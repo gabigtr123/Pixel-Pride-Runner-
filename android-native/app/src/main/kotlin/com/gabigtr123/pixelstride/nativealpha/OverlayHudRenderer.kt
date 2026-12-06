@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -272,7 +273,7 @@ internal class OverlayHudRenderer(
                 HitButton(
                     action = UiAction.IMPORT_CHALLENGE,
                     rect = chalRect,
-                    contentDescription = "Import challenge code from clipboard",
+                    contentDescription = "Import challenge or ghost replay code (PS5C or PS6G) from clipboard",
                 ),
             )
 
@@ -318,9 +319,10 @@ internal class OverlayHudRenderer(
                 )
             }
 
+            // 5 Mode pills: 4 classic modes + highlighted ODYSSEY World Map pill
             val modeY = rightTopY + heroRowH * 2f + heroRowGap + 10f * ldp
-            val modeGap = 4f * ldp
-            val modeW = (rightW - modeGap * 3f) / 4f
+            val modeGap = 3.5f * ldp
+            val modeW = (rightW - modeGap * 4f) / 5f
             for (i in MODE_ACTIONS.indices) {
                 val (m, action) = MODE_ACTIONS[i]
                 val rx = rightLeft + i * (modeW + modeGap)
@@ -332,11 +334,35 @@ internal class OverlayHudRenderer(
                 ui.buttons.add(
                     HitButton(
                         action = action,
-                        rect = ui.expandHitRect(rect, 40f * ldp, maxPadX = 2f * ldp, maxPadY = 4f * ldp),
+                        rect = ui.expandHitRect(rect, 38f * ldp, maxPadX = 1.5f * ldp, maxPadY = 4f * ldp),
                         contentDescription = "Mode ${m.label}${if (selected) ", selected" else ""}",
                     ),
                 )
             }
+            val odysseyLRect = RectF(
+                rightLeft + 4f * (modeW + modeGap),
+                modeY,
+                rightLeft + rightW,
+                modeY + modeH,
+            )
+            val totalStars = meta.totalOdysseyStars()
+            ui.drawModePill(
+                c = c,
+                rect = odysseyLRect,
+                label = "ODYSSEY",
+                selected = engine.mode == GameMode.ODYSSEY,
+                dp = ldp,
+                accentColor = 0xFF78F0A8.toInt(),
+                owned = true,
+                subLabel = "★$totalStars/24",
+            )
+            ui.buttons.add(
+                HitButton(
+                    action = UiAction.OPEN_WORLD_MAP,
+                    rect = ui.expandHitRect(odysseyLRect, 38f * ldp, maxPadX = 1.5f * ldp, maxPadY = 4f * ldp),
+                    contentDescription = "Odyssey World Map, $totalStars of 24 stars earned",
+                ),
+            )
         } else {
             // Portrait Arcade Layout
             val dp = minOf(safeW / 344f, bodyAvailH / 380f, ui.safeDensity() * 1.4f)
@@ -360,7 +386,7 @@ internal class OverlayHudRenderer(
             val maxDeckTop = (vh - bottomSafe - deckH - 8f * dp).coerceAtLeast(minDeckTop)
             val startY = (screenGroundY + 10f * dp).coerceIn(minDeckTop, maxDeckTop)
 
-            // Center-stage START RUN button + compact CHALLENGE import button beside it
+            // Center-stage START RUN button + compact CHALLENGE / GHOST import button beside it
             val startGap = 7f * dp
             val chalW = minOf(104f * dp, stackW * 0.31f)
             val startW = stackW - chalW - startGap
@@ -387,14 +413,14 @@ internal class OverlayHudRenderer(
                 HitButton(
                     action = UiAction.IMPORT_CHALLENGE,
                     rect = chalRect,
-                    contentDescription = "Import challenge code from clipboard",
+                    contentDescription = "Import challenge or ghost replay code (PS5C or PS6G) from clipboard",
                 ),
             )
 
-            // 4 Game Mode pills right below START RUN
+            // 5 Game Mode pills right below START RUN (4 classic modes + highlighted ODYSSEY World Map)
             val modeY = startY + startH + 12f * dp
-            val modeGap = 5f * dp
-            val modeW = (stackW - modeGap * 3f) / 4f
+            val modeGap = 3.5f * dp
+            val modeW = (stackW - modeGap * 4f) / 5f
             for (i in MODE_ACTIONS.indices) {
                 val (m, action) = MODE_ACTIONS[i]
                 val rx = deckLeft + i * (modeW + modeGap)
@@ -406,11 +432,35 @@ internal class OverlayHudRenderer(
                 ui.buttons.add(
                     HitButton(
                         action = action,
-                        rect = ui.expandHitRect(rect, 38f * dp, maxPadX = 2f * dp, maxPadY = 3.5f * dp),
+                        rect = ui.expandHitRect(rect, 38f * dp, maxPadX = 1.5f * dp, maxPadY = 3.5f * dp),
                         contentDescription = "Mode ${m.label}${if (selected) ", selected" else ""}",
                     ),
                 )
             }
+            val odysseyPRect = RectF(
+                deckLeft + 4f * (modeW + modeGap),
+                modeY,
+                deckLeft + stackW,
+                modeY + modeH,
+            )
+            val totalStars = meta.totalOdysseyStars()
+            ui.drawModePill(
+                c = c,
+                rect = odysseyPRect,
+                label = "ODYSSEY",
+                selected = engine.mode == GameMode.ODYSSEY,
+                dp = dp,
+                accentColor = 0xFF78F0A8.toInt(),
+                owned = true,
+                subLabel = "★$totalStars/24",
+            )
+            ui.buttons.add(
+                HitButton(
+                    action = UiAction.OPEN_WORLD_MAP,
+                    rect = ui.expandHitRect(odysseyPRect, 38f * dp, maxPadX = 1.5f * dp, maxPadY = 3.5f * dp),
+                    contentDescription = "Odyssey World Map, $totalStars of 24 stars earned",
+                ),
+            )
 
             // 8-Hero selector grid (2 rows x 4 cols)
             val heroTopY = modeY + modeH + 9f * dp
@@ -770,10 +820,34 @@ internal class OverlayHudRenderer(
             minMaxW = 12f,
         )
 
+        var afterDashX = dashRect.right + 6f * dp
+        if (engine.mode == GameMode.ODYSSEY && engine.odysseyStage > 0) {
+            val stgW = 74f * dp
+            val stgRect = RectF(afterDashX, dashRowY, afterDashX + stgW, dashRowY + dashPipH)
+            val stgBorder = if (engine.odysseyRemix) 0xFFFF68D8.toInt() else 0xFFFFE05C.toInt()
+            ui.drawBorderedRect(c, stgRect, 0xD8141830.toInt(), stgBorder, 1.5f * dp)
+            val remixTag = if (engine.odysseyRemix) "+" else ""
+            val stgLabel = "STG ${engine.odysseyStage}$remixTag ★ ${engine.runStarCoins}/3"
+            ui.drawFittedText(
+                c = c,
+                text = stgLabel,
+                x = stgRect.centerX(),
+                y = stgRect.centerY(),
+                baseSize = 7.0f * dp,
+                maxW = stgW - 6f * dp,
+                color = 0xFFFFE878.toInt(),
+                useDisplayFont = false,
+                align = Paint.Align.CENTER,
+                verticalCenter = true,
+                minMaxW = 16f,
+            )
+            afterDashX = stgRect.right + 6f * dp
+        }
+
         if (activePillsBuilder.isNotEmpty()) {
             uiPaint.textAlign = Paint.Align.LEFT
             uiPaint.textSize = 9.5f * dp
-            val pillX = dashRect.right + 6f * dp
+            val pillX = afterDashX
             val pillBaseY = dashRowY + 10.5f * dp
             uiPaint.color = 0xFF0F1120.toInt()
             c.drawText(activePillsBuilder, 0, activePillsBuilder.length, pillX + 1.5f * dp, pillBaseY + 1.5f * dp, uiPaint)
@@ -837,12 +911,13 @@ internal class OverlayHudRenderer(
         }
 
         // Combo Multiplier pill + shrinking timer bar (94dp wide so "x8 COMBO" fits with generous padding!)
+        var hudRightNextY = topSafe + 44f * dp
         if (engine.combo > 1 && engine.comboTimer > 0f) {
             val cbLabel = "x${engine.combo} COMBO"
             val cbW = 94f * dp
             val cbH = 26f * dp
             val cbX = hudRight - cbW
-            val cbY = topSafe + 44f * dp
+            val cbY = hudRightNextY
             ui.drawBorderedRect(c, RectF(cbX, cbY, cbX + cbW, cbY + cbH), 0xE0141830.toInt(), 0xFFFFE05C.toInt(), 2f * dp)
             val fillFrac = (engine.comboTimer / 3.2f).coerceIn(0f, 1f)
             paint.color = 0xFF0A0C18.toInt()
@@ -860,6 +935,34 @@ internal class OverlayHudRenderer(
                 useDisplayFont = true,
                 align = Paint.Align.CENTER,
                 verticalCenter = true,
+            )
+            hudRightNextY = cbY + cbH + 5f * dp
+        }
+
+        // Live Ghost Split pill (GHOST +14m emerald / GHOST -6m coral) when racing a ghost!
+        if (engine.activeGhost != null) {
+            val splitM = engine.ghostSplitMeters.roundToInt()
+            val ahead = splitM >= 0
+            val splitText = if (ahead) "GHOST +${splitM}m" else "GHOST ${splitM}m"
+            val gW = 94f * dp
+            val gH = 18f * dp
+            val gX = hudRight - gW
+            val gY = hudRightNextY
+            val gBg = if (ahead) 0xE0102A20.toInt() else 0xE02A121C.toInt()
+            val gCol = if (ahead) 0xFF78F0A8.toInt() else 0xFFFF6878.toInt()
+            ui.drawBorderedRect(c, RectF(gX, gY, gX + gW, gY + gH), gBg, gCol, 1.6f * dp)
+            ui.drawFittedText(
+                c = c,
+                text = splitText,
+                x = gX + gW * 0.5f,
+                y = gY + gH * 0.5f,
+                baseSize = 7.4f * dp,
+                maxW = gW - 8f * dp,
+                color = gCol,
+                useDisplayFont = false,
+                align = Paint.Align.CENTER,
+                verticalCenter = true,
+                minMaxW = 16f,
             )
         }
 
@@ -918,11 +1021,15 @@ internal class OverlayHudRenderer(
                 c,
                 RectF(bossX, bossY, bossX + bossW, bossY + bossH),
                 0xE6121526.toInt(),
-                if (boss.enraged) 0xFFFF38C8.toInt() else 0xFFFF5068.toInt(),
+                if (boss.enraged || boss.kind == BossKind.OMEGA_ECLIPSE) 0xFFFF38C8.toInt() else 0xFFFF5068.toInt(),
                 2f * dp,
             )
 
-            val bossTitle = if (boss.enraged) "${boss.kind.displayName} (ENRAGED)" else boss.kind.displayName
+            val bossTitle = when {
+                boss.kind == BossKind.OMEGA_ECLIPSE -> "${boss.kind.displayName} · P${boss.omegaPhase}"
+                boss.enraged -> "${boss.kind.displayName} (ENRAGED)"
+                else -> boss.kind.displayName
+            }
             ui.drawFittedText(
                 c = c,
                 text = bossTitle,
@@ -930,7 +1037,7 @@ internal class OverlayHudRenderer(
                 y = bossY + 11.5f * dp,
                 baseSize = 7.2f * dp,
                 maxW = bossW - 12f * dp,
-                color = if (boss.enraged) 0xFFFF88E8.toInt() else 0xFFFFB0BC.toInt(),
+                color = if (boss.enraged || boss.kind == BossKind.OMEGA_ECLIPSE) 0xFFFF88E8.toInt() else 0xFFFFB0BC.toInt(),
                 useDisplayFont = true,
             )
 
@@ -943,7 +1050,13 @@ internal class OverlayHudRenderer(
             for (s in 0 until segCount) {
                 val sx = barLeft + s * (segW + segGap)
                 paint.color = if (s < boss.hp) {
-                    if (boss.enraged) 0xFFFF38C8.toInt() else 0xFFFF4868.toInt()
+                    when {
+                        boss.kind == BossKind.OMEGA_ECLIPSE && boss.omegaPhase >= 3 -> 0xFFFFE868.toInt()
+                        boss.enraged || boss.kind == BossKind.OMEGA_ECLIPSE -> 0xFFFF38C8.toInt()
+                        boss.kind == BossKind.ABYSS_KRAKEN -> 0xFF58F8E8.toInt()
+                        boss.kind == BossKind.CHRONO_AUTOMATON -> 0xFFFFE05C.toInt()
+                        else -> 0xFFFF4868.toInt()
+                    }
                 } else {
                     0xFF222846.toInt()
                 }
@@ -954,6 +1067,35 @@ internal class OverlayHudRenderer(
             } else {
                 maxOf(bannerTopY, bossY + bossH + 8f * dp)
             }
+        }
+
+        // Directional WIND warning pill (World 8 Astral Citadel wind gusts!)
+        if ((engine.windTelegraphTimer > 0f || engine.windActiveTimer > 0f) && engine.windDirection != 0) {
+            val isTailwind = engine.windDirection > 0
+            val arrows = if (isTailwind) ">>>" else "<<<"
+            val warnTag = if (engine.windTelegraphTimer > 0f) " !" else ""
+            val windLabel = "WIND $arrows$warnTag"
+            val wW = 108f * dp
+            val wH = 20f * dp
+            val wX = hudCx - wW * 0.5f
+            val wY = bannerTopY
+            val wCol = if (isTailwind) 0xFF58F0FF.toInt() else 0xFFFF9848.toInt()
+            val wBg = if (isTailwind) 0xE2102438.toInt() else 0xE22E1810.toInt()
+            ui.drawBorderedRect(c, RectF(wX, wY, wX + wW, wY + wH), wBg, wCol, 1.8f * dp)
+            ui.drawFittedText(
+                c = c,
+                text = windLabel,
+                x = hudCx,
+                y = wY + wH * 0.5f,
+                baseSize = 7.8f * dp,
+                maxW = wW - 10f * dp,
+                color = wCol,
+                useDisplayFont = true,
+                align = Paint.Align.CENTER,
+                verticalCenter = true,
+                minMaxW = 18f,
+            )
+            bannerTopY = wY + wH + 5f * dp
         }
 
         // Retro Level-Up / Biome / Boss / Daily Seed Banner (shifts cleanly below activePills, Challenge & Boss HUD!)
@@ -1367,6 +1509,7 @@ internal class OverlayHudRenderer(
         lang: AppLang,
         leftHanded: Boolean,
         showTouchButtons: Boolean,
+        selectedMusicTrack: MusicTrack = MusicTrack.AUTO,
     ) {
         val frame = ui.drawModalFrame(
             c = c,
@@ -1377,7 +1520,7 @@ internal class OverlayHudRenderer(
             leftSafe = leftSafe,
             rightSafe = rightSafe,
             designW = 308f,
-            designH = 374f,
+            designH = 416f,
             scrimColor = 0xB80B0D1A.toInt(),
             innerPadH = 16f,
             registerModalRect = true,
@@ -1408,7 +1551,7 @@ internal class OverlayHudRenderer(
         ui.buttons.add(HitButton(UiAction.TITLE, titleRect, contentDescription = titleLabel))
 
         // Row 1 toggles: MUS, SFX, VIB, SWIPE
-        val row1Y = topY + 194f * dp
+        val row1Y = topY + 192f * dp
         val toggleGap = 5f * dp
         val toggle4W = (innerW - toggleGap * 3f) / 4f
         val row1Labels = arrayOf(
@@ -1439,7 +1582,7 @@ internal class OverlayHudRenderer(
         }
 
         // Row 2 toggles: BTNS ON/OFF (binary on/off), L-HAND/R-HAND & LANG (neutral cyan selector pills!)
-        val row2Y = topY + 234f * dp
+        val row2Y = topY + 232f * dp
         val toggle3W = (innerW - toggleGap * 2f) / 3f
         val btnsRect = RectF(leftX, row2Y, leftX + toggle3W, row2Y + 32f * dp)
         ui.drawModePill(c, btnsRect, if (showTouchButtons) "BTNS ON" else "BTNS OFF", showTouchButtons, dp)
@@ -1471,8 +1614,50 @@ internal class OverlayHudRenderer(
             ),
         )
 
+        // Row 2b: Compact Chiptune JUKEBOX selector (< JUKEBOX: TRACK >)
+        val jukeY = topY + 272f * dp
+        val jukeH = 32f * dp
+        val arrowW = 34f * dp
+        val jukePrevRect = RectF(leftX, jukeY, leftX + arrowW, jukeY + jukeH)
+        val jukeNextRect = RectF(leftX + innerW - arrowW, jukeY, leftX + innerW, jukeY + jukeH)
+        val jukeMidRect = RectF(jukePrevRect.right + 4f * dp, jukeY, jukeNextRect.left - 4f * dp, jukeY + jukeH)
+        ui.drawPixelButtonSecondary(c, jukePrevRect, "<", 9.5f * dp, dp, textColor = 0xFFFFE05C.toInt())
+        ui.drawPixelButtonSecondary(c, jukeNextRect, ">", 9.5f * dp, dp, textColor = 0xFFFFE05C.toInt())
+        ui.drawModePill(
+            c = c,
+            rect = jukeMidRect,
+            label = "JUKEBOX: ${selectedMusicTrack.label}",
+            selected = selectedMusicTrack != MusicTrack.AUTO,
+            dp = dp,
+            accentColor = 0xFFFF68D8.toInt(),
+        )
+        ui.buttons.add(
+            HitButton(
+                action = UiAction.CYCLE_JUKEBOX,
+                rect = ui.expandHitRect(jukePrevRect, 40f * dp, maxPadX = 2f * dp, maxPadY = 3f * dp),
+                payload = "-1",
+                contentDescription = "Previous jukebox track",
+            ),
+        )
+        ui.buttons.add(
+            HitButton(
+                action = UiAction.CYCLE_JUKEBOX,
+                rect = jukeMidRect,
+                payload = "1",
+                contentDescription = "Jukebox track ${selectedMusicTrack.label}, tap for next track",
+            ),
+        )
+        ui.buttons.add(
+            HitButton(
+                action = UiAction.CYCLE_JUKEBOX,
+                rect = ui.expandHitRect(jukeNextRect, 40f * dp, maxPadX = 2f * dp, maxPadY = 3f * dp),
+                payload = "1",
+                contentDescription = "Next jukebox track",
+            ),
+        )
+
         // Row 3: Clipboard Save Code Export / Import
-        val row3Y = topY + 276f * dp
+        val row3Y = topY + 314f * dp
         val halfW = (innerW - toggleGap) / 2f
         val exportRect = RectF(leftX, row3Y, leftX + halfW, row3Y + 34f * dp)
         val importRect = RectF(leftX + halfW + toggleGap, row3Y, leftX + innerW, row3Y + 34f * dp)
@@ -1496,7 +1681,7 @@ internal class OverlayHudRenderer(
         )
 
         // Row 4: Share PS5C- Challenge Code
-        val row4Y = topY + 320f * dp
+        val row4Y = topY + 356f * dp
         val shareCodeRect = RectF(leftX, row4Y, leftX + innerW, row4Y + 34f * dp)
         val shareCodeLabel = Strings.shareCode(lang)
         ui.drawPixelButtonSecondary(
@@ -1530,15 +1715,31 @@ internal class OverlayHudRenderer(
         lang: AppLang,
     ) {
         val snap = engine.lastRun
+        val isOdysseyRun = engine.mode == GameMode.ODYSSEY && engine.odysseyStage > 0
+        val odysseyCleared = engine.odysseyStageCleared
+        val hasOmegaCrown = engine.omegaDefeatedThisRun || snap?.omegaDefeated == true
+        val hasGhostBeaten = engine.ghostBeaten || snap?.ghostBeaten == true
         val hasTrophy = meta.newlyUnlockedTrophies.isNotEmpty()
         val hasNewBest = snap?.isNewBest == true
         val hasChalBeaten = snap?.challengeBeaten == true
-        val badgeCount = (if (hasNewBest) 1 else 0) + (if (hasTrophy) 1 else 0) + (if (hasChalBeaten) 1 else 0)
-        val basePanelH = when {
-            badgeCount >= 3 -> 384f
-            badgeCount == 2 -> 370f
-            else -> 354f
+
+        var extraBadgeH = 0f
+        if (isOdysseyRun) extraBadgeH += 18f
+        if (hasOmegaCrown) extraBadgeH += 16f
+        if (hasGhostBeaten) extraBadgeH += 15f
+        if (hasChalBeaten) extraBadgeH += 15f
+        if (hasNewBest) extraBadgeH += 16f
+        if (hasTrophy) extraBadgeH += 15f
+        val statYOffset = maxOf(86f, 60f + extraBadgeH + 10f)
+        val basePanelH = statYOffset + 250f
+
+        val modalTitle = if (odysseyCleared) {
+            if (lang == AppLang.RO) "ETAPA ${engine.odysseyStage} TERMINATA!" else "ODYSSEY STAGE CLEARED!"
+        } else {
+            Strings.runOver(lang)
         }
+        val titleColor = if (odysseyCleared) 0xFF78F0A8.toInt() else 0xFFFF6878.toInt()
+
         val frame = ui.drawModalFrame(
             c = c,
             vw = vw,
@@ -1547,14 +1748,14 @@ internal class OverlayHudRenderer(
             bottomSafe = bottomSafe,
             leftSafe = leftSafe,
             rightSafe = rightSafe,
-            designW = 330f,
+            designW = 334f,
             designH = basePanelH,
             scrimColor = 0xC80B0D1A.toInt(),
             innerPadH = 16f,
             registerModalRect = false,
-            title = Strings.runOver(lang),
-            titleSize = 16f,
-            titleColor = 0xFFFF6878.toInt(),
+            title = modalTitle,
+            titleSize = if (odysseyCleared) 13.2f else 16f,
+            titleColor = titleColor,
             titleYOffset = 40f,
             titleAlign = Paint.Align.CENTER,
         )
@@ -1567,6 +1768,59 @@ internal class OverlayHudRenderer(
         val uiPaint = ui.uiPaint
 
         var badgeY = topY + 60f * dp
+        if (isOdysseyRun) {
+            val stars = engine.odysseyStarsEarned.coerceIn(0, 3)
+            val starRow = buildString(18) {
+                append("STG ").append(engine.odysseyStage).append("  ")
+                for (s in 1..3) {
+                    if (s > 1) append(' ')
+                    append(if (s <= stars) '★' else '☆')
+                }
+            }
+            ui.drawFittedText(
+                c = c,
+                text = starRow,
+                x = cx,
+                y = badgeY,
+                baseSize = 10.2f * dp,
+                maxW = innerW,
+                color = if (stars > 0) 0xFFFFE05C.toInt() else 0xFF98A8D8.toInt(),
+                useDisplayFont = true,
+            )
+            badgeY += 18f * dp
+        }
+        if (hasOmegaCrown) {
+            val crownLabel = if (lang == AppLang.RO) {
+                "★ OMEGA INVINS — COROANA ODISEEA! ★"
+            } else {
+                "★ OMEGA VANQUISHED — ODYSSEY CROWN! ★"
+            }
+            ui.drawFittedText(
+                c = c,
+                text = crownLabel,
+                x = cx,
+                y = badgeY,
+                baseSize = 8.4f * dp,
+                maxW = innerW,
+                color = 0xFFFFE05C.toInt(),
+                useDisplayFont = true,
+            )
+            badgeY += 16f * dp
+        }
+        if (hasGhostBeaten) {
+            val ghostLabel = if (lang == AppLang.RO) "★ FANTOMA INVINSA! ★" else "★ GHOST BEATEN! ★"
+            ui.drawFittedText(
+                c = c,
+                text = ghostLabel,
+                x = cx,
+                y = badgeY,
+                baseSize = 8.4f * dp,
+                maxW = innerW,
+                color = 0xFF78F4FF.toInt(),
+                useDisplayFont = true,
+            )
+            badgeY += 15f * dp
+        }
         if (hasChalBeaten) {
             ui.drawFittedText(
                 c = c,
@@ -1616,7 +1870,7 @@ internal class OverlayHudRenderer(
         }
 
         // 3-stat readout row (auto-fitted & comma-formatted so high scores never overlap!)
-        val statY = maxOf(topY + 86f * dp, badgeY + 12f * dp)
+        val statY = maxOf(topY + 86f * dp, badgeY + 10f * dp)
         paint.color = 0xFF303A68.toInt()
         c.drawRect(panelRect.left + 16f * dp, statY - 12f * dp, panelRect.right - 16f * dp, statY - 10f * dp, paint)
         c.drawRect(panelRect.left + 16f * dp, statY + 42f * dp, panelRect.right - 16f * dp, statY + 44f * dp, paint)
@@ -1668,35 +1922,75 @@ internal class OverlayHudRenderer(
             minMaxW = 24f,
         )
 
-        val cardLabel = if (lang == AppLang.RO) "RUN CARD" else "RUN CARD"
+        val cardLabel = "RUN CARD"
         val shareCodeLabel = Strings.shareCode(lang)
+        val copyGhostLabel = if (lang == AppLang.RO) "COPIAZA GHOST" else "COPY GHOST"
         val retryLabel = Strings.tryAgain(lang)
         val titleLabel = Strings.title(lang)
+        val showCopyGhost = engine.mode == GameMode.DAILY || engine.mode == GameMode.ODYSSEY || engine.activeChallenge != null
 
-        // Paired RUN CARD + SHARE CODE row
-        val btnGap = 7f * dp
-        val cardW = (innerW - btnGap) * 0.52f
+        // Share row: RUN CARD + SHARE CODE (+ COPY GHOST when in Daily/Odyssey/Challenge!)
+        val btnGap = 6f * dp
         val leftX = cx - innerW / 2f
-        val cardBtnRect = RectF(leftX, statY + 80f * dp, leftX + cardW, statY + 124f * dp)
-        val shareCodeRect = RectF(cardBtnRect.right + btnGap, statY + 80f * dp, leftX + innerW, statY + 124f * dp)
-        ui.drawPixelButtonSecondary(c, cardBtnRect, cardLabel, 8.6f * dp, dp, textColor = 0xFFFFE05C.toInt())
-        ui.drawPixelButtonSecondary(
-            c,
-            shareCodeRect,
-            shareCodeLabel,
-            8.0f * dp,
-            dp,
-            textColor = 0xFF78E8FF.toInt(),
-            icon = PixelSprites.UiIcon.CHALLENGE,
-        )
-        ui.buttons.add(HitButton(UiAction.VIEW_RUN_CARD, cardBtnRect, contentDescription = Strings.viewCard(lang)))
-        ui.buttons.add(HitButton(UiAction.COPY_CHALLENGE, shareCodeRect, contentDescription = "Copy challenge code to clipboard"))
+        val shareRowTop = statY + 78f * dp
+        val shareRowBot = statY + 120f * dp
+        if (showCopyGhost) {
+            val thirdW = (innerW - btnGap * 2f) / 3f
+            val cardBtnRect = RectF(leftX, shareRowTop, leftX + thirdW, shareRowBot)
+            val shareCodeRect = RectF(cardBtnRect.right + btnGap, shareRowTop, cardBtnRect.right + btnGap + thirdW, shareRowBot)
+            val copyGhostRect = RectF(shareCodeRect.right + btnGap, shareRowTop, leftX + innerW, shareRowBot)
+            ui.drawPixelButtonSecondary(c, cardBtnRect, cardLabel, 7.2f * dp, dp, textColor = 0xFFFFE05C.toInt())
+            ui.drawPixelButtonSecondary(c, shareCodeRect, shareCodeLabel, 6.8f * dp, dp, textColor = 0xFF78E8FF.toInt())
+            ui.drawPixelButtonSecondary(c, copyGhostRect, copyGhostLabel, 6.8f * dp, dp, textColor = 0xFF78F0A8.toInt())
+            ui.buttons.add(HitButton(UiAction.VIEW_RUN_CARD, cardBtnRect, contentDescription = Strings.viewCard(lang)))
+            ui.buttons.add(HitButton(UiAction.COPY_CHALLENGE, shareCodeRect, contentDescription = "Copy challenge code to clipboard"))
+            ui.buttons.add(HitButton(UiAction.COPY_GHOST, copyGhostRect, contentDescription = "Copy ghost replay code to clipboard"))
+        } else {
+            val cardW = (innerW - btnGap) * 0.52f
+            val cardBtnRect = RectF(leftX, shareRowTop, leftX + cardW, shareRowBot)
+            val shareCodeRect = RectF(cardBtnRect.right + btnGap, shareRowTop, leftX + innerW, shareRowBot)
+            ui.drawPixelButtonSecondary(c, cardBtnRect, cardLabel, 8.6f * dp, dp, textColor = 0xFFFFE05C.toInt())
+            ui.drawPixelButtonSecondary(
+                c,
+                shareCodeRect,
+                shareCodeLabel,
+                8.0f * dp,
+                dp,
+                textColor = 0xFF78E8FF.toInt(),
+                icon = PixelSprites.UiIcon.CHALLENGE,
+            )
+            ui.buttons.add(HitButton(UiAction.VIEW_RUN_CARD, cardBtnRect, contentDescription = Strings.viewCard(lang)))
+            ui.buttons.add(HitButton(UiAction.COPY_CHALLENGE, shareCodeRect, contentDescription = "Copy challenge code to clipboard"))
+        }
 
-        val retryRect = RectF(leftX, statY + 136f * dp, leftX + innerW, statY + 184f * dp)
-        val titleRect = RectF(leftX, statY + 196f * dp, leftX + innerW, statY + 236f * dp)
-        ui.drawPixelButtonPrimary(c, retryRect, retryLabel, 12.5f * dp, dp, icon = PixelSprites.UiIcon.PLAY_DARK)
+        // Primary action row: NEXT STAGE + RETRY when Odyssey Stage 1..7 cleared, else full-width TRY AGAIN
+        val actionTop = statY + 130f * dp
+        val actionBot = statY + 178f * dp
+        if (odysseyCleared && engine.odysseyStage in 1 until OdysseyCampaign.STAGE_COUNT) {
+            val nextStage = engine.odysseyStage + 1
+            val nextLabel = if (lang == AppLang.RO) "ETAPA $nextStage ▶" else "NEXT STAGE"
+            val nextW = (innerW - btnGap) * 0.58f
+            val nextRect = RectF(leftX, actionTop, leftX + nextW, actionBot)
+            val retryRect = RectF(nextRect.right + btnGap, actionTop, leftX + innerW, actionBot)
+            ui.drawPixelButtonPrimary(c, nextRect, nextLabel, 10.5f * dp, dp, icon = PixelSprites.UiIcon.PLAY_DARK)
+            ui.drawPixelButtonSecondary(c, retryRect, retryLabel, 9.2f * dp, dp, icon = PixelSprites.UiIcon.RESTART)
+            ui.buttons.add(
+                HitButton(
+                    action = UiAction.NEXT_ODYSSEY_STAGE,
+                    rect = nextRect,
+                    payload = nextStage.toString(),
+                    contentDescription = "Start Odyssey stage $nextStage",
+                ),
+            )
+            ui.buttons.add(HitButton(UiAction.RESTART, retryRect, contentDescription = retryLabel))
+        } else {
+            val retryRect = RectF(leftX, actionTop, leftX + innerW, actionBot)
+            ui.drawPixelButtonPrimary(c, retryRect, retryLabel, 12.5f * dp, dp, icon = PixelSprites.UiIcon.PLAY_DARK)
+            ui.buttons.add(HitButton(UiAction.RESTART, retryRect, contentDescription = retryLabel))
+        }
+
+        val titleRect = RectF(leftX, statY + 188f * dp, leftX + innerW, statY + 228f * dp)
         ui.drawPixelButtonSecondary(c, titleRect, titleLabel, 11f * dp, dp, icon = PixelSprites.UiIcon.HOME)
-        ui.buttons.add(HitButton(UiAction.RESTART, retryRect, contentDescription = retryLabel))
         ui.buttons.add(HitButton(UiAction.TITLE, titleRect, contentDescription = titleLabel))
     }
 

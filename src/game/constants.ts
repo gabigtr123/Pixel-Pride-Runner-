@@ -48,6 +48,22 @@ export const BOSS_PROJ_COOLDOWN = 1.65;
 export const BOSS_LOW_SHOT_OFFSET = 14;
 export const BOSS_HIGH_SHOT_OFFSET = 21;
 
+// v6.0 World Odyssey environmental, boss & ghost constants — synced 1:1 with Native Android
+export const ZIP_RAIL_SPEED_MULT = 1.15;
+export const ZIP_RAIL_JUMP_VELOCITY = -340;
+export const GEYSER_LIFT_ACCEL = 1520;
+export const GEYSER_MAX_UP_VY = -230;
+export const WIND_TELEGRAPH_SECONDS = 1.1;
+export const WIND_ACTIVE_SECONDS = 3.2;
+export const WIND_TAILWIND_SPEED_MULT = 1.14;
+export const WIND_HEADWIND_SPEED_MULT = 0.88;
+export const CHRONO_BOOMERANG_RETURN_AGE = 0.65;
+export const OMEGA_BOSS_HP = 8;
+export const OMEGA_BOSS_BONUS_POINTS = 1500;
+export const OMEGA_BOSS_BONUS_COINS = 50;
+export const GHOST_SAMPLE_INTERVAL = 0.2; // 5Hz
+export const GHOST_MAX_FRAMES = 600;
+
 export const BASE_SPEED = 148;
 export const MAX_SPEED = 295;
 export const SAFE_OPENING_SECONDS = 2.6;
@@ -61,6 +77,9 @@ export const LEVEL_NAMES = [
   'STARLIGHT CITY',
   'CRYSTAL PEAKS',
   'CYBER SKYWAY',
+  'SUNKEN ATLANTIS',
+  'CLOCKWORK SKYSHIP',
+  'ASTRAL CITADEL',
 ] as const;
 
 export const MAX_PARTICLES = 96;
@@ -76,6 +95,9 @@ export const MODE_BEST_SCORES_STORAGE_KEY = 'pixel_stride_mode_best_scores_v1';
 export const BEST_DISTANCE_STORAGE_KEY = 'pixel_stride_best_distance_v1';
 export const MUTED_STORAGE_KEY = 'pixel_stride_muted_v1';
 export const CHARACTER_STORAGE_KEY = 'pixel_stride_character_v1';
+export const ODYSSEY_STORAGE_KEY = 'pixel_stride_odyssey_v6';
+export const GHOST_STORAGE_KEY = 'pixel_stride_ghosts_v6';
+export const JUKEBOX_STORAGE_KEY = 'pixel_stride_jukebox_v6';
 
 export const BIOMES: BiomePalette[] = [
   {
@@ -219,5 +241,66 @@ export const BIOMES: BiomePalette[] = [
     dirtMain: '#1C1634',
     dirtDark: '#100C22',
     dirtAccent: '#B848E8',
+  },
+  {
+    name: 'SUNKEN ATLANTIS',
+    skyTop: '#062038',
+    skyMid: '#0E4868',
+    skyHorizon: '#208898',
+    celestialType: 'moon',
+    celestialColor: '#98FFF4',
+    starAlpha: 0.45,
+    cloudMain: '#48C8D8',
+    cloudShadow: '#1A6880',
+    farMountain: '#0A3854',
+    nearHill: '#12586C',
+    ruinColor: '#1E6478',
+    ruinHighlight: '#58F8E8',
+    grassTop: '#38E8C8',
+    grassTrim: '#149888',
+    dirtMain: '#183C54',
+    dirtDark: '#0C2234',
+    dirtAccent: '#48A8B8',
+    weather: 'bubbles',
+  },
+  {
+    name: 'CLOCKWORK SKYSHIP',
+    skyTop: '#382218',
+    skyMid: '#8C4E28',
+    skyHorizon: '#E8A854',
+    celestialType: 'sunset',
+    celestialColor: '#FFF0A0',
+    starAlpha: 0.15,
+    cloudMain: '#FFE0B0',
+    cloudShadow: '#C48448',
+    farMountain: '#543424',
+    nearHill: '#784828',
+    ruinColor: '#6C4828',
+    ruinHighlight: '#F4C860',
+    grassTop: '#E4B444',
+    grassTrim: '#A46C20',
+    dirtMain: '#5C3A24',
+    dirtDark: '#361E14',
+    dirtAccent: '#C88844',
+  },
+  {
+    name: 'ASTRAL CITADEL',
+    skyTop: '#08041C',
+    skyMid: '#240E4C',
+    skyHorizon: '#682488',
+    celestialType: 'moon',
+    celestialColor: '#FF88F4',
+    starAlpha: 1,
+    cloudMain: '#8848C8',
+    cloudShadow: '#3C1A68',
+    farMountain: '#1C0E3C',
+    nearHill: '#30165C',
+    ruinColor: '#442078',
+    ruinHighlight: '#FF78E8',
+    grassTop: '#B878FF',
+    grassTrim: '#6834B8',
+    dirtMain: '#241444',
+    dirtDark: '#120826',
+    dirtAccent: '#D868F0',
   },
 ];

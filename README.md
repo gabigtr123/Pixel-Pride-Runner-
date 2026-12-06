@@ -5,7 +5,7 @@
 <h1 align="center">PIXEL STRIDE</h1>
 
 <p align="center">
-  <strong>A fast-paced 8-bit endless runner for Android 15+ and Web — featuring 8 playable heroes, Hero Creator v2, 6 pets, 5 mini-bosses, 12 roguelite Relics, Air Dash &amp; Ground Slam tech, Offline Challenge Codes, dynamic weather, and retro chiptune music.</strong>
+  <strong>A fast-paced 8-bit endless runner &amp; Odyssey campaign for Android 15+ and Web — featuring 8 handcrafted worlds, 8 playable heroes, 8 mini-bosses &amp; Final Boss Omega Eclipse, an 8-stage World Odyssey campaign, 12 roguelite Relics, Zip-Rails &amp; Wind Gusts, Offline Ghost Replays (<code>PS6G-</code>), Chiptune Jukebox, and 24 Trophy Room achievements.</strong>
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 | Platform | Download | Notes |
 | :--- | :--- | :--- |
 | **F-Droid (Android)** | [Add Official F-Droid Repo](https://gabigtr123.github.io/Pixel-Pride-Runner-/fdroid/) | 1-tap setup & QR code for automatic Android updates via **F-Droid**, **Droid-ify**, or **Obtainium** |
-| **Android (Direct APK)** | [Download Latest APK (`v5.0.0`)](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest) | Ultra-lightweight **~500 KB** native Kotlin app (Android 15+) |
+| **Android (Direct APK)** | [Download Latest APK (`v6.0.0`)](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest) | Ultra-lightweight **~550 KB** native Kotlin app (Android 15+) |
 | **Web / Mobile Browser** | [Play Now](https://gabigtr123.github.io/Pixel-Pride-Runner-/) | Instant play in any browser; installable as a PWA for offline play |
 | **Static Web Bundle** | [Download Web ZIP](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest) | Self-hostable bundle for Netlify, Vercel, or any static server |
 
@@ -41,14 +41,14 @@
 
 ## Features
 
-- **8 Playable Heroes & Hero Creator v2** — Run as **Stride** (+25% Stomp), **Lily** (Coin Aura), **Sir Pixel** (4 Hearts), **Shadow Ninja** (Smoke Dash double jump), **Astro Bot** (Low-G mid-air glide), **Volt Spark** (Shock Dash zap), **Terra Golem** (4 Hearts + Heavy Ground Slam), or design your own **Custom Hero** with inherited **Passive Perks**, **Victory Emotes**, and career-unlocked styles.
-- **Roguelite Relic Draft ("Relic Rush")** — Defeating any Mini-Boss opens a 3-card **Relic Draft** from 12 run-defining Relics (such as *Vampiric Boots*, *Chain Lightning*, *Zero-G Thrusters*, *Glass Cannon*, *Chrono Shield*, and *Shockwave Slam*) that stack across your run.
-- **Air Dash & Ground Slam Movement Tech** — Burst forward with invulnerable **Air Dashes** (`Shift`/`X`/`R1`/Swipe Right) to thread boss orbs and gaps, or trigger a mid-air **Ground Slam** (`↓`/`S`/`B`/Swipe Down) to unleash an area shockwave that flattens nearby hazards.
-- **Pixel Shop & 6 Pet Companions** — Unlock hats, capes, jetpacks, angel wings, runner trails, permanent upgrades, equippable gadgets (Triple Jump, Auto-Shield, Second Wind), and 6 loyal pets: **Pixel Fox**, **Frost Owl**, **Cyber Cat** (parries boss orbs), **Rudolph**, **Phoenix** (flame orbs), and **Mini Dragon**.
-- **4 Game Modes & 5 Mini-Bosses** — Play **Endless**, **Daily Seed**, **Hardcore** (1 HP, 2× rewards), or **Boss Rush**, and battle 5 retro mini-bosses (**Iron Beetle**, **Sand Golem**, **Neon Drone**, **Crystal Wyrm**, and **Frost Krampus**) with enraged energy/frost projectile barrages.
-- **Offline Cross-Platform Challenge Codes** — Copy any run as a compact `PS5C-...` Challenge Code from Pause or Game Over and share it with Android or Web friends to race the exact same seeded obstacles, bosses, and Relic rolls completely offline.
-- **Dynamic Worlds, Live Weather & 16 Trophies** — Dash across 5 handcrafted pixel worlds (including **Cyber Neon Skyway**) and 7 biomes with a full Day/Night cycle, **Winter** & **Christmas** themes, optional live local weather sync, **16 Trophy Room achievements**, Daily Quests, and exportable `640×900` trading-card Run Cards.
-- **Retro Chiptune Soundtrack** — Procedural 7-biome synthwave & chiptune music, boss themes, crisp SFX, and full English / Romanian (`EN` / `RO`) support.
+- **World Odyssey 8-Stage Campaign (24 Stars & Odyssey+ Remix)** — Journey across a connected 8-world **World Map** collecting **3 Star Coins** per stage, vanquishing each world's signature boss, earning up to **24 Campaign Stars**, and unlocking **Odyssey+ Remix** (faster pace, mid-stage Relic Drafts, and +1 Boss HP).
+- **8 Handcrafted Worlds & 10 Biomes** — Dash from *Highland Meadows*, *Pyramid Canyon*, *Starlight City*, *Crystal Peaks*, and *Cyber Skyway* into three all-new v6.0 worlds: **Sunken Atlantis** (coral arches, caustic light rays, rising bubbles), **Clockwork Skyship** (rotating brass gears, airships, copper clouds), and **Astral Citadel** (nebula dither sky, floating monoliths, starlight bridges) — plus a full Day/Night cycle, **Winter** & **Christmas** themes, and optional live local weather sync.
+- **8 Mini-Bosses & 3-Phase Final Boss Omega Eclipse** — Battle **Iron Beetle**, **Sand Golem**, **Neon Drone**, **Crystal Wyrm**, **Frost Krampus**, **Abyss Kraken**, **Chrono Automaton** (returning boomerang gear-saws!), and the cosmic 3-phase Final Boss **Omega Eclipse** to claim the gold **Odyssey Crown**.
+- **Moving Platforms, Zip-Rails, Bubble Geysers & Wind Gusts** — Master oscillating **Moving Platforms**, spark-showering **Zip-Rails** (+15% grind speed), Atlantean **Bubble Geyser** updrafts, and telegraphed **Astral Wind Gusts** (tailwinds & headwinds) alongside **Air Dash** (`Shift`/`X`/`R1`/Swipe Right) and **Ground Slam** (`↓`/`S`/`B`/Swipe Down) movement tech.
+- **Offline Ghost Replays (`PS6G-`) & Challenge Codes (`PS5C-`)** — Every Odyssey & Daily run automatically records a compact 5Hz **Offline Ghost Replay** so you can race your translucent cyan PB Ghost with live distance splits (`GHOST +14m` / `-6m`), or copy and paste `PS6G-...` Ghost Codes & `PS5C-...` Challenge Codes cross-platform between Android and Web completely offline.
+- **8 Playable Heroes, Hero Creator v2 & 6 Pet Companions** — Run as **Stride**, **Lily**, **Sir Pixel**, **Shadow Ninja**, **Astro Bot**, **Volt Spark**, **Terra Golem**, or build a **Custom Hero** with inherited **Passive Perks** and **Victory Emotes**, backed by **12 roguelite Relics**, gadgets, cosmetics, and 6 pets (**Pixel Fox**, **Frost Owl**, **Cyber Cat**, **Rudolph**, **Phoenix**, **Mini Dragon**).
+- **5 Game Modes & 24 Trophy Room Achievements** — Play **Odyssey Campaign**, **Endless**, **Daily Seed**, **Hardcore** (1 HP, 2× rewards), or **Boss Rush**, complete **24 Trophy Room achievements** & Daily Quests, and export `640×900` trading-card Run Cards stamped with Odyssey Stars, Ghost Victory, and Omega Crown badges.
+- **Chiptune Jukebox (12 Tracks)** — Procedural 8-bit soundtrack featuring dedicated themes for all worlds, festive village, mini-bosses, and **Omega Eclipse** — switch or lock any track live via the **Chiptune Jukebox** in Title or Pause, with full English / Romanian (`EN` / `RO`) support.
 
 > 📖 **Want tips & boss strategies?** Read the [Player Guide](docs/GAME_GUIDE.md) · View the [Changelog](CHANGELOG.md) · Share your high scores in [Discussions](https://github.com/gabigtr123/Pixel-Pride-Runner-/discussions)!
 
@@ -58,9 +58,9 @@
 
 | Action | Keyboard / Gamepad | Touch |
 | :--- | :--- | :--- |
-| **Jump / Double / Triple Jump / Glide** | `Space`, `↑`, `W`, or `A` *(hold to jump higher / Astro glide)* | Tap screen, swipe up, or tap **JUMP** |
+| **Jump / Double / Triple Jump / Glide** | `Space`, `↑`, `W`, or `A` *(hold to jump higher / Astro glide / jump off Zip-Rails)* | Tap screen, swipe up, or tap **JUMP** |
 | **Air Dash** | `Shift`, `X`, `R1`, or Gamepad `X` | **Swipe Right** anywhere or tap **DASH** |
-| **Duck / Fast-Fall / Ground Slam** | `↓`, `S`, or `B` *(press mid-air to Ground Slam)* | Swipe down or hold **DUCK** |
+| **Duck / Fast-Fall / Ground Slam / Drop Off Rail** | `↓`, `S`, or `B` *(press mid-air to Ground Slam or drop off Zip-Rails)* | Swipe down or hold **DUCK** |
 | **Relic Draft Selection** | `1`, `2`, `3` | Tap any Relic card |
 | **Pause / Back** | `P`, `Esc`, or `Start` | Tap **II** or tap outside any menu |
 | **Mute Audio** | `M` | Tap the sound icon |

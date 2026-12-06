@@ -1,9 +1,17 @@
 import { useState } from 'react';
+import { JUKEBOX_TRACKS } from '../game/audio';
 import { decodeChallengeCode, type ChallengeSpec } from '../game/challenge';
 import { buildCustomSpriteSet } from '../game/creator';
+import { decodeGhostCode, type GhostData } from '../game/ghost';
 import { getHeroPrice } from '../game/shop';
 import { CHARACTER_SPRITES } from '../game/sprites';
-import type { CharacterId, CustomCharacterConfig, GameMode, OrientationMode } from '../game/types';
+import type {
+  CharacterId,
+  CustomCharacterConfig,
+  GameMode,
+  MusicTrackId,
+  OrientationMode,
+} from '../game/types';
 import { CharacterPreviewIcon, CoinIcon, PixelStrideTitleLogo, SoundIcon } from './PixelIcons';
 
 const CHARACTER_IDS: CharacterId[] = [
@@ -18,8 +26,9 @@ const CHARACTER_IDS: CharacterId[] = [
 ];
 
 const GAME_MODES: { id: GameMode; label: string; hint: string }[] = [
+  { id: 'odyssey', label: 'ODYSSEY', hint: '8-World Campaign · 24 Stars & Final Boss Omega Eclipse' },
   { id: 'endless', label: 'ENDLESS', hint: 'Classic run · Boss & Relic Draft every 90s' },
-  { id: 'daily', label: 'DAILY', hint: 'Same seed for everyone today' },
+  { id: 'daily', label: 'DAILY', hint: 'Same seed for everyone today + PB Ghost' },
   { id: 'hardcore', label: 'HARDCORE', hint: '1 HP · 1.25× Speed · 2× Coins & Score' },
   { id: 'bossRush', label: 'BOSS RUSH', hint: 'Back-to-back Mini-Boss & Relic gauntlets!' },
 ];
@@ -28,6 +37,7 @@ interface TitleOverlayProps {
   bestScore: number;
   modeBestScores?: Record<GameMode, number>;
   muted: boolean;
+  jukeboxTrack: MusicTrackId;
   characterId: CharacterId;
   customCharacter: CustomCharacterConfig;
   unlockedCharacters: CharacterId[];
@@ -39,12 +49,16 @@ interface TitleOverlayProps {
   hasUnclaimedTrophy: boolean;
   completedMissions: number;
   totalMissions: number;
+  odysseyTotalStars: number;
   weatherLabel: string;
   gameMode: GameMode;
   onSelectCharacter: (id: CharacterId) => void;
   onBuyHero: (id: CharacterId) => void;
   onSelectGameMode: (mode: GameMode) => void;
+  onSelectJukeboxTrack: (track: MusicTrackId) => void;
   onStartChallenge: (spec: ChallengeSpec) => void;
+  onStartGhost: (ghost: GhostData) => void;
+  onOpenWorldMap: () => void;
   onOpenDaily: () => void;
   onOpenShop: (initialTab?: 'gear' | 'wardrobe' | 'gadgets' | 'scores') => void;
   onOpenTrophy: () => void;
@@ -58,6 +72,7 @@ export function TitleOverlay({
   bestScore,
   modeBestScores,
   muted,
+  jukeboxTrack,
   characterId,
   customCharacter,
   unlockedCharacters,
@@ -69,12 +84,16 @@ export function TitleOverlay({
   hasUnclaimedTrophy,
   completedMissions,
   totalMissions,
+  odysseyTotalStars,
   weatherLabel,
   gameMode,
   onSelectCharacter,
   onBuyHero,
   onSelectGameMode,
+  onSelectJukeboxTrack,
   onStartChallenge,
+  onStartGhost,
+  onOpenWorldMap,
   onOpenDaily,
   onOpenShop,
   onOpenTrophy,
@@ -93,14 +112,24 @@ export function TitleOverlay({
     characterId === 'custom'
       ? customSprite
       : (CHARACTER_SPRITES[characterId] ?? CHARACTER_SPRITES.stride);
-  const activeModeInfo = GAME_MODES.find((m) => m.id === gameMode) ?? GAME_MODES[0];
+  const activeModeInfo = GAME_MODES.find((m) => m.id === gameMode) ?? GAME_MODES[1];
 
-  const decodedChallenge = challengeInput.trim() ? decodeChallengeCode(challengeInput) : null;
+  const trimmedCode = challengeInput.trim();
+  const decodedGhost = trimmedCode ? decodeGhostCode(trimmedCode) : null;
+  const decodedChallenge =
+    trimmedCode && !decodedGhost ? decodeChallengeCode(trimmedCode) : null;
 
   const handleLaunchChallenge = () => {
+    const ghost = decodeGhostCode(challengeInput);
+    if (ghost) {
+      setChallengeError(null);
+      setChallengeOpen(false);
+      onStartGhost(ghost);
+      return;
+    }
     const spec = decodeChallengeCode(challengeInput);
     if (!spec) {
-      setChallengeError('INVALID CODE — EXPECTED PS5C-...');
+      setChallengeError('INVALID CODE — EXPECTED PS5C-... OR PS6G-...');
       return;
     }
     setChallengeError(null);
@@ -198,17 +227,43 @@ export function TitleOverlay({
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onToggleMute();
-            }}
-            aria-label={muted ? 'Unmute audio (M)' : 'Mute audio (M)'}
-            className="pointer-events-auto pixel-icon-btn w-11 h-11 flex items-center justify-center cursor-pointer shrink-0"
-          >
-            <SoundIcon muted={muted} />
-          </button>
+          <div className="flex items-center gap-1.5 pointer-events-auto shrink-0">
+            <label
+              className="pixel-icon-btn h-11 px-2 flex items-center gap-1 cursor-pointer"
+              title="Chiptune Jukebox Track"
+            >
+              <span className="text-xs leading-none" aria-hidden="true">
+                🎵
+              </span>
+              <select
+                aria-label="Chiptune Jukebox Track"
+                data-testid="title-jukebox-select"
+                value={jukeboxTrack}
+                onChange={(e) => {
+                  e.currentTarget.blur();
+                  onSelectJukeboxTrack(e.target.value as MusicTrackId);
+                }}
+                className="bg-transparent font-pixel-ui text-[10px] text-[#FFE89C] focus:outline-none cursor-pointer max-w-[92px] sm:max-w-[138px]"
+              >
+                {JUKEBOX_TRACKS.map((t) => (
+                  <option key={t.id} value={t.id} className="bg-[#141830] text-[#FFF9E8]">
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onToggleMute();
+              }}
+              aria-label={muted ? 'Unmute audio (M)' : 'Mute audio (M)'}
+              className="pixel-icon-btn w-11 h-11 flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <SoundIcon muted={muted} />
+            </button>
+          </div>
         </div>
 
         {/* In Portrait mode, anchor the Title Logo cleanly in the upper sky so the horizon & running hero stay 100% visible */}
@@ -308,37 +363,51 @@ export function TitleOverlay({
           </div>
         </div>
 
-        {/* 4-Mode Selector Pills */}
+        {/* 5-Mode Selector Pills (Odyssey + Endless + Daily + Hardcore + Boss Rush) */}
         <div className="flex flex-col items-center gap-1 pointer-events-auto max-w-full">
           <div className="flex flex-wrap items-center justify-center gap-1">
             {GAME_MODES.map((m) => {
               const active = gameMode === m.id;
               const modeBest = modeBestScores?.[m.id] ?? 0;
+              const isOdysseyTab = m.id === 'odyssey';
               return (
                 <button
                   key={m.id}
                   type="button"
                   aria-pressed={active}
-                  data-testid={`mode-${m.id}`}
+                  data-testid={isOdysseyTab ? 'open-odyssey-btn' : `mode-${m.id}`}
                   onClick={(e) => {
                     e.currentTarget.blur();
                     onSelectGameMode(m.id);
+                    if (isOdysseyTab) {
+                      onOpenWorldMap();
+                    }
                   }}
                   className={`px-2 py-1 font-pixel-display text-[8px] sm:text-[9px] border-2 cursor-pointer transition-colors flex flex-col items-center leading-tight ${
                     active
-                      ? m.id === 'hardcore'
-                        ? 'bg-[#481626] border-[#FF5874] text-[#FFD0D8]'
-                        : m.id === 'bossRush'
-                          ? 'bg-[#3A240C] border-[#FFE05C] text-[#FFF4A8]'
-                          : 'bg-[#1F2952] border-[#78E8FF] text-[#E8FCFF]'
-                      : 'bg-[#12162D]/85 border-[#3A467A] text-[#B0BEE6] hover:border-[#C8D4F4]'
+                      ? isOdysseyTab
+                        ? 'bg-[#2E184E] border-[#FF88F4] text-[#FFE8FF]'
+                        : m.id === 'hardcore'
+                          ? 'bg-[#481626] border-[#FF5874] text-[#FFD0D8]'
+                          : m.id === 'bossRush'
+                            ? 'bg-[#3A240C] border-[#FFE05C] text-[#FFF4A8]'
+                            : 'bg-[#1F2952] border-[#78E8FF] text-[#E8FCFF]'
+                      : isOdysseyTab
+                        ? 'bg-[#1C1438]/90 border-[#B878FF] text-[#F0D8FF] hover:border-[#FFE05C]'
+                        : 'bg-[#12162D]/85 border-[#3A467A] text-[#B0BEE6] hover:border-[#C8D4F4]'
                   }`}
                 >
-                  <span>{m.label}</span>
-                  {modeBest > 0 && (
+                  <span>{isOdysseyTab ? '🗺️ ODYSSEY' : m.label}</span>
+                  {isOdysseyTab ? (
                     <span className="font-pixel-ui text-[7px] text-[#FFE05C] mt-0.5">
-                      ★ {modeBest.toLocaleString()}
+                      ★ {odysseyTotalStars}/24
                     </span>
+                  ) : (
+                    modeBest > 0 && (
+                      <span className="font-pixel-ui text-[7px] text-[#FFE05C] mt-0.5">
+                        ★ {modeBest.toLocaleString()}
+                      </span>
+                    )
                   )}
                 </button>
               );
@@ -356,13 +425,17 @@ export function TitleOverlay({
               data-start="true"
               onClick={(e) => {
                 e.currentTarget.blur();
-                onStart();
+                if (gameMode === 'odyssey') {
+                  onOpenWorldMap();
+                } else {
+                  onStart();
+                }
               }}
               className={`title-start-btn pixel-btn-primary font-pixel-display text-sm sm:text-base tracking-wider whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#FFF4A8] ${
                 isPortrait ? 'px-7 py-2.5' : 'px-8 py-3.5'
               }`}
             >
-              START RUN
+              {gameMode === 'odyssey' ? 'WORLD MAP' : 'START RUN'}
             </button>
             <button
               type="button"
@@ -375,7 +448,7 @@ export function TitleOverlay({
               }}
               className="pixel-btn-secondary px-3 py-2.5 sm:py-3 font-pixel-display text-[9px] sm:text-[10px] text-[#78F0FF] cursor-pointer whitespace-nowrap"
             >
-              🎯 CHALLENGE CODE
+              🎯 CODE / GHOST
             </button>
             {armedBoosterCount > 0 && (
               <button
@@ -391,7 +464,7 @@ export function TitleOverlay({
             )}
           </div>
 
-          {/* Inline Offline Challenge Code Entry Box */}
+          {/* Inline Offline Challenge / Ghost Code Entry Box */}
           {challengeOpen && (
             <div
               className="pixel-panel w-full max-w-md p-3 flex flex-col gap-2 text-left"
@@ -399,12 +472,12 @@ export function TitleOverlay({
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-pixel-display text-[9px] text-[#78F0FF] tracking-wider">
-                  PASTE CHALLENGE CODE (ANDROID / WEB)
+                  PASTE CHALLENGE OR GHOST CODE
                 </span>
                 <button
                   type="button"
                   onClick={() => setChallengeOpen(false)}
-                  aria-label="Close Challenge Code panel"
+                  aria-label="Close Code panel"
                   className="font-pixel-display text-[9px] text-[#A2B0D8] hover:text-[#FFFFFF] cursor-pointer px-1"
                 >
                   X
@@ -425,8 +498,8 @@ export function TitleOverlay({
                       handleLaunchChallenge();
                     }
                   }}
-                  placeholder="PS5C-..."
-                  aria-label="Challenge Code"
+                  placeholder="PS5C-... or PS6G-..."
+                  aria-label="Challenge or Ghost Code"
                   className="flex-1 min-w-0 bg-[#0B0E1D] border-2 border-[#4C5C96] px-2 py-1.5 font-pixel-ui text-xs text-[#FFFFFF] focus:border-[#78F0FF] focus:outline-none"
                 />
                 <button
@@ -435,10 +508,18 @@ export function TitleOverlay({
                   onClick={handleLaunchChallenge}
                   className="pixel-btn-primary px-3 py-1.5 font-pixel-display text-[9px] cursor-pointer whitespace-nowrap"
                 >
-                  PLAY
+                  {decodedGhost ? 'RACE' : 'PLAY'}
                 </button>
               </div>
-              {decodedChallenge ? (
+              {decodedGhost ? (
+                <p className="font-pixel-ui text-[10px] text-[#78FFF0]">
+                  👻 GHOST · {decodedGhost.hero.toUpperCase()} · {decodedGhost.mode.toUpperCase()} ·{' '}
+                  {decodedGhost.mode === 'odyssey'
+                    ? `STAGE ${decodedGhost.stageOrLevel}`
+                    : `LV ${decodedGhost.stageOrLevel}`}{' '}
+                  · {decodedGhost.finalDistance}M
+                </p>
+              ) : decodedChallenge ? (
                 <p className="font-pixel-ui text-[10px] text-[#78F0A8]">
                   ✓ {decodedChallenge.hero.toUpperCase()} · {decodedChallenge.mode.toUpperCase()} ·
                   LV {decodedChallenge.startLevel} · TARGET{' '}
@@ -448,7 +529,7 @@ export function TitleOverlay({
                 <p className="font-pixel-ui text-[10px] text-[#FF6878]">{challengeError}</p>
               ) : (
                 <p className="font-pixel-ui text-[9px] text-[#A2B0D8]">
-                  Same seed, obstacles &amp; boss relic rolls offline!
+                  Paste a PS5C- Challenge Code or PS6G- Ghost Replay Code (Android &amp; Web)!
                 </p>
               )}
             </div>

@@ -11,7 +11,7 @@ export interface ChallengeSpec {
 export const CHALLENGE_CODE_PREFIX = 'PS5C-';
 export const CHALLENGE_CODE_VERSION = 1;
 
-const MODE_ORDER: readonly GameMode[] = ['endless', 'daily', 'hardcore', 'bossRush'];
+const MODE_ORDER: readonly GameMode[] = ['endless', 'daily', 'hardcore', 'bossRush', 'odyssey'];
 const HERO_ORDER: readonly CharacterId[] = [
   'stride',
   'lily',
@@ -113,7 +113,7 @@ export function encodeChallengeCode(spec: ChallengeSpec): string {
   const seed = (Number.isFinite(spec.seed) ? Math.trunc(spec.seed) : 0) >>> 0;
   const modeCode = MODE_ORDER.indexOf(spec.mode);
   const safeModeCode = modeCode >= 0 ? modeCode : 0;
-  const startLevel = Math.max(1, Math.min(5, Math.round(spec.startLevel || 1)));
+  const startLevel = Math.max(1, Math.min(8, Math.round(spec.startLevel || 1)));
   const heroCode = HERO_ORDER.indexOf(spec.hero);
   const safeHeroCode = heroCode >= 0 ? heroCode : 0;
   const targetScore = Math.max(0, Math.min(0xffffffff, Math.floor(spec.targetScore || 0))) >>> 0;
@@ -157,7 +157,7 @@ export function decodeChallengeCode(code: string): ChallengeSpec | null {
   const startLevel = bytes[6];
   const heroCode = bytes[7];
   if (modeCode >= MODE_ORDER.length) return null;
-  if (startLevel < 1 || startLevel > 5) return null;
+  if (startLevel < 1 || startLevel > 8) return null;
   if (heroCode >= HERO_ORDER.length) return null;
 
   const seed =

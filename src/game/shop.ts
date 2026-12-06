@@ -5,6 +5,7 @@ import type {
   CharacterId,
   GadgetId,
   GameMode,
+  GhostData,
   HatId,
   PetId,
   PlayableHeroId,
@@ -60,6 +61,10 @@ export interface RunModifiers {
   christmasTheme?: boolean;
   activeChallenge?: ChallengeSpec | null;
   startLevel?: number;
+  odysseyStage?: number;
+  odysseyRemix?: boolean;
+  activeGhost?: GhostData | null;
+  seed?: number;
 }
 
 export const SHOP_STORAGE_KEY = 'pixel_stride_shop_v1';

@@ -647,5 +647,147 @@ class MetaProgressionTest {
         assertEquals(EmoteId.SALUTE, v4Loaded.customHero.emote)
         assertEquals(0, v4Loaded.careerDashes)
         assertEquals(0, v4Loaded.careerSlamKos)
+        assertEquals(0, v4Loaded.totalOdysseyStars())
+        assertFalse(v4Loaded.odysseyPlusUnlocked)
+        assertEquals(MusicTrack.AUTO, v4Loaded.selectedMusicTrack)
+        assertTrue(v4Loaded.pbGhosts.isEmpty())
+    }
+
+    @Test
+    fun v6OdysseyStarsGhostsJukeboxAndTwentyFourAchievementsPersistAndMigrateCleanly() {
+        assertEquals(24, ALL_ACHIEVEMENTS.size)
+        assertEquals(6, MetaProgressionManager.SCHEMA_VERSION)
+
+        val store = InMemoryStore()
+        val day = LocalDate.of(2026, 12, 6)
+        val meta = newManager(store) { day }
+
+        // Stage 1 starts unlocked; Stages 2..8 start locked
+        assertTrue(meta.isOdysseyStageUnlocked(1))
+        assertFalse(meta.isOdysseyStageUnlocked(2))
+        assertFalse(meta.isOdysseyStageUnlocked(8))
+        assertFalse(meta.isOdysseyStageUnlocked(0))
+        assertFalse(meta.isOdysseyStageUnlocked(9))
+
+        // Clearing stages unlocks next stages and tracks max stars
+        meta.recordOdysseyResult(1, 2)
+        assertTrue(meta.isOdysseyStageUnlocked(2))
+        assertFalse(meta.isOdysseyStageUnlocked(3))
+        meta.recordOdysseyResult(1, 1) // Must NOT downgrade stars
+        assertEquals(2, meta.odysseyStars[0])
+        for (s in 1..6) meta.recordOdysseyResult(s, 3)
+        assertEquals(18, meta.totalOdysseyStars())
+        assertTrue("18+ stars must unlock odyssey_master", meta.unlockedTrophies.contains("odyssey_master"))
+        assertFalse(meta.odysseyPlusUnlocked)
+
+        meta.recordOdysseyResult(7, 2)
+        meta.recordOdysseyResult(8, 2, omegaCleared = true)
+        assertTrue(meta.odysseyPlusUnlocked)
+        assertTrue(meta.unlockedTrophies.contains("omega_vanquisher"))
+        assertEquals(22, meta.totalOdysseyStars())
+
+        // Jukebox track selection persists
+        meta.setMusicTrack(MusicTrack.ASTRAL)
+        assertEquals(MusicTrack.ASTRAL, meta.selectedMusicTrack)
+
+        // Ghost PB storage saves better ghosts, rejects worse ghosts, and prunes Daily ghosts to 3 most recent
+        val g1 = GhostData(60101, GameMode.ODYSSEY, 1, HeroId.STRIDE, 120, listOf(GhostKeyframe(20, 0, false, false)))
+        val g1Worse = g1.copy(finalDistance = 90)
+        val g1Better = g1.copy(finalDistance = 240)
+        assertTrue(meta.saveGhostIfBetter("odyssey_1", g1))
+        assertFalse(meta.saveGhostIfBetter("odyssey_1", g1Worse))
+        assertTrue(meta.saveGhostIfBetter("odyssey_1", g1Better))
+        assertEquals(g1Better, meta.getGhost("odyssey_1"))
+        assertFalse("Invalid ghost key must be rejected", meta.saveGhostIfBetter("bad_key", g1))
+
+        val dailyDates = listOf("2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05")
+        for ((idx, d) in dailyDates.withIndex()) {
+            assertTrue(meta.saveGhostIfBetter("daily_$d", g1.copy(mode = GameMode.DAILY, finalDistance = 100 + idx * 10)))
+        }
+        val dailyStored = meta.pbGhosts.keys.filter { it.startsWith("daily_") }.sorted()
+        assertEquals(listOf("daily_2026-12-03", "daily_2026-12-04", "daily_2026-12-05"), dailyStored)
+
+        // All remaining v6 achievements unlock via recordRunCompleted
+        meta.recordRunCompleted(
+            RunSnapshot(
+                score = 8000,
+                bestScore = 8000,
+                distance = 600,
+                coins = 80,
+                stomps = 5,
+                bossesDefeated = 3,
+                level = 8,
+                zoneIndex = 9,
+                zoneName = "ASTRAL CITADEL",
+                hero = HeroId.GOLEM,
+                mode = GameMode.ODYSSEY,
+                isNewBest = true,
+                odysseyStage = 8,
+                odysseyStarsEarned = 3,
+                odysseyCleared = true,
+                omegaDefeated = true,
+                ghostBeaten = true,
+                grindMeters = 180,
+                windGustsSurvived = 6,
+                krakensDefeated = 1,
+                automatonsDefeated = 1,
+                omegasDefeated = 1,
+                starCoins = 3,
+                atlantisReached = true,
+            ),
+        )
+        for (id in listOf(
+            "atlantis_diver",
+            "rail_grinder",
+            "wind_walker",
+            "kraken_slayer",
+            "chrono_breaker",
+            "omega_vanquisher",
+            "odyssey_master",
+            "ghost_racer",
+        )) {
+            assertTrue("Expected v6 trophy $id to be unlocked", meta.unlockedTrophies.contains(id))
+        }
+
+        // Reload from store + PS4 save code round-trip preserves all v6 fields
+        val reloaded = newManager(store) { day }
+        assertEquals(23, reloaded.totalOdysseyStars())
+        assertTrue(reloaded.odysseyPlusUnlocked)
+        assertEquals(MusicTrack.ASTRAL, reloaded.selectedMusicTrack)
+        assertEquals(g1Better, reloaded.getGhost("odyssey_1"))
+        assertEquals(180, reloaded.careerGrindMeters)
+        assertEquals(6, reloaded.careerWindGusts)
+        assertEquals(1, reloaded.careerKrakens)
+        assertEquals(1, reloaded.careerAutomatons)
+        assertEquals(1, reloaded.careerOmegas)
+        assertEquals(1, reloaded.careerGhostWins)
+
+        val srcEngine = GameEngine(NoOpFeedback()).apply { totalCoins = 999; bestScore = 8000 }
+        val code = reloaded.exportSaveCode(srcEngine)
+        val dstStore = InMemoryStore()
+        val dstMeta = newManager(dstStore) { day }
+        val dstEngine = GameEngine(NoOpFeedback())
+        assertEquals("SAVE RESTORED! (999C)", dstMeta.importSaveCode(code, dstEngine))
+        assertEquals(23, dstMeta.totalOdysseyStars())
+        assertEquals(MusicTrack.ASTRAL, dstMeta.selectedMusicTrack)
+        assertEquals(g1Better, dstMeta.getGhost("odyssey_1"))
+
+        // Legacy v5 JSON (schemaVersion = 5, no v6 keys) migrates cleanly to defaults
+        val v5Store = InMemoryStore()
+        v5Store.data[MetaProgressionManager.META_JSON_KEY] = JSONObject().apply {
+            put("schemaVersion", 5)
+            put("careerRuns", 7)
+            put("careerDashes", 12)
+            put("lastPlayDate", day.toString())
+            put("dailyDate", day.toString())
+        }.toString()
+        val v5Loaded = newManager(v5Store) { day }
+        assertEquals(7, v5Loaded.careerRuns)
+        assertEquals(12, v5Loaded.careerDashes)
+        assertEquals(0, v5Loaded.totalOdysseyStars())
+        assertFalse(v5Loaded.odysseyPlusUnlocked)
+        assertEquals(MusicTrack.AUTO, v5Loaded.selectedMusicTrack)
+        assertEquals(0, v5Loaded.careerGrindMeters)
+        assertEquals(6, v5Loaded.toJson().getInt("schemaVersion"))
     }
 }

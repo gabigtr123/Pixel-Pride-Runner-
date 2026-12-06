@@ -36,6 +36,35 @@ export interface RunCardData {
 
 export type CardRarity = 'COMMON' | 'RARE' | 'EPIC' | 'LEGENDARY';
 
+export interface RunCardBadges {
+  odysseyCrown: boolean;
+  odysseyStageLabel: string | null;
+  odysseyStarsText: string | null;
+  ghostVictoryLabel: string | null;
+}
+
+export function getRunCardBadges(summary: RunSnapshot): RunCardBadges {
+  const odysseyCrown = Boolean(summary.omegaDefeated);
+  const stageNum =
+    summary.odysseyStage ?? (summary.gameMode === 'odyssey' ? summary.level : undefined);
+  const odysseyStageLabel =
+    stageNum !== undefined
+      ? `${summary.odysseyRemix ? 'ODYSSEY+ STG ' : 'ODYSSEY STG '}${stageNum}`
+      : null;
+  let odysseyStarsText: string | null = null;
+  if (stageNum !== undefined) {
+    const earned = Math.max(0, Math.min(3, Math.round(summary.odysseyStarsEarned ?? 0)));
+    odysseyStarsText = Array.from({ length: 3 }, (_, i) => (i < earned ? '★' : '☆')).join(' ');
+  }
+  const ghostVictoryLabel = summary.ghostBeaten ? 'GHOST BEATEN!' : null;
+  return {
+    odysseyCrown,
+    odysseyStageLabel,
+    odysseyStarsText,
+    ghostVictoryLabel,
+  };
+}
+
 export function getCardRarity(summary: RunSnapshot): {
   rarity: CardRarity;
   borderOuter: string;
@@ -43,7 +72,13 @@ export function getCardRarity(summary: RunSnapshot): {
   accent: string;
   glow: string;
 } {
-  if (summary.score >= 10000 || summary.bossesDefeated >= 2 || (summary.gameMode === 'hardcore' && summary.score >= 2500)) {
+  if (
+    summary.omegaDefeated ||
+    (summary.odysseyStarsEarned ?? 0) >= 3 ||
+    summary.score >= 10000 ||
+    summary.bossesDefeated >= 2 ||
+    (summary.gameMode === 'hardcore' && summary.score >= 2500)
+  ) {
     return {
       rarity: 'LEGENDARY',
       borderOuter: '#FFE05C',
@@ -52,7 +87,7 @@ export function getCardRarity(summary: RunSnapshot): {
       glow: 'rgba(255, 224, 92, 0.35)',
     };
   }
-  if (summary.score >= 4000 || summary.bossesDefeated >= 1 || summary.isNewBest) {
+  if (summary.score >= 4000 || summary.bossesDefeated >= 1 || summary.isNewBest || summary.odysseyCleared) {
     return {
       rarity: 'EPIC',
       borderOuter: '#C878FF',
@@ -236,23 +271,35 @@ export function renderRunCardToCanvas(
   ctx.fillText(rarityInfo.rarity, W - 131, 79);
 
   // Sub-header bar: Mode + New Best tag
+  const badges = getRunCardBadges(summary);
   const modeLabel =
-    summary.gameMode === 'hardcore'
-      ? 'HARDCORE 2X'
-      : summary.gameMode === 'bossRush'
-        ? 'BOSS RUSH'
-        : summary.gameMode === 'daily'
-          ? 'DAILY SEED'
-          : 'ENDLESS MODE';
+    summary.gameMode === 'odyssey'
+      ? (badges.odysseyStageLabel ?? 'ODYSSEY MODE')
+      : summary.gameMode === 'hardcore'
+        ? 'HARDCORE 2X'
+        : summary.gameMode === 'bossRush'
+          ? 'BOSS RUSH'
+          : summary.gameMode === 'daily'
+            ? 'DAILY SEED'
+            : 'ENDLESS MODE';
   ctx.font = 'bold 12px "Press Start 2P", monospace';
   ctx.textAlign = 'left';
-  ctx.fillStyle = summary.gameMode === 'hardcore' ? '#FF6880' : '#78E8FF';
+  ctx.fillStyle =
+    summary.gameMode === 'odyssey'
+      ? '#FFE05C'
+      : summary.gameMode === 'hardcore'
+        ? '#FF6880'
+        : '#78E8FF';
   ctx.fillText(modeLabel, 52, 114);
 
   if (summary.isNewBest) {
     ctx.textAlign = 'right';
     ctx.fillStyle = '#78F0A8';
     ctx.fillText('★ NEW HIGH SCORE ★', W - 52, 114);
+  } else if (badges.odysseyStarsText) {
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#FFE05C';
+    ctx.fillText(badges.odysseyStarsText, W - 52, 114);
   }
 
   // 3. Central Pixel-Art Illustration Window (Trading Card Artwork)
@@ -404,6 +451,68 @@ export function renderRunCardToCanvas(
   ctx.fillStyle = '#FFFFFF';
   ctx.fillText(spriteSet.name, artX + 26, artY + 39, 232);
 
+  // v6.0 Odyssey Crown Gold Stamp (top-right of art frame when omegaDefeated)
+  let rightBadgeY = artY + 12;
+  if (badges.odysseyCrown) {
+    const stampW = 212;
+    const stampH = 38;
+    const stampX = artX + artW - stampW - 12;
+    ctx.fillStyle = 'rgba(28, 20, 6, 0.92)';
+    ctx.fillRect(stampX, rightBadgeY, stampW, stampH);
+    ctx.strokeStyle = '#FFE05C';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(stampX, rightBadgeY, stampW, stampH);
+    // Mini pixel gold crown icon
+    ctx.fillStyle = '#FFE048';
+    ctx.fillRect(stampX + 12, rightBadgeY + 12, 4, 10);
+    ctx.fillRect(stampX + 19, rightBadgeY + 9, 4, 13);
+    ctx.fillRect(stampX + 26, rightBadgeY + 12, 4, 10);
+    ctx.fillRect(stampX + 12, rightBadgeY + 20, 18, 4);
+    ctx.fillStyle = '#FF4868';
+    ctx.fillRect(stampX + 19, rightBadgeY + 20, 4, 3);
+    ctx.font = 'bold 10px "Press Start 2P", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#FFE05C';
+    ctx.fillText('ODYSSEY CROWN', stampX + 38, rightBadgeY + 24, stampW - 46);
+    rightBadgeY += stampH + 8;
+  }
+
+  // v6.0 Odyssey Stage + Star Rating badge
+  if (badges.odysseyStageLabel && badges.odysseyStarsText) {
+    const pillW = 212;
+    const pillH = 34;
+    const pillX = artX + artW - pillW - 12;
+    ctx.fillStyle = 'rgba(12, 18, 42, 0.9)';
+    ctx.fillRect(pillX, rightBadgeY, pillW, pillH);
+    ctx.strokeStyle = '#FFE05C';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(pillX, rightBadgeY, pillW, pillH);
+    ctx.font = '9px "Press Start 2P", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#78E8FF';
+    ctx.fillText(badges.odysseyStageLabel, pillX + 10, rightBadgeY + 21, 132);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#FFE05C';
+    ctx.fillText(badges.odysseyStarsText, pillX + pillW - 10, rightBadgeY + 22, 64);
+    rightBadgeY += pillH + 8;
+  }
+
+  // v6.0 Ghost Victory badge
+  if (badges.ghostVictoryLabel) {
+    const ghostW = 196;
+    const ghostH = 30;
+    const ghostX = artX + artW - ghostW - 12;
+    ctx.fillStyle = 'rgba(10, 28, 40, 0.9)';
+    ctx.fillRect(ghostX, rightBadgeY, ghostW, ghostH);
+    ctx.strokeStyle = '#58F8E8';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(ghostX, rightBadgeY, ghostW, ghostH);
+    ctx.font = '9px "Press Start 2P", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#78FFF0';
+    ctx.fillText(`👻 ${badges.ghostVictoryLabel}`, ghostX + ghostW / 2, rightBadgeY + 20, ghostW - 14);
+  }
+
   // 4. Level & Biome Banner Strip
   ctx.fillStyle = '#1D254A';
   ctx.fillRect(50, 486, W - 100, 42);
@@ -525,7 +634,7 @@ export function renderRunCardToCanvas(
   ctx.font = '8px "Press Start 2P", monospace';
   ctx.textAlign = 'left';
   ctx.fillStyle = '#8898C8';
-  ctx.fillText(`PIXEL STRIDE v5.0.0 · ${dateStr}`, 52, H - 46, 290);
+  ctx.fillText(`PIXEL STRIDE v6.0.0 · ${dateStr}`, 52, H - 46, 290);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = rarityInfo.accent;
@@ -543,7 +652,19 @@ export function buildRunCardFilename(score: number): string {
 }
 
 export function buildRunCardShareText(summary: RunSnapshot): string {
-  return `🏃 Pixel Stride — Score ${summary.score.toLocaleString()} · LV ${summary.level} (${summary.distance}m)!`;
+  const badges = getRunCardBadges(summary);
+  const extras: string[] = [];
+  if (badges.odysseyStageLabel && badges.odysseyStarsText) {
+    extras.push(`${badges.odysseyStageLabel} ${badges.odysseyStarsText}`);
+  }
+  if (badges.odysseyCrown) {
+    extras.push('👑 ODYSSEY CROWN');
+  }
+  if (badges.ghostVictoryLabel) {
+    extras.push(`👻 ${badges.ghostVictoryLabel}`);
+  }
+  const suffix = extras.length > 0 ? ` [${extras.join(' · ')}]` : '';
+  return `🏃 Pixel Stride — Score ${summary.score.toLocaleString()} · LV ${summary.level} (${summary.distance}m)!${suffix}`;
 }
 
 export function extractPngBase64(dataUrl: string): string {

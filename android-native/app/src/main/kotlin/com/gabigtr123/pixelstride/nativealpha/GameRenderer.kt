@@ -19,6 +19,7 @@ class GameRenderer(
     private val world = WorldRenderer(ui, parallax)
     private val overlays = OverlayHudRenderer(ui)
     private val metaModals = MetaModalsRenderer(ui)
+    private val worldMap = WorldMapRenderer(ui)
 
     var displayDensity: Float
         get() = ui.displayDensity
@@ -34,6 +35,7 @@ class GameRenderer(
             ui.activeModalPanelRect = value
         }
 
+    var odysseyRemixEnabled: Boolean = false
     var toastMessage: String? = null
     var toastTimer: Float = 0f
 
@@ -94,6 +96,9 @@ class GameRenderer(
             GamePhase.TROPHY -> metaModals.drawTrophyModal(
                 canvas, vw, vh, topSafe, bottomSafe, leftSafe, rightSafe, meta, trophyPage, lang,
             )
+            GamePhase.WORLD_MAP -> worldMap.drawWorldMapModal(
+                canvas, vw, vh, topSafe, bottomSafe, leftSafe, rightSafe, meta, odysseyRemixEnabled, lang,
+            )
             GamePhase.PLAYING -> overlays.drawPlayingHud(
                 canvas, vw, vh, topSafe, bottomSafe, leftSafe, rightSafe, engine, muted, lang, leftHanded, showTouchButtons,
             )
@@ -105,6 +110,7 @@ class GameRenderer(
                 overlays.drawPauseOverlay(
                     canvas, vw, vh, topSafe, bottomSafe, leftSafe, rightSafe,
                     musicMuted, sfxMuted, hapticsEnabled, swipeEnabled, lang, leftHanded, showTouchButtons,
+                    meta.selectedMusicTrack,
                 )
             }
             GamePhase.PERK_DRAFT -> {

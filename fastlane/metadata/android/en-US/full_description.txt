@@ -1,9 +1,11 @@
-Pixel Stride is a fast-paced, lightweight 8-bit endless runner built in pure Kotlin with zero ads, zero trackers, and procedural retro chiptune music.
+Pixel Stride is a fast-paced, lightweight 8-bit runner built in pure Kotlin with zero ads, zero trackers, and procedural retro chiptune music. 100% offline.
 
 Features:
-- 6 Playable Heroes & Hero Creator: Run as Stride, Lily, Pixel Knight (4 Hearts), Shadow Ninja (Smoke Dash double jump), Astro Bot (mid-air glide), or design your own Custom Hero with customizable style, skin tone, hair, tunic, scarf, and boots.
-- Pixel Shop & Companions: Unlock hats, capes, jetpacks, angel wings, runner trails (including Holiday), permanent upgrades, equippable gadgets (Triple Jump, Second Wind), and 4 loyal pets (Pixel Fox, Frost Owl, Rudolph, Mini Dragon).
-- 4 Game Modes & 5 Mini-Bosses: Play Endless, Daily Seed, Hardcore (1 HP, 2x rewards), or Boss Rush, and battle 5 retro mini-bosses (Iron Beetle, Sand Golem, Neon Drone, Crystal Wyrm, Frost Krampus).
-- Dynamic Worlds, Seasonal Themes & Live Weather: Dash across 5 handcrafted pixel worlds and 7 biomes with a full Day/Night cycle, Winter Wonderland and Christmas (XMAS — Santa's Village) seasonal themes with Holiday Gift Boxes and festive chiptune music, plus optional real-time local weather sync powered by Open-Meteo.
-- Trophies & Run Cards: Unlock 13 achievements (including Holiday Hero), complete Daily Quests for 7-day streak bonuses, and export 640x900 PNG trading-card Run Cards.
-- Flexible Controls & Localization: Touch gestures, toggleable on-screen pads, Left-Handed mode, Bluetooth gamepad/keyboard support, clipboard Save Code backup, and English / Romanian languages.
+- Odyssey Campaign: Travel a world map across 8 handcrafted worlds (Highland Meadows to Astral Citadel), collect 3 Star Coins per stage, unlock Odyssey+ Remix, and face the 3-phase final boss Omega Eclipse.
+- 8 Playable Heroes & Hero Creator v2: Stride, Lily, Pixel Knight, Shadow Ninja, Astro Bot, Volt Spark, Terra Golem, or your own Custom Hero with passive perks and victory emotes.
+- Relic Rush & Movement Tech: Draft 1 of 3 run-only Relics after every boss KO, Air Dash and Ground Slam through moving platforms, zip-rails, geysers and wind gusts.
+- Pixel Shop & 6 Pets: Hats, capes, wings, trails, upgrades, gadgets and companions like Cyber Cat and Solar Phoenix.
+- 5 Game Modes: Odyssey, Endless, Daily Seed, Hardcore and Boss Rush, with 8 bosses.
+- Offline Sharing: Cross-platform Challenge Codes (PS5C-) and Ghost Replays (PS6G-) — race a friend's ghost without any server.
+- Trophies, Jukebox & Run Cards: 24 achievements, a chiptune Jukebox, Daily Quests, seasonal themes, optional live weather (Open-Meteo), and 640x900 PNG Run Cards.
+- Flexible Controls & Localization: Touch gestures, on-screen pads, Left-Handed mode, gamepad/keyboard, Save Code backup, English / Romanian.
