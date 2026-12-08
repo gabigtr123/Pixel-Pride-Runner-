@@ -1,0 +1,3 @@
+- Temă nouă Neon Overdrive (Web): soare synthwave cu dungi neon, bare egalizator la orizont, skyline cyberpunk, teren cu circuite neon și platforme cyber.
+- Reskin neon pentru obstacole (țepi, hopperi, swooperi, emițătoare de plasmă) și interfață arcade neon luminoasă.
+- Redare automată a piesei synthwave Cyber Skyway când tema Neon este activă pe Jukebox AUTO.

@@ -80,6 +80,7 @@ export class ChiptuneAudio {
   private bossMode = false;
   private omegaBossMode = false;
   private christmasMode = false;
+  private neonMode = false;
   private musicTrackOverride: MusicTrackId = 'auto';
 
   // Distinct 16-step retro chiptune lead/bass themes per biome (0..9 matching BIOMES)
@@ -215,6 +216,7 @@ export class ChiptuneAudio {
     if (this.omegaBossMode) return 'omegaBoss';
     if (this.bossMode) return 'boss';
     if (this.christmasMode) return 'xmas';
+    if (this.neonMode) return 'cyber';
     return BIOME_TO_TRACK_ID[this.biomeIndex] ?? 'highlands';
   }
 
@@ -225,6 +227,7 @@ export class ChiptuneAudio {
     if (this.omegaBossMode) return this.omegaBossTheme;
     if (this.bossMode) return this.bossTheme;
     if (this.christmasMode) return this.christmasTheme;
+    if (this.neonMode) return this.biomeThemes[6];
     return this.biomeThemes[this.biomeIndex] ?? this.biomeThemes[0];
   }
 
@@ -260,6 +263,10 @@ export class ChiptuneAudio {
 
   public setChristmasMode(active: boolean): void {
     this.christmasMode = active;
+  }
+
+  public setNeonMode(active: boolean): void {
+    this.neonMode = active;
   }
 
   public isMuted(): boolean {

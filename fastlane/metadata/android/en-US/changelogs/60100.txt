@@ -1,0 +1,3 @@
+- New Neon Overdrive Theme (Web): synthwave striped neon sun, horizon equalizer beams, cyberpunk skyline, neon circuit terrain & cyber platforms.
+- Neon hazard reskins (spikes, hoppers, swoopers, plasma emitters) and glowing neon arcade UI chrome.
+- Automatic Cyber Skyway synthwave chiptune routing when Neon Theme is active on AUTO Jukebox.

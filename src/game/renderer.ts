@@ -81,15 +81,44 @@ import {
 import type { BiomePalette, BossKind, GameState, OrientationMode, RenderViewport } from './types';
 import {
   CHRISTMAS_BIOME_PALETTE,
+  NEON_BIOME_PALETTE,
   WINTER_BIOME_PALETTE,
   type WeatherCondition,
 } from './weather';
 
 type ActiveWeather = WeatherCondition | 'embers' | 'bubbles' | null;
 
+const NEON_SPIKE_PALETTE: Record<string, string> = {
+  K: '#0A051E',
+  M: '#78FFFF',
+  m: '#00C8F0',
+  d: '#4C1896',
+  R: '#FF2E97',
+};
+
+const NEON_HOPPER_PALETTE: Record<string, string> = {
+  K: '#0A051E',
+  G: '#00F5FF',
+  g: '#0088C8',
+  L: '#B8FFFF',
+  W: '#FFFFFF',
+  R: '#FF2E97',
+  Y: '#FFE848',
+};
+
+const NEON_SWOOPER_PALETTE: Record<string, string> = {
+  K: '#0A051E',
+  P: '#C838FF',
+  p: '#5C14A8',
+  L: '#FF6CE6',
+  E: '#00F5FF',
+  R: '#FF2E97',
+};
+
 export interface RenderEnvironment {
   winterTheme?: boolean;
   christmasTheme?: boolean;
+  neonTheme?: boolean;
   weatherOverride?: WeatherCondition | null;
   nightFactor?: number;
 }
@@ -203,7 +232,16 @@ function getBlendedBiome(state: GameState): BiomePalette {
   };
 }
 
-function getWorldThemeFlags(state: GameState, christmasTheme: boolean) {
+function getWorldThemeFlags(state: GameState, christmasTheme: boolean, neonTheme = false) {
+  if (neonTheme) {
+    return {
+      classicIdx: 0,
+      isCyberSkyway: true,
+      isAtlantis: false,
+      isClockwork: false,
+      isAstral: false,
+    };
+  }
   const worldIdx = Math.max(0, state.level - 1) % 8;
   const biomeIdx = state.zoneIndex % BIOMES.length;
   const isAtlantis = !christmasTheme && (biomeIdx === 7 || (biomeIdx < 6 && worldIdx === 5));
@@ -316,6 +354,7 @@ function drawSkyAndCelestial(
   biome: BiomePalette,
   view: RenderViewport,
   christmasTheme = false,
+  neonTheme = false,
 ): void {
   const left = view.cameraX - 8;
   const width = view.width + 16;
@@ -354,6 +393,16 @@ function drawSkyAndCelestial(
     }
   }
 
+  // Pulsing synthwave horizon equalizer beams in Neon theme
+  if (neonTheme) {
+    const eqStart = Math.floor(left / 12) * 12;
+    for (let x = eqStart, col = 0; x < left + width; x += 12, col++) {
+      const h = 14 + Math.round((0.5 + 0.5 * Math.sin(state.elapsed * 3.8 + col * 0.65)) * 22);
+      ctx.fillStyle = col % 2 === 0 ? 'rgba(0, 245, 255, 0.14)' : 'rgba(255, 46, 151, 0.16)';
+      ctx.fillRect(x, GROUND_Y - 24 - h, 8, h);
+    }
+  }
+
   // Twinkling stars
   if (biome.starAlpha > 0.02) {
     ctx.save();
@@ -362,7 +411,13 @@ function drawSkyAndCelestial(
       if (s.y < top || s.y > 130) continue;
       const twinkle = 0.45 + 0.55 * Math.sin(state.elapsed * 3.2 + s.twinkleOffset);
       ctx.globalAlpha = biome.starAlpha * twinkle;
-      ctx.fillStyle = '#FFF9E0';
+      ctx.fillStyle = neonTheme
+        ? i % 3 === 0
+          ? '#78FFFF'
+          : i % 3 === 1
+            ? '#FF78D8'
+            : '#FFFFFF'
+        : '#FFF9E0';
       const sz = s.big ? 2 : 1;
       ctx.fillRect(s.x, s.y, sz, sz);
     }
@@ -373,6 +428,7 @@ function drawSkyAndCelestial(
   const { isCyberSkyway, isAtlantis, isClockwork, isAstral } = getWorldThemeFlags(
     state,
     christmasTheme,
+    neonTheme,
   );
 
   // World 8: Astral Citadel nebula dither sky bands
@@ -421,36 +477,69 @@ function drawSkyAndCelestial(
   }
 
   const cx = view.cameraX + view.width - (view.mode === 'portrait' ? 54 : 82);
-  const cy = biome.celestialType === 'sunset' ? 128 : view.mode === 'portrait' ? 16 : 54;
-  ctx.fillStyle = biome.celestialColor;
-  ctx.fillRect(cx - 10, cy - 14, 20, 28);
-  ctx.fillRect(cx - 14, cy - 10, 28, 20);
-  if (isCyberSkyway) {
-    // Retro synthwave scanline slits across the neon moon/disc + magenta horizon glow
-    ctx.fillStyle = biome.skyTop;
-    ctx.fillRect(cx - 14, cy - 2, 28, 2);
-    ctx.fillRect(cx - 14, cy + 3, 28, 2);
-    ctx.fillRect(cx - 12, cy + 8, 24, 2);
-    ctx.fillStyle = 'rgba(255, 88, 200, 0.22)';
-    ctx.fillRect(left, GROUND_Y - 38, width, 16);
-    ctx.fillStyle = 'rgba(72, 240, 255, 0.25)';
+  const cy = neonTheme
+    ? view.mode === 'portrait'
+      ? 24
+      : 66
+    : biome.celestialType === 'sunset'
+      ? 128
+      : view.mode === 'portrait'
+        ? 16
+        : 54;
+  if (neonTheme) {
+    // Giant synthwave striped neon sun with outer magenta halo
+    ctx.fillStyle = 'rgba(255, 46, 151, 0.22)';
+    ctx.fillRect(cx - 22, cy - 22, 44, 44);
+    ctx.fillStyle = '#FFE848';
+    ctx.fillRect(cx - 12, cy - 18, 24, 9);
+    ctx.fillRect(cx - 16, cy - 14, 32, 7);
+    ctx.fillStyle = '#FF7B28';
+    ctx.fillRect(cx - 18, cy - 7, 36, 10);
+    ctx.fillStyle = '#FF2E97';
+    ctx.fillRect(cx - 16, cy + 3, 32, 11);
+    ctx.fillRect(cx - 12, cy + 14, 24, 4);
+    // Horizontal scanline slits across the lower half of the synthwave sun
+    ctx.fillStyle = biome.skyMid;
+    ctx.fillRect(cx - 18, cy - 1, 36, 2);
+    ctx.fillRect(cx - 18, cy + 4, 36, 2);
+    ctx.fillRect(cx - 16, cy + 9, 32, 2);
+    ctx.fillRect(cx - 14, cy + 13, 28, 2);
+    // Electric magenta & cyan horizon glow bands
+    ctx.fillStyle = 'rgba(255, 46, 151, 0.28)';
+    ctx.fillRect(left, GROUND_Y - 40, width, 18);
+    ctx.fillStyle = 'rgba(0, 245, 255, 0.28)';
     ctx.fillRect(left, GROUND_Y - 22, width, 22);
-  } else if (isAstral) {
-    // Cosmic ringed eclipse disc
-    ctx.fillStyle = '#08041C';
-    ctx.fillRect(cx - 8, cy - 8, 16, 16);
-    ctx.fillStyle = '#FFE858';
-    ctx.fillRect(cx - 22, cy - 1, 44, 2);
-    ctx.fillStyle = '#FF88F4';
-    ctx.fillRect(cx - 18, cy + 1, 36, 1);
-  } else if (isAtlantis) {
-    // Soft luminous ocean sun-glow disc
-    ctx.fillStyle = 'rgba(152, 255, 244, 0.24)';
-    ctx.fillRect(cx - 18, cy - 18, 36, 36);
-  } else if (biome.celestialType === 'moon') {
-    ctx.fillStyle = biome.skyTop;
-    ctx.fillRect(cx - 4, cy - 12, 14, 22);
-    ctx.fillRect(cx - 8, cy - 8, 14, 14);
+  } else {
+    ctx.fillStyle = biome.celestialColor;
+    ctx.fillRect(cx - 10, cy - 14, 20, 28);
+    ctx.fillRect(cx - 14, cy - 10, 28, 20);
+    if (isCyberSkyway) {
+      // Retro synthwave scanline slits across the neon moon/disc + magenta horizon glow
+      ctx.fillStyle = biome.skyTop;
+      ctx.fillRect(cx - 14, cy - 2, 28, 2);
+      ctx.fillRect(cx - 14, cy + 3, 28, 2);
+      ctx.fillRect(cx - 12, cy + 8, 24, 2);
+      ctx.fillStyle = 'rgba(255, 88, 200, 0.22)';
+      ctx.fillRect(left, GROUND_Y - 38, width, 16);
+      ctx.fillStyle = 'rgba(72, 240, 255, 0.25)';
+      ctx.fillRect(left, GROUND_Y - 22, width, 22);
+    } else if (isAstral) {
+      // Cosmic ringed eclipse disc
+      ctx.fillStyle = '#08041C';
+      ctx.fillRect(cx - 8, cy - 8, 16, 16);
+      ctx.fillStyle = '#FFE858';
+      ctx.fillRect(cx - 22, cy - 1, 44, 2);
+      ctx.fillStyle = '#FF88F4';
+      ctx.fillRect(cx - 18, cy + 1, 36, 1);
+    } else if (isAtlantis) {
+      // Soft luminous ocean sun-glow disc
+      ctx.fillStyle = 'rgba(152, 255, 244, 0.24)';
+      ctx.fillRect(cx - 18, cy - 18, 36, 36);
+    } else if (biome.celestialType === 'moon') {
+      ctx.fillStyle = biome.skyTop;
+      ctx.fillRect(cx - 4, cy - 12, 14, 22);
+      ctx.fillRect(cx - 8, cy - 8, 14, 14);
+    }
   }
 
   // World 7: Clockwork Skyship distant dirigible airship silhouettes
@@ -541,6 +630,7 @@ function drawParallaxWorld(
   view: RenderViewport,
   winterTheme = false,
   christmasTheme = false,
+  neonTheme = false,
 ): void {
   const scroll = state.worldScroll;
   const viewRight = view.cameraX + view.width;
@@ -557,6 +647,10 @@ function drawParallaxWorld(
     ctx.fillRect(x, c.y + 2, c.w, c.h - 4);
     ctx.fillRect(x + 6, c.y - 4, c.w - 14, 8);
     ctx.fillRect(x + 12, c.y - 8, Math.max(10, c.w - 26), 6);
+    if (neonTheme) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(0, 245, 255, 0.55)' : 'rgba(255, 46, 151, 0.55)';
+      ctx.fillRect(x, c.y + c.h - 3, c.w, 1);
+    }
   }
 
   const {
@@ -565,7 +659,7 @@ function drawParallaxWorld(
     isAtlantis,
     isClockwork,
     isAstral,
-  } = getWorldThemeFlags(state, christmasTheme);
+  } = getWorldThemeFlags(state, christmasTheme, neonTheme);
 
   // 2. Far parallax silhouettes (unique architecture per landscape level)
   const mtnScroll = scroll * 0.2;
@@ -1170,6 +1264,7 @@ function drawGround(
   view: RenderViewport,
   activeWeather: ActiveWeather = null,
   christmasTheme = false,
+  neonTheme = false,
 ): void {
   const tileSize = 16;
   const scrollOffset = -Math.floor(((state.worldScroll % tileSize) + tileSize) % tileSize);
@@ -1178,17 +1273,21 @@ function drawGround(
   const groundBottom = view.height - view.worldOffsetY + 12;
   const isWet = activeWeather === 'rain' || activeWeather === 'storm';
   const isSnow = activeWeather === 'snow';
-  const { isAtlantis } = getWorldThemeFlags(state, christmasTheme);
+  const { isAtlantis } = getWorldThemeFlags(state, christmasTheme, neonTheme);
 
   // Sub-earth fill extending cleanly to bottom of portrait/landscape canvas
   ctx.fillStyle = biome.dirtMain;
   ctx.fillRect(left, GROUND_Y, width, groundBottom - GROUND_Y);
 
   // Top grass/snow lip with dark 8-bit outline
-  ctx.fillStyle = '#121526';
+  ctx.fillStyle = neonTheme ? '#090418' : '#121526';
   ctx.fillRect(left, GROUND_Y - 1, width, 2);
   ctx.fillStyle = isSnow ? '#F4FAFF' : biome.grassTop;
   ctx.fillRect(left, GROUND_Y + 1, width, 5);
+  if (neonTheme && !isSnow) {
+    ctx.fillStyle = '#B8FFFF';
+    ctx.fillRect(left, GROUND_Y + 1, width, 2);
+  }
   ctx.fillStyle = isSnow ? '#A8DCF8' : biome.grassTrim;
   ctx.fillRect(left, GROUND_Y + 6, width, 3);
 
@@ -1214,6 +1313,18 @@ function drawGround(
     ctx.fillStyle = isSnow ? '#C4E8FF' : biome.grassTrim;
     ctx.fillRect(x + 4, GROUND_Y + 9, 4, 2);
     ctx.fillRect(x + 12, GROUND_Y + 9, 2, 3);
+
+    // Neon Theme glowing sub-earth circuit traces & pulsing nodes
+    if (neonTheme) {
+      const nodeOn = (worldTile + (bioPulse ? 1 : 0)) % 3 === 0;
+      ctx.fillStyle = nodeOn ? '#00F5FF' : '#FF2E97';
+      ctx.fillRect(x + 6, GROUND_Y + 16, 4, 2);
+      if (worldTile % 2 === 0) {
+        ctx.fillStyle = 'rgba(0, 245, 255, 0.55)';
+        ctx.fillRect(x + 7, GROUND_Y + 18, 2, 10);
+        ctx.fillRect(x + 7, GROUND_Y + 26, 8, 2);
+      }
+    }
 
     // Sunken Atlantis bioluminescent coral trim & glowing veins
     if (isAtlantis && !isSnow) {
@@ -1380,6 +1491,7 @@ function drawPlatforms(
   biome: BiomePalette,
   activeWeather: ActiveWeather = null,
   christmasTheme = false,
+  neonTheme = false,
 ): void {
   const isWet = activeWeather === 'rain' || activeWeather === 'storm';
   const isSnow = activeWeather === 'snow' || christmasTheme;
@@ -1524,7 +1636,7 @@ function drawPlatforms(
     // Grass/snow top
     ctx.fillStyle = isSnow ? '#F4FAFF' : biome.grassTop;
     ctx.fillRect(x, y, plat.width, 3);
-    // Masonry body (candy-cane stripe accents in Christmas theme)
+    // Masonry body (candy-cane stripe accents in Christmas theme, cyber-neon deck in Neon theme)
     if (christmasTheme) {
       for (let bx = x, stripe = 0; bx < x + plat.width; bx += 8, stripe++) {
         ctx.fillStyle = stripe % 2 === 0 ? '#C82838' : '#FFFDF5';
@@ -1534,6 +1646,24 @@ function drawPlatforms(
       for (let lx = x + 6, li = 0; lx < x + plat.width - 4; lx += 12, li++) {
         ctx.fillStyle = lightPalette[(blinkPhase + li + plat.id) % lightPalette.length];
         ctx.fillRect(lx, y + plat.height + 1, 2, 2);
+      }
+    } else if (neonTheme) {
+      // Glowing cyan specular top highlight + obsidian cyber deck + magenta edge brackets
+      ctx.fillStyle = '#B8FFFF';
+      ctx.fillRect(x + 2, y, Math.max(2, plat.width - 4), 1);
+      ctx.fillStyle = '#12082A';
+      ctx.fillRect(x, y + 3, plat.width, plat.height - 3);
+      ctx.fillStyle = '#FF2E97';
+      ctx.fillRect(x, y + 3, 2, plat.height - 3);
+      ctx.fillRect(x + plat.width - 2, y + 3, 2, plat.height - 3);
+      ctx.fillStyle = '#8C2BFF';
+      for (let bx = x + 6; bx < x + plat.width - 6; bx += 12) {
+        ctx.fillRect(bx, y + 5, 6, 2);
+      }
+      // Pulsing neon under-glow diodes
+      for (let lx = x + 6, li = 0; lx < x + plat.width - 4; lx += 14, li++) {
+        ctx.fillStyle = (blinkPhase + li + plat.id) % 2 === 0 ? '#00F5FF' : '#FF2E97';
+        ctx.fillRect(lx, y + plat.height, 4, 1);
       }
     } else {
       ctx.fillStyle = biome.dirtMain;
@@ -1792,6 +1922,7 @@ function drawHazards(
   state: GameState,
   view: RenderViewport,
   christmasTheme = false,
+  neonTheme = false,
 ): void {
   const wingToggle = Math.floor(state.elapsed * 12) % 2 === 0;
   const warningX = view.cameraX + view.width - 18;
@@ -1802,14 +1933,22 @@ function drawHazards(
     if (h.kind === 'spike') {
       const count = h.width > 18 ? 2 : 1;
       const spGrid = christmasTheme ? XMAS_SPIKE_SPRITE : SPIKE_SPRITE;
-      const spPal = christmasTheme ? XMAS_SPIKE_PALETTE : SPIKE_PALETTE;
+      const spPal = christmasTheme
+        ? XMAS_SPIKE_PALETTE
+        : neonTheme
+          ? NEON_SPIKE_PALETTE
+          : SPIKE_PALETTE;
       for (let s = 0; s < count; s++) {
         drawPixelGrid(ctx, spGrid, spPal, h.x + s * 14, h.y + 4, 1, flash);
       }
     } else if (h.kind === 'hopper') {
       const hopIdle = christmasTheme ? XMAS_HOPPER_IDLE : HOPPER_IDLE;
       const hopCrouch = christmasTheme ? XMAS_HOPPER_CROUCH : HOPPER_CROUCH;
-      const hopPal = christmasTheme ? XMAS_HOPPER_PALETTE : HOPPER_PALETTE;
+      const hopPal = christmasTheme
+        ? XMAS_HOPPER_PALETTE
+        : neonTheme
+          ? NEON_HOPPER_PALETTE
+          : HOPPER_PALETTE;
       ctx.save();
       if (h.stomped) {
         ctx.translate(Math.round(h.x + h.width * 0.5), Math.round(h.y + h.height * 0.5));
@@ -1825,12 +1964,22 @@ function drawHazards(
     } else if (h.kind === 'swooper') {
       const swUp = christmasTheme ? XMAS_SWOOPER_UP : SWOOPER_UP;
       const swDown = christmasTheme ? XMAS_SWOOPER_DOWN : SWOOPER_DOWN;
-      const swPal = christmasTheme ? XMAS_SWOOPER_PALETTE : SWOOPER_PALETTE;
+      const swPal = christmasTheme
+        ? XMAS_SWOOPER_PALETTE
+        : neonTheme
+          ? NEON_SWOOPER_PALETTE
+          : SWOOPER_PALETTE;
       // Right-edge warning telegraph chevron before swooper enters
       if (h.telegraphTimer > 0 && !h.stomped) {
         const blink = Math.floor(state.elapsed * 20) % 2 === 0;
         const wy = Math.round(h.baseY + 2);
-        ctx.fillStyle = blink ? '#FFE048' : '#FF4858';
+        ctx.fillStyle = neonTheme
+          ? blink
+            ? '#00F5FF'
+            : '#FF2E97'
+          : blink
+            ? '#FFE048'
+            : '#FF4858';
         ctx.fillRect(warningX, wy, 12, 12);
         ctx.fillStyle = '#141224';
         ctx.fillRect(warningX + 5, wy + 2, 2, 5);
@@ -1856,29 +2005,40 @@ function drawHazards(
       }
     } else if (h.kind === 'flame') {
       const x = Math.round(h.x);
-      // Stone brazier base (festive snowy brick chimney hearth in Christmas theme)
+      // Stone brazier base (festive chimney hearth in Christmas, plasma emitter in Neon)
       ctx.fillStyle = '#141628';
       ctx.fillRect(x, GROUND_Y - 12, 16, 12);
-      ctx.fillStyle = christmasTheme ? '#9E2A38' : '#586484';
+      ctx.fillStyle = christmasTheme ? '#9E2A38' : neonTheme ? '#24104C' : '#586484';
       ctx.fillRect(x + 2, GROUND_Y - 10, 12, 10);
-      ctx.fillStyle = christmasTheme ? '#F4FAFF' : '#92A2C8';
-      ctx.fillRect(x + 1, GROUND_Y - 11, christmasTheme ? 14 : 4, christmasTheme ? 3 : 8);
+      ctx.fillStyle = christmasTheme ? '#F4FAFF' : neonTheme ? '#00F5FF' : '#92A2C8';
+      ctx.fillRect(
+        x + 1,
+        GROUND_Y - 11,
+        christmasTheme || neonTheme ? 14 : 4,
+        christmasTheme || neonTheme ? 3 : 8,
+      );
 
       if (h.telegraphTimer > 0) {
-        // Rising ember telegraph warning
+        // Rising ember / plasma telegraph warning
         const pulse = Math.floor(state.elapsed * 24) % 2 === 0;
-        ctx.fillStyle = pulse ? '#FFF4A8' : '#FF8828';
+        ctx.fillStyle = neonTheme
+          ? pulse
+            ? '#78FFFF'
+            : '#FF2E97'
+          : pulse
+            ? '#FFF4A8'
+            : '#FF8828';
         ctx.fillRect(x + 3, GROUND_Y - 16, 10, 5);
         ctx.fillRect(x + 5, GROUND_Y - 20, 6, 4);
       } else if (h.isActive) {
-        // Tall animated 8-bit flame jet
+        // Tall animated 8-bit flame / neon plasma jet
         const flicker = Math.floor(state.elapsed * 18) % 2;
-        ctx.fillStyle = '#E83828';
+        ctx.fillStyle = neonTheme ? '#FF2E97' : '#E83828';
         ctx.fillRect(x + 2, GROUND_Y - 35 + flicker, 12, 24);
         ctx.fillRect(x + 4, GROUND_Y - 39 - flicker, 8, 6);
-        ctx.fillStyle = '#FF9C28';
+        ctx.fillStyle = neonTheme ? '#00F5FF' : '#FF9C28';
         ctx.fillRect(x + 4, GROUND_Y - 32, 8, 21);
-        ctx.fillStyle = '#FFF4A8';
+        ctx.fillStyle = neonTheme ? '#FFFFFF' : '#FFF4A8';
         ctx.fillRect(x + 6, GROUND_Y - 26 + flicker, 4, 15);
       }
     }
@@ -2634,13 +2794,16 @@ export function renderGameWorld(
   const view = getRenderViewport(mode, screenWidth, screenHeight);
   const christmasTheme = Boolean(env?.christmasTheme ?? state.christmasTheme);
   const winterTheme = !christmasTheme && Boolean(env?.winterTheme);
+  const neonTheme = !christmasTheme && !winterTheme && Boolean(env?.neonTheme);
   const baseBiome = christmasTheme
     ? CHRISTMAS_BIOME_PALETTE
     : winterTheme
       ? WINTER_BIOME_PALETTE
-      : getBlendedBiome(state);
+      : neonTheme
+        ? NEON_BIOME_PALETTE
+        : getBlendedBiome(state);
   const biome =
-    typeof env?.nightFactor === 'number' && !christmasTheme
+    typeof env?.nightFactor === 'number' && !christmasTheme && !neonTheme
       ? applyDayNightCycle(baseBiome, env.nightFactor)
       : baseBiome;
   const activeWeather: ActiveWeather =
@@ -2660,14 +2823,14 @@ export function renderGameWorld(
     ctx.translate(ox, oy);
   }
 
-  drawSkyAndCelestial(ctx, state, biome, view, christmasTheme);
-  drawParallaxWorld(ctx, state, biome, view, winterTheme, christmasTheme);
-  drawGround(ctx, state, biome, view, activeWeather, christmasTheme);
+  drawSkyAndCelestial(ctx, state, biome, view, christmasTheme, neonTheme);
+  drawParallaxWorld(ctx, state, biome, view, winterTheme, christmasTheme, neonTheme);
+  drawGround(ctx, state, biome, view, activeWeather, christmasTheme, neonTheme);
   drawGeysers(ctx, state);
   drawBestDistanceFlag(ctx, state, view);
-  drawPlatforms(ctx, state, biome, activeWeather, christmasTheme);
+  drawPlatforms(ctx, state, biome, activeWeather, christmasTheme, neonTheme);
   drawPickups(ctx, state);
-  drawHazards(ctx, state, view, christmasTheme);
+  drawHazards(ctx, state, view, christmasTheme, neonTheme);
   drawBoss(ctx, state);
   drawBossProjectiles(ctx, state, christmasTheme);
   drawGhostRunner(ctx, state, view);
@@ -2677,6 +2840,14 @@ export function renderGameWorld(
   drawBiomeWeather(ctx, state, biome, view, env?.weatherOverride ?? null);
   drawWindEffects(ctx, state, view);
   ctx.restore();
+
+  // Subtle cyan/magenta arcade cabinet rim glow in Neon Theme
+  if (neonTheme) {
+    ctx.fillStyle = 'rgba(0, 245, 255, 0.35)';
+    ctx.fillRect(0, 0, view.width, 2);
+    ctx.fillStyle = 'rgba(255, 46, 151, 0.35)';
+    ctx.fillRect(0, view.height - 2, view.width, 2);
+  }
 
   // Subtle cyan time-dilation border when Slow-Mo Hourglass is active
   if (state.phase === 'playing' && state.player.slowMoTimer > 0 && !state.player.koActive) {

@@ -129,7 +129,10 @@ import {
   computeNightFactor,
   createDefaultWeatherSettings,
   getEffectiveWeather,
+  loadWeatherSettings,
   mapWmoCodeToWeather,
+  NEON_BIOME_PALETTE,
+  saveWeatherSettings,
 } from './weather';
 
 const IDLE_INPUT: InputFrame = {
@@ -2599,3 +2602,52 @@ test('v6.0 Odyssey+ Remix uses Android-parity seed offset (+10000) and ghost rou
   assert.equal(plainRace.odysseyRemix, false);
   assert.equal(plainRace.ghostSeed, stageDef.seed >>> 0);
 });
+
+test('Neon Theme defines NEON_BIOME_PALETTE, persists in weather settings, and activates synthwave cyber audio track', () => {
+  assert.equal(NEON_BIOME_PALETTE.name, 'NEON OVERDRIVE');
+  assert.equal(NEON_BIOME_PALETTE.grassTop, '#00F5FF');
+  assert.equal(NEON_BIOME_PALETTE.grassTrim, '#FF2E97');
+  assert.equal(NEON_BIOME_PALETTE.celestialColor, '#FF2E97');
+
+  const neonSettings = { ...createDefaultWeatherSettings(), theme: 'neon' as const };
+  assert.equal(getEffectiveWeather(neonSettings), null, 'neon theme respects biome/manual weather without forcing snow');
+
+  // Round-trip through localStorage
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  const store = new Map<string, string>();
+  (globalThis as { window?: unknown }).window = {
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    },
+  };
+  try {
+    saveWeatherSettings(neonSettings);
+    const loaded = loadWeatherSettings();
+    assert.equal(loaded.theme, 'neon', 'loadWeatherSettings must restore neon theme');
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
+
+  // Audio routes to cyber synthwave track when neonMode is enabled on auto, while respecting boss & manual overrides
+  const audio = new ChiptuneAudio();
+  audio.setBiome(0);
+  assert.equal(audio.getActiveThemeId(), 'highlands');
+  audio.setNeonMode(true);
+  assert.equal(audio.getActiveThemeId(), 'cyber', 'neonMode must route auto music to cyber synthwave track');
+  audio.setBossMode(true);
+  assert.equal(audio.getActiveThemeId(), 'boss', 'bossMode takes precedence over neonMode');
+  audio.setBossMode(false);
+  audio.setMusicTrack('astral');
+  assert.equal(audio.getActiveThemeId(), 'astral', 'manual jukebox override takes precedence over neonMode');
+  audio.setMusicTrack('auto');
+  audio.setNeonMode(false);
+  assert.equal(audio.getActiveThemeId(), 'highlands');
+});
+

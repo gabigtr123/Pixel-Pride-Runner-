@@ -222,3 +222,85 @@ button:focus-visible {
     transition: none;
   }
 }
+
+/* Neon Overdrive Theme UI Chrome */
+[data-theme='neon'] .pixel-panel {
+  background-color: #0b0620;
+  border-color: #00f5ff;
+  box-shadow:
+    inset -3px -3px 0px #050210,
+    inset 3px 3px 0px #2a105c,
+    0 0 18px rgba(0, 245, 255, 0.32),
+    0 6px 0px #060212;
+}
+
+[data-theme='neon'] .pixel-btn-primary {
+  background-color: #ff2e97;
+  color: #ffffff;
+  border-color: #ffb8e6;
+  box-shadow:
+    inset -3px -3px 0px #9c0d5a,
+    inset 3px 3px 0px #ff7bc4,
+    0 0 16px rgba(255, 46, 151, 0.55),
+    0 4px 0px #160422;
+}
+
+[data-theme='neon'] .pixel-btn-primary:hover {
+  background-color: #ff4ca8;
+  box-shadow:
+    inset -3px -3px 0px #9c0d5a,
+    inset 3px 3px 0px #ff9ad2,
+    0 0 22px rgba(255, 46, 151, 0.75),
+    0 4px 0px #160422;
+}
+
+[data-theme='neon'] .pixel-btn-secondary {
+  background-color: #150b38;
+  color: #e8ffff;
+  border-color: #00f5ff;
+  box-shadow:
+    inset -3px -3px 0px #09041c,
+    inset 3px 3px 0px #2e186e,
+    0 0 12px rgba(0, 245, 255, 0.35),
+    0 4px 0px #060212;
+}
+
+[data-theme='neon'] .pixel-btn-secondary:hover {
+  background-color: #211254;
+  border-color: #78ffff;
+}
+
+[data-theme='neon'] .pixel-icon-btn {
+  background-color: rgba(11, 6, 32, 0.94);
+  color: #b8ffff;
+  border-color: #00f5ff;
+  box-shadow:
+    inset -2px -2px 0px #060212,
+    inset 2px 2px 0px #2c1464,
+    0 0 10px rgba(0, 245, 255, 0.32),
+    0 3px 0px #060212;
+}
+
+[data-theme='neon'] .pixel-icon-btn:hover {
+  background-color: #230f52;
+  border-color: #ff2e97;
+  color: #ffffff;
+  box-shadow:
+    inset -2px -2px 0px #060212,
+    inset 2px 2px 0px #52146c,
+    0 0 12px rgba(255, 46, 151, 0.5),
+    0 3px 0px #060212;
+}
+
+[data-theme='neon'] .pixel-text-shadow {
+  text-shadow:
+    2px 2px 0px #080218,
+    0 0 8px rgba(0, 245, 255, 0.55);
+}
+
+[data-theme='neon'] .pixel-text-shadow-lg {
+  text-shadow:
+    3px 3px 0px #080218,
+    -2px -2px 0px #080218,
+    0 0 14px rgba(255, 46, 151, 0.6);
+}

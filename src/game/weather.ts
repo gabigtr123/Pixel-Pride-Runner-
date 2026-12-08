@@ -1,7 +1,7 @@
 import { DAY_NIGHT_CYCLE_SECONDS } from './constants';
 import type { BiomePalette } from './types';
 
-export type ThemeMode = 'classic' | 'winter' | 'christmas';
+export type ThemeMode = 'classic' | 'winter' | 'christmas' | 'neon';
 export type WeatherCondition = 'clear' | 'rain' | 'storm' | 'snow' | 'fog';
 export type WeatherSource = 'biome' | 'live' | 'manual';
 export type TimeOfDayMode = 'auto' | 'day' | 'night';
@@ -79,6 +79,27 @@ export const CHRISTMAS_BIOME_PALETTE: BiomePalette = {
   dirtDark: '#2E1A22',
   dirtAccent: '#A44852',
   weather: 'snow',
+};
+
+export const NEON_BIOME_PALETTE: BiomePalette = {
+  name: 'NEON OVERDRIVE',
+  skyTop: '#060318',
+  skyMid: '#18083A',
+  skyHorizon: '#480E68',
+  celestialColor: '#FF2E97',
+  celestialType: 'sunset',
+  starAlpha: 0.9,
+  cloudMain: '#541E8C',
+  cloudShadow: '#260C48',
+  farMountain: '#220E52',
+  nearHill: '#150834',
+  ruinColor: '#241458',
+  ruinHighlight: '#00F5FF',
+  grassTop: '#00F5FF',
+  grassTrim: '#FF2E97',
+  dirtMain: '#12082A',
+  dirtDark: '#070314',
+  dirtAccent: '#8C2BFF',
 };
 
 export function createDefaultWeatherSettings(): WeatherSettings {
@@ -279,7 +300,9 @@ export function loadWeatherSettings(): WeatherSettings {
           ? 'christmas'
           : parsed.theme === 'winter'
             ? 'winter'
-            : 'classic',
+            : parsed.theme === 'neon'
+              ? 'neon'
+              : 'classic',
       timeOfDay:
         parsed.timeOfDay === 'day' || parsed.timeOfDay === 'night' ? parsed.timeOfDay : 'auto',
       source: parsed.source === 'live' || parsed.source === 'manual' ? parsed.source : 'biome',

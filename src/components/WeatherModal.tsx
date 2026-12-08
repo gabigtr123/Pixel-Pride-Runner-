@@ -152,7 +152,7 @@ export function WeatherModal({ open, settings, onChange, onClose }: WeatherModal
               THEME &amp; WEATHER
             </h2>
             <p className="font-pixel-ui text-[10px] text-[#B8C4E4] mt-0.5">
-              WINTER, CHRISTMAS &amp; LIVE OPEN-METEO SYNC
+              WINTER, XMAS, NEON &amp; LIVE OPEN-METEO SYNC
             </p>
           </div>
           <button
@@ -167,12 +167,12 @@ export function WeatherModal({ open, settings, onChange, onClose }: WeatherModal
 
         {/* Scrollable Body */}
         <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-3.5 pr-0.5">
-          {/* Section 1: Seasonal Theme */}
+          {/* Section 1: Visual Theme */}
           <div className="flex flex-col gap-1.5">
             <span className="font-pixel-display text-[9px] text-[#FFE05C] tracking-wider">
-              SEASONAL THEME
+              VISUAL THEME
             </span>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               <button
                 type="button"
                 aria-pressed={settings.theme === 'classic'}
@@ -210,6 +210,19 @@ export function WeatherModal({ open, settings, onChange, onClose }: WeatherModal
                 }`}
               >
                 🎄 XMAS
+              </button>
+              <button
+                type="button"
+                aria-pressed={settings.theme === 'neon'}
+                data-testid="toggle-neon-theme"
+                onClick={() => onChange({ ...settingsRef.current, theme: 'neon' })}
+                className={`py-2 px-1.5 font-pixel-display text-[9px] border-2 cursor-pointer ${
+                  settings.theme === 'neon'
+                    ? 'bg-[#2A0B46] border-[#00F5FF] text-[#78FFFF] shadow-[0_0_10px_rgba(0,245,255,0.45)]'
+                    : 'bg-[#12162D] border-[#3A467A] text-[#B4C2E8]'
+                }`}
+              >
+                ⚡ NEON
               </button>
             </div>
           </div>
@@ -276,9 +289,13 @@ export function WeatherModal({ open, settings, onChange, onClose }: WeatherModal
 
             {settings.source === 'biome' && (
               <p className="font-pixel-ui text-[11px] text-[#C4D0EE] bg-[#12162D] border border-[#303A68] p-2.5">
-                {settings.theme === 'winter'
-                  ? 'Winter Theme is ON — snowfall & frosty terrain with full Day/Night cycle.'
-                  : 'Weather follows each biome automatically with dynamic Day/Night cycle.'}
+                {settings.theme === 'neon'
+                  ? 'Neon Theme is ON — synthwave skyline, glowing cyber hazards, neon HUD & chiptune synth.'
+                  : settings.theme === 'christmas'
+                    ? 'Christmas Theme is ON — Santa’s Village aurora, snowfall & festive hazards.'
+                    : settings.theme === 'winter'
+                      ? 'Winter Theme is ON — snowfall & frosty terrain with full Day/Night cycle.'
+                      : 'Weather follows each biome automatically with dynamic Day/Night cycle.'}
               </p>
             )}
 

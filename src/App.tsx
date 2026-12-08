@@ -724,6 +724,7 @@ export default function App() {
       audioRef.current?.setBossMode(false);
       audioRef.current?.setOmegaBossMode(false);
       audioRef.current?.setChristmasMode(weatherRef.current.theme === 'christmas');
+      audioRef.current?.setNeonMode(weatherRef.current.theme === 'neon');
       audioRef.current?.setMusicTrack(jukeboxTrackRef.current);
       audioRef.current?.setBiome(next.zoneIndex);
       audioRef.current?.playEvents(next.audioQueue);
@@ -1438,6 +1439,7 @@ export default function App() {
           audio.setBossMode(Boolean(st.boss));
           audio.setOmegaBossMode(st.boss?.kind === 'omega');
           audio.setChristmasMode(weatherRef.current.theme === 'christmas');
+          audio.setNeonMode(weatherRef.current.theme === 'neon');
           for (let i = 0; i < st.audioQueue.length; i++) {
             const ev = st.audioQueue[i];
             if (ev.type === 'stomp' || ev.type === 'dash' || ev.type === 'slam') {
@@ -1474,6 +1476,7 @@ export default function App() {
           const env = {
             winterTheme: weatherRef.current.theme === 'winter',
             christmasTheme: weatherRef.current.theme === 'christmas',
+            neonTheme: weatherRef.current.theme === 'neon',
             weatherOverride: getEffectiveWeather(weatherRef.current),
             nightFactor: computeNightFactor(weatherRef.current, cycleClock),
           };
@@ -1491,6 +1494,7 @@ export default function App() {
           const env = {
             winterTheme: weatherRef.current.theme === 'winter',
             christmasTheme: weatherRef.current.theme === 'christmas',
+            neonTheme: weatherRef.current.theme === 'neon',
             weatherOverride: getEffectiveWeather(weatherRef.current),
             nightFactor: computeNightFactor(weatherRef.current, cycleClock),
           };
@@ -1620,10 +1624,12 @@ export default function App() {
     setWeather(next);
     saveWeatherSettings(next);
     const isXmas = next.theme === 'christmas';
+    const isNeon = next.theme === 'neon';
     if (stateRef.current) {
       stateRef.current.christmasTheme = isXmas;
     }
     audioRef.current?.setChristmasMode(isXmas);
+    audioRef.current?.setNeonMode(isNeon);
   }, []);
 
   // Silently refresh live weather on mount if user previously enabled Live Sync and data is >15 min old
@@ -1684,14 +1690,19 @@ export default function App() {
         }`
       : weather.source === 'manual'
         ? `${getWeatherEmoji(weather.manualWeather)} ${weather.manualWeather.toUpperCase()}`
-        : weather.theme === 'winter'
-          ? '❄️ WINTER'
-          : `${getWeatherEmoji(effectiveWeather ?? 'clear')} WX`;
+        : weather.theme === 'neon'
+          ? '⚡ NEON'
+          : weather.theme === 'christmas'
+            ? '🎄 XMAS'
+            : weather.theme === 'winter'
+              ? '❄️ WINTER'
+              : `${getWeatherEmoji(effectiveWeather ?? 'clear')} WX`;
 
   return (
     <main
       className="relative w-full h-dvh overflow-hidden bg-[#111324]"
       data-orientation={orientation}
+      data-theme={weather.theme}
     >
       {/* Aspect-matched full-bleed pixel canvas — zero boss/telegraph/border cropping on any device */}
       <div className="fixed inset-0 flex items-center justify-center bg-[#111324]">

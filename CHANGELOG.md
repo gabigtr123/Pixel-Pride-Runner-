@@ -2,7 +2,12 @@
 
 All notable milestones and updates for **Pixel Stride** are documented here.
 
-## [v6.0.0] — Current Stable Release (World Odyssey — Android + Web Lockstep)
+## [v6.1.0] — Current Stable Release (Neon Overdrive Theme)
+- **Neon Overdrive Theme (`⚡ NEON`, Web):** Added a new selectable **Neon** visual theme in the **Theme & Weather** modal with persistent `localStorage` state, featuring a synthwave striped neon sun, pulsing horizon equalizer beams, cyan/magenta twinkling stars, cyberpunk neon skyline spires, scrolling synthwave grid, electric cyan ground rails with sub-earth circuit traces, and cyber-obsidian platforms with pulsing neon diodes.
+- **Neon Hazard Reskins & Arcade UI Chrome:** Reskinned spikes, hoppers, swoopers, and flame braziers (converted into magenta/cyan plasma emitters) with electric neon palettes, and added `[data-theme="neon"]` arcade HUD panel, button, and text-shadow styling.
+- **Synthwave Audio Routing & Tests:** Automatically routes `AUTO` Jukebox music to the **Cyber Skyway** synthwave chiptune track while Neon Theme is active (preserving boss themes and manual Jukebox overrides), backed by 55 automated Web tests.
+
+## [v6.0.0] — World Odyssey (Android + Web Lockstep)
 - **3 New Worlds & Traversal Mechanics (Android + Web):** Added **Sunken Atlantis**, **Clockwork Skyship**, and **Astral Citadel** (identical palettes on both platforms) with Moving Platforms, Zip-Rails, Bubble Geysers, Wind Gusts, and Returning Gear-Saws — all procedurally drawn with zero binary assets.
 - **Odyssey Campaign & Omega Eclipse (Android + Web):** A world-map campaign across 8 handcrafted stages with 3 Star Coins each, 1–3 star ratings, an unlockable **Odyssey+ Remix** (seed offset `+10000`, identical cross-platform), and the 3-phase final boss **Omega Eclipse**.
 - **Offline Ghost Replays (`PS6G-`) (Android + Web):** 5Hz ghost recording with live silhouette playback, split meters, and checksummed Base64URL ghost codes verified byte-for-byte between Kotlin and TypeScript (including Odyssey+ Remix ghosts).
