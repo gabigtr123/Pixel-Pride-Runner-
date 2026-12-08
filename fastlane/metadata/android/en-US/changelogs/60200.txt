@@ -1,0 +1,3 @@
+- 16-Bit Pixel-Art Visual Overhaul (Web): 7 bespoke pixel-art world backdrops covering Highlands, Canyon, Starlight, Winter, Neon, Atlantis & Clockwork.
+- Seamless mirrored parallax scrolling with Day/Night tinting, horizon contrast scrim, and instant procedural fallback.
+- Refreshed 16-bit pixel-art PWA app icons and game key-art banner.

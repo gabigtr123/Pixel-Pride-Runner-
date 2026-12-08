@@ -18,6 +18,7 @@ import {
   type AchievementDef,
   type AchievementsStorageState,
 } from './game/achievements';
+import { preloadBackdrops } from './game/artAssets';
 import { ChiptuneAudio, loadJukeboxTrack, saveJukeboxTrack } from './game/audio';
 import { makeSeededRng, type ChallengeSpec } from './game/challenge';
 import {
@@ -1632,8 +1633,9 @@ export default function App() {
     audioRef.current?.setNeonMode(isNeon);
   }, []);
 
-  // Silently refresh live weather on mount if user previously enabled Live Sync and data is >15 min old
+  // Preload 16-bit pixel-art world backdrops & silently refresh live weather if stale
   useEffect(() => {
+    preloadBackdrops();
     const w = weatherRef.current;
     if (w.source !== 'live' || w.latitude === null || w.longitude === null) return;
     const isStale = !w.lastSyncedAt || Date.now() - w.lastSyncedAt > 15 * 60 * 1000;

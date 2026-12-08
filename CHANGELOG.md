@@ -2,7 +2,12 @@
 
 All notable milestones and updates for **Pixel Stride** are documented here.
 
-## [v6.1.0] — Current Stable Release (Neon Overdrive Theme)
+## [v6.2.0] — Current Stable Release (16-Bit Pixel-Art Visual Overhaul)
+- **7 Bespoke 16-Bit Pixel-Art World Backdrops (Web):** Added lightweight WebP pixel-art backdrops (`public/art/bg-*.webp`, 34–63 KB each) covering **Sunlit Highlands**, **Amber Canyon**, **Starlight / Astral Citadel**, **Winter Wonderland / Christmas**, **Neon Overdrive / Cyber Skyway**, **Sunken Atlantis**, and **Clockwork Skyship**.
+- **Seamless Ping-Pong Parallax & Atmospheric Blending:** Added [`artAssets.ts`](src/game/artAssets.ts) and seamless mirrored parallax rendering with Day/Night atmospheric tinting, horizon contrast scrim for sharp foreground readability, instant procedural fallback, and background preloading.
+- **Refreshed App Icons & Key Art Banner:** Updated PWA app icons (`icon-192.png`, `icon-512.png`), repository banner (`assets/banner.jpg`), and OpenGraph/Twitter social preview metadata (`index.html`), backed by 56 automated Web tests.
+
+## [v6.1.0] — Neon Overdrive Theme
 - **Neon Overdrive Theme (`⚡ NEON`, Web):** Added a new selectable **Neon** visual theme in the **Theme & Weather** modal with persistent `localStorage` state, featuring a synthwave striped neon sun, pulsing horizon equalizer beams, cyan/magenta twinkling stars, cyberpunk neon skyline spires, scrolling synthwave grid, electric cyan ground rails with sub-earth circuit traces, and cyber-obsidian platforms with pulsing neon diodes.
 - **Neon Hazard Reskins & Arcade UI Chrome:** Reskinned spikes, hoppers, swoopers, and flame braziers (converted into magenta/cyan plasma emitters) with electric neon palettes, and added `[data-theme="neon"]` arcade HUD panel, button, and text-shadow styling.
 - **Synthwave Audio Routing & Tests:** Automatically routes `AUTO` Jukebox music to the **Cyber Skyway** synthwave chiptune track while Neon Theme is active (preserving boss themes and manual Jukebox overrides), backed by 55 automated Web tests.

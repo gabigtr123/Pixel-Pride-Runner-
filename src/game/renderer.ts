@@ -1,3 +1,4 @@
+import { getBackdropImage, resolveBackdropId } from './artAssets';
 import {
   ASTRO_GLIDE_MAX_FALL,
   BIOMES,
@@ -2782,6 +2783,75 @@ function drawParticlesAndPopups(
   }
 }
 
+function drawSeamlessArtBackdrop(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  biome: BiomePalette,
+  img: HTMLImageElement,
+  view: RenderViewport,
+  nightFactor: number,
+  christmasTheme: boolean,
+  neonTheme: boolean,
+): void {
+  const left = view.cameraX - 8;
+  const width = view.width + 16;
+  const top = -view.worldOffsetY - 8;
+  const spanH = GROUND_Y - top;
+
+  // Fill sky behind/above image in case of ultra-tall aspect ratio
+  ctx.fillStyle = biome.skyTop;
+  ctx.fillRect(left, top, width, spanH);
+
+  const aspect = img.naturalWidth > 0 && img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : 16 / 9;
+  const drawH = Math.max(spanH, 232);
+  const drawW = Math.round(drawH * aspect);
+  const drawY = GROUND_Y - drawH;
+  const scrollX = state.worldScroll * 0.14;
+  const firstTile = Math.floor((left + scrollX) / drawW) - 1;
+  const lastTile = Math.ceil((left + width + scrollX) / drawW) + 1;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(left, top, width, spanH);
+  ctx.clip();
+
+  for (let t = firstTile; t <= lastTile; t++) {
+    const x = Math.round(t * drawW - scrollX);
+    const mirrored = ((t % 2) + 2) % 2 === 1;
+    if (mirrored) {
+      ctx.save();
+      ctx.translate(x + drawW, drawY);
+      ctx.scale(-1, 1);
+      ctx.drawImage(img, 0, 0, drawW + 1, drawH);
+      ctx.restore();
+    } else {
+      ctx.drawImage(img, x, drawY, drawW + 1, drawH);
+    }
+  }
+
+  // Smooth Day/Night atmospheric tinting (skip for permanently vivid Christmas & Neon themes)
+  if (!christmasTheme && !neonTheme && nightFactor > 0.04) {
+    ctx.fillStyle = `rgba(8, 10, 32, ${(nightFactor * 0.44).toFixed(3)})`;
+    ctx.fillRect(left, top, width, spanH);
+  }
+
+  // Subtle horizon contrast scrim right above GROUND_Y so foreground sprites & hazards stay razor-sharp
+  const grad = ctx.createLinearGradient(0, GROUND_Y - 58, 0, GROUND_Y);
+  grad.addColorStop(0, 'rgba(8, 10, 26, 0)');
+  grad.addColorStop(1, neonTheme ? 'rgba(18, 6, 42, 0.48)' : 'rgba(8, 12, 28, 0.38)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(left, GROUND_Y - 58, width, 58);
+
+  // Subtle animated Neon horizon pulse overlay
+  if (neonTheme) {
+    const pulse = 0.08 + 0.06 * Math.sin(state.elapsed * 3.2);
+    ctx.fillStyle = `rgba(0, 245, 255, ${pulse.toFixed(3)})`;
+    ctx.fillRect(left, GROUND_Y - 12, width, 12);
+  }
+
+  ctx.restore();
+}
+
 export function renderGameWorld(
   ctx: CanvasRenderingContext2D,
   state: GameState,
@@ -2802,6 +2872,7 @@ export function renderGameWorld(
       : neonTheme
         ? NEON_BIOME_PALETTE
         : getBlendedBiome(state);
+  const nightFactor = typeof env?.nightFactor === 'number' ? env.nightFactor : 0;
   const biome =
     typeof env?.nightFactor === 'number' && !christmasTheme && !neonTheme
       ? applyDayNightCycle(baseBiome, env.nightFactor)
@@ -2823,8 +2894,14 @@ export function renderGameWorld(
     ctx.translate(ox, oy);
   }
 
-  drawSkyAndCelestial(ctx, state, biome, view, christmasTheme, neonTheme);
-  drawParallaxWorld(ctx, state, biome, view, winterTheme, christmasTheme, neonTheme);
+  const backdropId = resolveBackdropId(state, winterTheme, christmasTheme, neonTheme);
+  const backdropImg = getBackdropImage(backdropId);
+  if (backdropImg) {
+    drawSeamlessArtBackdrop(ctx, state, biome, backdropImg, view, nightFactor, christmasTheme, neonTheme);
+  } else {
+    drawSkyAndCelestial(ctx, state, biome, view, christmasTheme, neonTheme);
+    drawParallaxWorld(ctx, state, biome, view, winterTheme, christmasTheme, neonTheme);
+  }
   drawGround(ctx, state, biome, view, activeWeather, christmasTheme, neonTheme);
   drawGeysers(ctx, state);
   drawBestDistanceFlag(ctx, state, view);

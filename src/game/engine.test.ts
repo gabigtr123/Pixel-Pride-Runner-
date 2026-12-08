@@ -26,6 +26,7 @@ import {
   createDefaultAchievementsState,
   evaluateAchievements,
 } from './achievements';
+import { BACKDROP_PATHS, resolveBackdropId } from './artAssets';
 import { ChiptuneAudio, JUKEBOX_TRACKS } from './audio';
 import {
   decodeChallengeCode,
@@ -2650,4 +2651,22 @@ test('Neon Theme defines NEON_BIOME_PALETTE, persists in weather settings, and a
   audio.setNeonMode(false);
   assert.equal(audio.getActiveThemeId(), 'highlands');
 });
+
+test('16-bit art backdrop resolver maps all themes and worlds to valid WebP backdrop paths', () => {
+  assert.equal(Object.keys(BACKDROP_PATHS).length, 7);
+  for (const p of Object.values(BACKDROP_PATHS)) {
+    assert.ok(p.startsWith('./art/bg-') && p.endsWith('.webp'), `Expected relative WebP path, got ${p}`);
+  }
+  assert.equal(resolveBackdropId({ level: 1, zoneIndex: 0 }, false, false, true), 'neon');
+  assert.equal(resolveBackdropId({ level: 1, zoneIndex: 0 }, true, false, false), 'winter');
+  assert.equal(resolveBackdropId({ level: 1, zoneIndex: 0 }, false, true, false), 'winter');
+  assert.equal(resolveBackdropId({ level: 1, zoneIndex: 0 }), 'highlands');
+  assert.equal(resolveBackdropId({ level: 2, zoneIndex: 1 }), 'canyon');
+  assert.equal(resolveBackdropId({ level: 3, zoneIndex: 2 }), 'starlight');
+  assert.equal(resolveBackdropId({ level: 5, zoneIndex: 6 }), 'neon');
+  assert.equal(resolveBackdropId({ level: 6, zoneIndex: 7 }), 'atlantis');
+  assert.equal(resolveBackdropId({ level: 7, zoneIndex: 8 }), 'clockwork');
+  assert.equal(resolveBackdropId({ level: 8, zoneIndex: 9 }), 'starlight');
+});
+
 
