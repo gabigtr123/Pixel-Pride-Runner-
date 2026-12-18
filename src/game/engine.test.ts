@@ -2652,8 +2652,8 @@ test('Neon Theme defines NEON_BIOME_PALETTE, persists in weather settings, and a
   assert.equal(audio.getActiveThemeId(), 'highlands');
 });
 
-test('16-bit art backdrop resolver maps all themes and worlds to valid WebP backdrop paths', () => {
-  assert.equal(Object.keys(BACKDROP_PATHS).length, 7);
+test('HD-2D art backdrop resolver maps all 10 themes and worlds to valid WebP backdrop paths', () => {
+  assert.equal(Object.keys(BACKDROP_PATHS).length, 10);
   for (const p of Object.values(BACKDROP_PATHS)) {
     assert.ok(p.startsWith('./art/bg-') && p.endsWith('.webp'), `Expected relative WebP path, got ${p}`);
   }
@@ -2663,10 +2663,13 @@ test('16-bit art backdrop resolver maps all themes and worlds to valid WebP back
   assert.equal(resolveBackdropId({ level: 1, zoneIndex: 0 }), 'highlands');
   assert.equal(resolveBackdropId({ level: 2, zoneIndex: 1 }), 'canyon');
   assert.equal(resolveBackdropId({ level: 3, zoneIndex: 2 }), 'starlight');
+  assert.equal(resolveBackdropId({ level: 4, zoneIndex: 3 }), 'dawn');
+  assert.equal(resolveBackdropId({ level: 4, zoneIndex: 4 }), 'winter');
+  assert.equal(resolveBackdropId({ level: 4, zoneIndex: 5 }), 'volcanic');
   assert.equal(resolveBackdropId({ level: 5, zoneIndex: 6 }), 'neon');
   assert.equal(resolveBackdropId({ level: 6, zoneIndex: 7 }), 'atlantis');
   assert.equal(resolveBackdropId({ level: 7, zoneIndex: 8 }), 'clockwork');
-  assert.equal(resolveBackdropId({ level: 8, zoneIndex: 9 }), 'starlight');
+  assert.equal(resolveBackdropId({ level: 8, zoneIndex: 9 }), 'astral');
 });
 
 

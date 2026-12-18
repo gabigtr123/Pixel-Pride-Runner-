@@ -1,5 +1,6 @@
 package com.gabigtr123.pixelstride.nativealpha
 
+import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.RectF
@@ -13,9 +14,11 @@ import android.graphics.Typeface
 class GameRenderer(
     displayFont: Typeface,
     uiFont: Typeface,
+    assets: AssetManager? = null,
 ) {
     private val ui = PixelUiToolkit(displayFont, uiFont)
-    private val parallax = ParallaxRenderer(ui.paint)
+    private val artAssets = ArtAssetStore(assets)
+    private val parallax = ParallaxRenderer(ui.paint, artAssets)
     private val world = WorldRenderer(ui, parallax)
     private val overlays = OverlayHudRenderer(ui)
     private val metaModals = MetaModalsRenderer(ui)

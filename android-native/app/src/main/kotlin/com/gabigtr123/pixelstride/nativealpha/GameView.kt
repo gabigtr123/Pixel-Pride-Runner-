@@ -49,7 +49,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         ?: Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
     private val uiFont = ResourcesCompat.getFont(context, R.font.silkscreen)
         ?: Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
-    private val renderer = GameRenderer(displayFont, uiFont)
+    private val renderer = GameRenderer(displayFont, uiFont, context.assets)
 
     private val runCardExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "PixelStride-RunCard").apply { isDaemon = true }

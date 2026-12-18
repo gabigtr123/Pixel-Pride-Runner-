@@ -4,12 +4,16 @@ import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Shader
 import java.nio.ByteBuffer
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -56,11 +60,13 @@ internal class MutableBiomePalette {
 }
 
 /**
- * Renders biome & day-night palette blending, 3-band 8-bit sky with static ALPHA_8 dither seams,
- * twinkling stars, celestial bodies, Christmas aurora/sleigh, clouds, and far/mid parallax layers.
+ * Renders biome & day-night palette blending, HD-2D mirrored WebP backdrops (when available),
+ * and procedural 3-band 8-bit sky with static ALPHA_8 dither seams, twinkling stars, celestial
+ * bodies, Christmas aurora/sleigh, clouds, and far/mid parallax layers as fallback.
  */
 internal class ParallaxRenderer(
     private val paint: Paint,
+    private val artAssets: ArtAssetStore? = null,
 ) {
     // Static 4x2 ALPHA_8 dither mask tinted via paint.color (zero per-frame Bitmap/Shader allocations!)
     private val ditherMaskBitmap: Bitmap by lazy {
@@ -87,6 +93,17 @@ internal class ParallaxRenderer(
         isFilterBitmap = false
     }
     private val ditherMatrix = Matrix()
+
+    // Pre-allocated HD-2D backdrop paint, destination rect, and horizon contrast scrim
+    private val backdropPaint = Paint().apply {
+        isAntiAlias = true
+        isFilterBitmap = true
+    }
+    private val backdropDst = RectF()
+    private val scrimPaint = Paint().apply {
+        isAntiAlias = false
+    }
+    private var lastScrimGroundY: Float = Float.NaN
 
     private val scratchBiome = MutableBiomePalette()
 
@@ -127,6 +144,78 @@ internal class ParallaxRenderer(
         return biome
     }
 
+    private fun drawSeamlessArtBackdrop(
+        c: Canvas,
+        engine: GameEngine,
+        biome: MutableBiomePalette,
+        bmp: Bitmap,
+        worldLeft: Float,
+        worldTop: Float,
+        worldRight: Float,
+        groundY: Float,
+    ) {
+        val left = worldLeft - 8f
+        val top = worldTop - 8f
+        val right = worldRight + 8f
+        val spanH = (groundY - top).coerceAtLeast(1f)
+
+        // Fill sky behind/above image for ultra-tall portrait aspect ratios
+        paint.color = biome.skyTop
+        c.drawRect(left, top, right, groundY, paint)
+
+        val aspect = bmp.width.toFloat() / bmp.height.toFloat()
+        val drawH = max(spanH, 232f)
+        val drawW = (drawH * aspect).roundToInt().toFloat().coerceAtLeast(1f)
+        val drawY = groundY - drawH
+        val scroll = engine.scrollX * 0.14f
+        val firstTile = floor((left + scroll) / drawW).toInt() - 1
+        val lastTile = ceil((right + scroll) / drawW).toInt() + 1
+
+        c.save()
+        c.clipRect(left, top, right, groundY)
+
+        for (t in firstTile..lastTile) {
+            val x = (t * drawW - scroll).roundToInt().toFloat()
+            val mirrored = ((t % 2) + 2) % 2 == 1
+            if (mirrored) {
+                c.save()
+                c.translate(x + drawW, drawY)
+                c.scale(-1f, 1f)
+                backdropDst.set(0f, 0f, drawW + 1f, drawH)
+                c.drawBitmap(bmp, null, backdropDst, backdropPaint)
+                c.restore()
+            } else {
+                backdropDst.set(x, drawY, x + drawW + 1f, drawY + drawH)
+                c.drawBitmap(bmp, null, backdropDst, backdropPaint)
+            }
+        }
+
+        // Smooth Day/Night atmospheric tinting (skip for vivid Christmas theme)
+        val nightFactor = engine.nightFactor()
+        if (!engine.christmasTheme && nightFactor > 0.04f) {
+            val alpha = (nightFactor * 0.44f * 255f).roundToInt().coerceIn(0, 255)
+            paint.color = Color.argb(alpha, 8, 10, 32)
+            c.drawRect(left, top, right, groundY, paint)
+        }
+
+        // Subtle horizon contrast scrim right above groundY so sprites & hazards stay razor-sharp
+        if (lastScrimGroundY != groundY) {
+            lastScrimGroundY = groundY
+            scrimPaint.shader = LinearGradient(
+                0f,
+                groundY - 58f,
+                0f,
+                groundY,
+                0x00080C1C,
+                0x61080C1C,
+                Shader.TileMode.CLAMP,
+            )
+        }
+        c.drawRect(left, groundY - 58f, right, groundY, scrimPaint)
+
+        c.restore()
+    }
+
     fun drawSkyAndParallax(
         c: Canvas,
         engine: GameEngine,
@@ -140,6 +229,20 @@ internal class ParallaxRenderer(
         val groundY = engine.groundY
         val christmasTheme = engine.christmasTheme
         val winterTheme = engine.winterTheme
+
+        val backdropKey = ArtAssetStore.resolveBackdropId(
+            level = engine.level,
+            zoneIndex = engine.zoneIndex,
+            winterTheme = winterTheme,
+            christmasTheme = christmasTheme,
+            odysseyStage = engine.odysseyStage,
+        )
+        val backdropBmp = artAssets?.getBackdrop(backdropKey)
+        if (backdropBmp != null && !backdropBmp.isRecycled && backdropBmp.width > 0 && backdropBmp.height > 0) {
+            drawSeamlessArtBackdrop(c, engine, biome, backdropBmp, worldLeft, worldTop, worldRight, groundY)
+            return
+        }
+
         val landscapeIdx = when {
             engine.odysseyStage in 1..8 -> engine.odysseyStage - 1
             engine.zoneIndex == 7 -> 5
