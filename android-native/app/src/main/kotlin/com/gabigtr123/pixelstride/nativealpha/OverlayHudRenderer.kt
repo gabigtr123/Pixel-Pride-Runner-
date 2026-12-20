@@ -559,6 +559,7 @@ internal class OverlayHudRenderer(
                 ThemeMode.CLASSIC -> PixelSprites.UiIcon.SUN
                 ThemeMode.WINTER -> PixelSprites.UiIcon.SNOW
                 ThemeMode.CHRISTMAS -> PixelSprites.UiIcon.TREE
+                ThemeMode.NEON -> PixelSprites.UiIcon.STORM
             }
             val accent = if (mode == ThemeMode.CHRISTMAS) 0xFF78F0A8.toInt() else 0xFFFFE05C.toInt()
             val selected = engine.themeMode == mode

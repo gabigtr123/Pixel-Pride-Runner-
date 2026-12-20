@@ -1158,6 +1158,7 @@ class GameEngine(private val feedback: EngineFeedback) {
             else -> baseSpeed
         } + dashBoost
         // v7.0 Spring-damper body dynamics, Verlet cloth, debris, and interactive weather step
+        val curPlayerH = if (ducking) playerDuckHeight else playerStandHeight
         physicsEngine.surface = weatherEngine.resolveSurface(playerX + playerWidth * 0.5f, onGround, grinding)
         val wxRes = weatherEngine.step(
             dt = dt,
@@ -1168,7 +1169,7 @@ class GameEngine(private val feedback: EngineFeedback) {
             worldWidth = worldWidth,
             groundY = groundY,
             playerX = playerX,
-            playerY = playerBottom,
+            playerY = playerY,
             playerWidth = playerWidth,
             onGround = onGround,
             onPlatform = onPlatform,
@@ -1183,8 +1184,8 @@ class GameEngine(private val feedback: EngineFeedback) {
         }
         physicsEngine.stepBodyDynamics(
             playerX = playerX,
-            playerY = playerBottom,
-            playerHeight = playerHeight,
+            playerY = playerY,
+            playerHeight = curPlayerH,
             playerVy = playerVy,
             speed = currentSpeed,
             windVx = weatherEngine.windVx,

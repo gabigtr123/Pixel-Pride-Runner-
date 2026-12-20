@@ -80,7 +80,7 @@ internal class IllustratedEffectsRenderer {
     fun drawContactShadowsAndVerletCloth(c: Canvas, engine: GameEngine) {
         val groundY = engine.groundY
         val pCenterX = engine.playerX + engine.playerWidth * 0.5f
-        val altitude = max(0f, groundY - engine.playerBottom)
+        val altitude = max(0f, groundY - engine.playerY)
         val factor = max(0.22f, 1f - altitude / 140f)
 
         // Soft elliptical contact shadow under hero
@@ -95,7 +95,7 @@ internal class IllustratedEffectsRenderer {
 
         // Flowing 5-node Verlet cloth scarf/cape ribbon
         val cloth = engine.physicsEngine.cloth
-        strokePaint.color = engine.selectedHero.accentColor
+        strokePaint.color = engine.hero.accentColor
         for (i in 1 until cloth.size) {
             val a = cloth[i - 1]
             val b = cloth[i]
@@ -156,8 +156,9 @@ internal class IllustratedEffectsRenderer {
         }
 
         // 4. Hero Lantern / Visor Radial Halo (intensifies in Fog / Night)
+        val curPlayerH = if (engine.ducking) engine.playerDuckHeight else engine.playerStandHeight
         val px = engine.playerX + engine.playerWidth * 0.5f
-        val py = engine.playerBottom - engine.playerHeight * 0.55f
+        val py = engine.playerY - curPlayerH * 0.55f
         val haloStrength = max(0.18f, w.fogDensity * 0.55f)
         val haloR = 38f + w.fogDensity * 34f
         smoothPaint.shader = RadialGradient(
