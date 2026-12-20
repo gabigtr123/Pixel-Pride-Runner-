@@ -1100,6 +1100,20 @@ class GameEngine(private val feedback: EngineFeedback) {
             screenShake = 0f
             elapsed += dt
             scrollX += TITLE_SCROLL_SPEED * dt
+            physicsEngine.stepBodyDynamics(
+                playerX = playerX,
+                playerY = playerY + playerStandHeight,
+                playerHeight = playerStandHeight,
+                playerVy = 0f,
+                speed = TITLE_SCROLL_SPEED,
+                windVx = weatherEngine.windVx,
+                elapsed = elapsed,
+                onGround = true,
+                isDucking = false,
+                isDashing = false,
+                groundY = groundY,
+                dt = dt,
+            )
             return
         }
         if (phase == GamePhase.GAME_OVER || phase == GamePhase.RUN_CARD || phase == GamePhase.PERK_DRAFT) {
@@ -1159,6 +1173,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         } + dashBoost
         // v7.0 Spring-damper body dynamics, Verlet cloth, debris, and interactive weather step
         val curPlayerH = if (ducking) playerDuckHeight else playerStandHeight
+        val playerFeetY = playerY + curPlayerH
         physicsEngine.surface = weatherEngine.resolveSurface(playerX + playerWidth * 0.5f, onGround, grinding)
         val wxRes = weatherEngine.step(
             dt = dt,
@@ -1169,7 +1184,7 @@ class GameEngine(private val feedback: EngineFeedback) {
             worldWidth = worldWidth,
             groundY = groundY,
             playerX = playerX,
-            playerY = playerY,
+            playerY = playerFeetY,
             playerWidth = playerWidth,
             onGround = onGround,
             onPlatform = onPlatform,
@@ -1184,7 +1199,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         }
         physicsEngine.stepBodyDynamics(
             playerX = playerX,
-            playerY = playerY,
+            playerY = playerFeetY,
             playerHeight = curPlayerH,
             playerVy = playerVy,
             speed = currentSpeed,

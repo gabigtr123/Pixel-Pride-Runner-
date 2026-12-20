@@ -1,0 +1,2 @@
+v7.0.1:
+• Reparată poziționarea eșarfei/pelerinei Verlet, a umbrei de contact și a haloului pe Android (acum sunt ancorate corect la umerii și picioarele personajului)

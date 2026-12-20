@@ -2,7 +2,10 @@
 
 All notable milestones and updates for **Pixel Stride** are documented here.
 
-## [v7.0.0] — Current Stable Release ("Horizons Overhaul" — Web + Android Parity)
+## [v7.0.1] — Current Stable Release (Android Verlet Scarf & Lighting Alignment Hotfix)
+- **Android Hero Effects Alignment:** Fixed `playerY` (top-edge vs feet-edge) coordinate conversion in `GameEngine.kt` and `IllustratedEffectsRenderer.kt`, and enabled Verlet cloth stepping on the Title screen so the hero's scarf/cape, contact shadow, and lantern halo anchor cleanly at the hero's shoulders and feet instead of floating above the head.
+
+## [v7.0.0] — "Horizons Overhaul" (Web + Android Parity)
 - **Full High-Res Illustrated 2D & Modern 2D Lighting Engine (Web + Android):** Replaced the legacy 2,945-line low-res pixel-grid renderer with a modular high-DPI illustrated 2D pipeline (`src/game/render/` + `IllustratedEffectsRenderer.kt`) featuring anti-aliased articulated hero/boss/hazard/pickup rigs, flowing Verlet capes & scarves, directional sunbeams/god-rays, soft contact shadows, real-time wet-ground reflections, additive bloom halos, and cinematic foreground silhouettes.
 - **120 Hz Fixed-Timestep Tactile Physics Engine (`physics.ts` + `PhysicsEngine.kt`):** Sub-stepped deterministic physics with surface traction & momentum (`Normal`, `Wet`, `Ice`, `Snow`, `Rail`), spring-damper squash/stretch & dynamic tilt, 5-node Verlet cloth simulation, and bouncing rigid-body debris particles.
 - **Gameplay-Interactive Weather Engine (`weatherEngine.ts` + `WeatherEngine.kt`):** Smooth intensity transitions across 6 regimes (`Clear`, `Rain`, `Storm`, `Snow`, `Fog`, `Heat`) synced with live Open-Meteo wind speed & precipitation telemetry — featuring puddle Hydroplane boosts, telegraphed storm lightning strikes, wind gusts, low-friction ice glides, fog lantern beacons, thermal updrafts, and a `Physics ON / Visual Only` toggle.
