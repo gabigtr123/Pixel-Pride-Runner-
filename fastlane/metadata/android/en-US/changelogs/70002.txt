@@ -1,0 +1,3 @@
+v7.0.2:
+• Restored crisp 16-bit HD-2D pixel-art sprites, brick masonry terrain, enemies, bosses, and platforms on Web for full visual parity with Android
+• Removed sky oval blobs & jagged horizon triangles and recessed puddles/ice patches cleanly into the terrain with refined under-sprite lighting halos

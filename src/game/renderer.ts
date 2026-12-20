@@ -4,27 +4,29 @@ import {
   VIRTUAL_HEIGHT,
   VIRTUAL_WIDTH,
 } from './constants';
+import { drawIllustratedBackdrop } from './render/backdropRenderer';
 import {
-  drawForegroundSilhouettes,
-  drawIllustratedBackdrop,
-} from './render/backdropRenderer';
+  type ActiveWeather,
+  drawBestDistanceFlag,
+  drawBoss,
+  drawBossProjectiles,
+  drawGeysers,
+  drawGhostRunner,
+  drawGround,
+  drawHazards,
+  drawParticlesAndPopups,
+  drawPet,
+  drawPickups,
+  drawPixelDebris,
+  drawPlatforms,
+  drawPlayer,
+  drawWeatherSurfacePatches,
+} from './render/hd2dWorldRenderer';
 import {
-  drawGhostAndFlag,
-  drawIllustratedBossAndProjectiles,
-  drawIllustratedGeysers,
-  drawIllustratedGround,
-  drawIllustratedHazards,
-  drawIllustratedPet,
-  drawIllustratedPickups,
-  drawIllustratedPlatforms,
-  drawIllustratedPlayer,
-  drawParticlesDebrisAndPopups,
-} from './render/illustratedEntities';
-import {
-  drawContactShadows,
-  drawDynamicLightingPass,
+  drawLightningFlashOverlay,
   drawScreenPostEffects,
   drawSunbeamsAndAtmosphere,
+  drawUnderSpriteGlows,
   drawWetGroundReflections,
 } from './render/lightingRenderer';
 import { drawWeatherEffects } from './render/weatherRenderer';
@@ -128,9 +130,9 @@ function getBlendedBiome(state: GameState): BiomePalette {
 }
 
 /**
- * High-DPI Illustrated 2D & Modern Lighting Render Pipeline (v7.0 Horizons Overhaul).
- * Automatically scales to the canvas's physical pixel resolution so vector shapes,
- * lighting gradients, Verlet cloth, and HD-2D backdrops render razor-sharp on Retina/HiDPI displays.
+ * True HD-2D Hybrid Render Pipeline (v7.0.2 — Web + Android Visual Parity):
+ * - Smooth high-DPI painted WebP backdrops, volumetric weather & modern 2D lighting
+ * - Razor-sharp 16-bit pixel-art sprites, masonry ground tiles, platforms, enemies & 8 bosses
  */
 export function renderGameWorld(
   ctx: CanvasRenderingContext2D,
@@ -155,51 +157,62 @@ export function renderGameWorld(
         ? NEON_BIOME_PALETTE
         : getBlendedBiome(state);
   const nightFactor = typeof env?.nightFactor === 'number' ? env.nightFactor : 0;
+  const activeWeather: ActiveWeather =
+    env?.weatherOverride !== undefined && env.weatherOverride !== null
+      ? env.weatherOverride
+      : state.weather.current !== 'clear'
+        ? state.weather.current
+        : (biome.weather ?? null);
 
   ctx.save();
   ctx.scale(scaleX, scaleY);
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
 
   // Camera framing + trauma^2 camera shake
   ctx.save();
   ctx.translate(-view.cameraX, view.worldOffsetY);
   if (state.shakeTrauma > 0.01) {
     const mag = state.shakeTrauma * state.shakeTrauma * 6;
-    const ox = Math.sin(state.elapsed * 67) * mag;
-    const oy = Math.cos(state.elapsed * 83) * mag;
+    const ox = Math.round(Math.sin(state.elapsed * 67) * mag);
+    const oy = Math.round(Math.cos(state.elapsed * 83) * mag);
     ctx.translate(ox, oy);
   }
 
-  // 1. Backdrop, Sky, Clouds & Midground Foliage
+  // 1. High-DPI Smooth Painted HD-2D Backdrop + Sunny God-Rays
   drawIllustratedBackdrop(ctx, state, biome, view, nightFactor, winterTheme, christmasTheme, neonTheme);
-  // 2. Directional Sunbeams / God-Rays
   drawSunbeamsAndAtmosphere(ctx, state, biome, view, nightFactor);
-  // 3. Terrain, Puddles/Ice/Snowdrifts, Wet Reflections & Geysers
-  drawIllustratedGround(ctx, state, biome, view, neonTheme);
+
+  // 2. Crisp 16-Bit Pixel-Art Terrain, Masonry Bricks, Weather Surface Patches & Wet Reflections
+  ctx.imageSmoothingEnabled = false;
+  drawGround(ctx, state, biome, view, activeWeather, christmasTheme, neonTheme);
+  drawWeatherSurfacePatches(ctx, state);
   drawWetGroundReflections(ctx, state, biome, view);
-  drawIllustratedGeysers(ctx, state);
-  // 4. Platforms, Contact Shadows & Best-Distance Flag / Ghost
-  drawGhostAndFlag(ctx, state, view);
-  drawIllustratedPlatforms(ctx, state, biome, neonTheme);
-  drawContactShadows(ctx, state);
-  // 5. Pickups, Hazards, Bosses, Pet, Hero, Particles & Debris
-  drawIllustratedPickups(ctx, state);
-  drawIllustratedHazards(ctx, state, neonTheme);
-  drawIllustratedBossAndProjectiles(ctx, state);
-  drawIllustratedPet(ctx, state);
-  drawIllustratedPlayer(ctx, state);
-  drawParticlesDebrisAndPopups(ctx, state);
-  // 6. 3-Plane Weather, Lightning Bolts, Thermals & Fog
+  drawGeysers(ctx, state);
+  drawBestDistanceFlag(ctx, state, view);
+  drawPlatforms(ctx, state, biome, activeWeather, christmasTheme, neonTheme);
+
+  // 3. Soft Additive Glows UNDER Sprites (keeps pixel artwork razor-sharp on top!)
+  drawUnderSpriteGlows(ctx, state, nightFactor, neonTheme);
+
+  // 4. Crisp 16-Bit Pixel-Art Pickups, Hazards, Bosses, Ghost, Pet, Hero & Particles/Debris
+  ctx.imageSmoothingEnabled = false;
+  drawPickups(ctx, state);
+  drawHazards(ctx, state, view, christmasTheme, neonTheme);
+  drawBoss(ctx, state);
+  drawBossProjectiles(ctx, state, christmasTheme);
+  drawGhostRunner(ctx, state, view);
+  drawPet(ctx, state);
+  drawPlayer(ctx, state);
+  drawParticlesAndPopups(ctx, state, view);
+  drawPixelDebris(ctx, state);
+
+  // 5. High-DPI Smooth Weather Engine (3-Plane Rain/Splashes, Jagged Lightning, Snow, Fog, Thermals, Wind)
+  ctx.imageSmoothingEnabled = true;
   drawWeatherEffects(ctx, state, view);
-  // 7. Additive Dynamic Lighting Pass (Hero Lantern, Beacons, Lightning Flash)
-  drawDynamicLightingPass(ctx, state, view, nightFactor, neonTheme);
-  // 8. Cinematic Foreground Silhouettes
-  drawForegroundSilhouettes(ctx, state, biome, view);
+  drawLightningFlashOverlay(ctx, state, view);
 
   ctx.restore();
 
-  // 9. Screen-Space Vignette, Frost Rim, Heat Glow & Low-HP Pulse
+  // 6. Screen-Space Vignette, Frost Rim, Heat Glow & Low-HP Pulse
   drawScreenPostEffects(ctx, state, view, neonTheme);
   ctx.restore();
 }

@@ -1,0 +1,3 @@
+v7.0.2:
+• Refăcută grafica Web pe stilul HD-2D pixel-art detaliat (sprite-uri clare 16-bit, cărămizi, inamici, boși și platforme) la paritate completă cu Android
+• Eliminate ovalele din cer și triunghiurile de pe orizont; bălțile și gheața se integrează curat în teren cu iluminare modernă

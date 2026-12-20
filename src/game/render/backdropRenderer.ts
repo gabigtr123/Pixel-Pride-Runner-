@@ -3,8 +3,10 @@ import { GROUND_Y } from '../constants';
 import type { BiomePalette, GameState, RenderViewport } from '../types';
 
 /**
- * Renders the high-DPI illustrated sky, HD-2D WebP art backdrop, atmospheric parallax hills,
- * drifting volumetric clouds, and dynamic wind-swaying midground foliage.
+ * Renders the HD-2D painted WebP world backdrop cleanly at high-DPI with seamless mirrored
+ * parallax scrolling, smooth day/night atmospheric tinting, and a subtle horizon scrim so
+ * crisp 16-bit foreground sprites and hazards pop cleanly — with zero artificial sky ovals
+ * or spiky horizon artifacts.
  */
 export function drawIllustratedBackdrop(
   ctx: CanvasRenderingContext2D,
@@ -21,7 +23,7 @@ export function drawIllustratedBackdrop(
   const top = -view.worldOffsetY - 12;
   const spanH = GROUND_Y - top;
 
-  // 1. Rich multi-stop sky gradient (fallback & upper sky extension)
+  // 1. Multi-stop sky gradient (fallback & upper sky extension on ultra-tall portrait screens)
   const skyGrad = ctx.createLinearGradient(0, top, 0, GROUND_Y);
   skyGrad.addColorStop(0, biome.skyTop);
   skyGrad.addColorStop(0.55, biome.skyMid);
@@ -29,7 +31,7 @@ export function drawIllustratedBackdrop(
   ctx.fillStyle = skyGrad;
   ctx.fillRect(left, top, width, spanH);
 
-  // 2. Seamless HD-2D WebP art backdrop (smoothly filtered for rich painted look)
+  // 2. Seamless HD-2D WebP art backdrop (smoothly filtered for rich painted depth)
   const backdropId = resolveBackdropId(state, winterTheme, christmasTheme, neonTheme);
   const img = getBackdropImage(backdropId);
   if (img) {
@@ -63,92 +65,40 @@ export function drawIllustratedBackdrop(
     }
     ctx.restore();
   } else {
-    // Rich painted fallback silhouette ridges when WebP hasn't loaded yet
     drawFallbackParallaxRidges(ctx, state, biome, view, top, spanH);
   }
 
-  // 3. Soft drifting volumetric cloud wisps
-  const windDrift = state.weather.windVx * 0.12;
-  ctx.save();
-  const cloudAlpha = Math.max(0.14, 0.24 + state.weather.wetness * 0.22 + state.weather.fogDensity * 0.18);
-  for (let i = 0; i < 6; i++) {
-    const span = width + 180;
-    const speed = 10 + (i % 3) * 6 + Math.abs(windDrift);
-    const cx = left - 90 + ((((i * 117 - state.elapsed * speed) % span) + span) % span);
-    const cy = top + 28 + (i % 3) * 26;
-    const rw = 52 + (i % 3) * 24;
-    const rh = 14 + (i % 2) * 7;
-    const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, rw);
-    grad.addColorStop(0, hexToRgba(biome.cloudMain, cloudAlpha));
-    grad.addColorStop(0.65, hexToRgba(biome.cloudShadow, cloudAlpha * 0.55));
-    grad.addColorStop(1, hexToRgba(biome.cloudShadow, 0));
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, rw, rh, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-
-  // 4. Smooth Day/Night atmospheric color wash (skip for permanently vivid Christmas & Neon themes)
+  // 3. Smooth Day/Night atmospheric color wash (skip for permanently vivid Christmas & Neon themes)
   if (!christmasTheme && !neonTheme && nightFactor > 0.03) {
-    const dusk = Math.sin(nightFactor * Math.PI); // peaks at sunset/dawn (0.5)
+    const dusk = Math.sin(nightFactor * Math.PI);
     if (dusk > 0.1) {
-      ctx.fillStyle = `rgba(255, 118, 64, ${(dusk * 0.16).toFixed(3)})`;
+      ctx.fillStyle = `rgba(255, 118, 64, ${(dusk * 0.14).toFixed(3)})`;
       ctx.fillRect(left, top, width, spanH);
     }
-    ctx.fillStyle = `rgba(8, 12, 36, ${(nightFactor * 0.46).toFixed(3)})`;
+    ctx.fillStyle = `rgba(8, 12, 36, ${(nightFactor * 0.44).toFixed(3)})`;
     ctx.fillRect(left, top, width, spanH);
   }
 
-  // 5. Atmospheric horizon depth haze so foreground illustrated characters pop cleanly
-  const hazeGrad = ctx.createLinearGradient(0, GROUND_Y - 68, 0, GROUND_Y);
-  hazeGrad.addColorStop(0, 'rgba(10, 14, 30, 0)');
+  // 4. Subtle horizon contrast scrim right above GROUND_Y so pixel sprites & hazards stay razor-sharp
+  const hazeGrad = ctx.createLinearGradient(0, GROUND_Y - 56, 0, GROUND_Y);
+  hazeGrad.addColorStop(0, 'rgba(8, 12, 28, 0)');
   hazeGrad.addColorStop(
     1,
     neonTheme
-      ? 'rgba(20, 8, 48, 0.52)'
+      ? 'rgba(20, 8, 48, 0.48)'
       : state.weather.fogDensity > 0.25
-        ? `rgba(205, 224, 240, ${(0.25 + state.weather.fogDensity * 0.28).toFixed(3)})`
-        : 'rgba(10, 14, 32, 0.36)',
+        ? `rgba(205, 224, 240, ${(0.22 + state.weather.fogDensity * 0.25).toFixed(3)})`
+        : 'rgba(8, 12, 28, 0.34)',
   );
   ctx.fillStyle = hazeGrad;
-  ctx.fillRect(left, GROUND_Y - 68, width, 68);
+  ctx.fillRect(left, GROUND_Y - 56, width, 56);
 
-  // 6. Animated wind-swaying midground foliage silhouettes right behind the track
-  drawSwayingHorizonFoliage(ctx, state, biome, view, neonTheme);
-}
-
-/**
- * Draws fast-scrolling blurred/dark foreground silhouettes at the bottom edge for cinematic depth.
- */
-export function drawForegroundSilhouettes(
-  ctx: CanvasRenderingContext2D,
-  state: GameState,
-  biome: BiomePalette,
-  view: RenderViewport,
-): void {
-  const left = view.cameraX - 24;
-  const right = view.cameraX + view.width + 24;
-  const scroll = state.worldScroll * 1.48;
-  const sway = Math.sin(state.elapsed * 3.4) * (2.5 + Math.abs(state.weather.windVx) * 0.08) + state.weather.windVx * 0.06;
-  const spacing = 110;
-  const firstIdx = Math.floor((left + scroll) / spacing) - 1;
-  const lastIdx = Math.ceil((right + scroll) / spacing) + 1;
-
-  ctx.save();
-  ctx.fillStyle = hexToRgba(biome.dirtDark, 0.55);
-  for (let idx = firstIdx; idx <= lastIdx; idx++) {
-    const x = idx * spacing - scroll;
-    const h = 14 + (Math.abs(idx * 37) % 14);
-    const yBase = view.height - view.worldOffsetY + 4;
-    ctx.beginPath();
-    ctx.moveTo(x - 16, yBase);
-    ctx.quadraticCurveTo(x - 4 + sway * 0.6, yBase - h, x + 2 + sway, yBase - h - 4);
-    ctx.quadraticCurveTo(x + 12 + sway * 0.5, yBase - h * 0.6, x + 18, yBase);
-    ctx.closePath();
-    ctx.fill();
+  // Subtle Neon horizon pulse line
+  if (neonTheme) {
+    const pulse = 0.08 + 0.06 * Math.sin(state.elapsed * 3.2);
+    ctx.fillStyle = `rgba(0, 245, 255, ${pulse.toFixed(3)})`;
+    ctx.fillRect(left, GROUND_Y - 10, width, 10);
   }
-  ctx.restore();
 }
 
 function drawFallbackParallaxRidges(
@@ -162,19 +112,17 @@ function drawFallbackParallaxRidges(
   const left = view.cameraX - 16;
   const width = view.width + 32;
 
-  // Celestial orb with soft halo
   const cx = view.cameraX + view.width * 0.76;
   const cy = top + Math.min(72, spanH * 0.28);
-  const halo = ctx.createRadialGradient(cx, cy, 4, cx, cy, 44);
+  const halo = ctx.createRadialGradient(cx, cy, 4, cx, cy, 40);
   halo.addColorStop(0, biome.celestialColor);
-  halo.addColorStop(0.35, hexToRgba(biome.celestialColor, 0.35));
+  halo.addColorStop(0.35, hexToRgba(biome.celestialColor, 0.3));
   halo.addColorStop(1, hexToRgba(biome.celestialColor, 0));
   ctx.fillStyle = halo;
   ctx.beginPath();
-  ctx.arc(cx, cy, 44, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 40, 0, Math.PI * 2);
   ctx.fill();
 
-  // Far mountain curve
   const farScroll = state.worldScroll * 0.12;
   ctx.fillStyle = biome.farMountain;
   ctx.beginPath();
@@ -188,7 +136,6 @@ function drawFallbackParallaxRidges(
   ctx.closePath();
   ctx.fill();
 
-  // Near rolling hill curve
   const nearScroll = state.worldScroll * 0.28;
   ctx.fillStyle = biome.nearHill;
   ctx.beginPath();
@@ -201,37 +148,6 @@ function drawFallbackParallaxRidges(
   ctx.lineTo(left + width + 18, GROUND_Y);
   ctx.closePath();
   ctx.fill();
-}
-
-function drawSwayingHorizonFoliage(
-  ctx: CanvasRenderingContext2D,
-  state: GameState,
-  biome: BiomePalette,
-  view: RenderViewport,
-  neonTheme: boolean,
-): void {
-  const left = view.cameraX - 16;
-  const right = view.cameraX + view.width + 16;
-  const scroll = state.worldScroll * 0.55;
-  const spacing = 32;
-  const first = Math.floor((left + scroll) / spacing) - 1;
-  const last = Math.ceil((right + scroll) / spacing) + 1;
-  const windBend = state.weather.windVx * 0.08;
-
-  ctx.save();
-  ctx.fillStyle = neonTheme ? 'rgba(0, 245, 255, 0.22)' : hexToRgba(biome.nearHill, 0.65);
-  for (let i = first; i <= last; i++) {
-    const x = i * spacing - scroll;
-    const h = 7 + (Math.abs(i * 19) % 10);
-    const sway = Math.sin(state.elapsed * 4.2 + i * 0.9) * 2.2 + windBend;
-    ctx.beginPath();
-    ctx.moveTo(x - 4, GROUND_Y);
-    ctx.quadraticCurveTo(x + sway * 0.5, GROUND_Y - h * 0.7, x + sway, GROUND_Y - h);
-    ctx.quadraticCurveTo(x + 3 + sway * 0.4, GROUND_Y - h * 0.5, x + 5, GROUND_Y);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.restore();
 }
 
 export function hexToRgba(hex: string, alpha: number): string {

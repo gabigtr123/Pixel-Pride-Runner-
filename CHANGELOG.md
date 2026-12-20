@@ -2,7 +2,11 @@
 
 All notable milestones and updates for **Pixel Stride** are documented here.
 
-## [v7.0.1] — Current Stable Release (Android Verlet Scarf & Lighting Alignment Hotfix)
+## [v7.0.2] — Current Stable Release (HD-2D Web Visual Parity Overhaul)
+- **Crisp 16-Bit HD-2D Sprites & Masonry on Web (`hd2dWorldRenderer.ts`):** Restored all hand-crafted 16-bit heroes, custom hero outfits, hats/wings/jetpacks, pets, enemies, 8 bosses, brick-masonry terrain, and detailed platforms rendered razor-sharp (`imageSmoothingEnabled = false`) over the high-DPI painted WebP backdrops — achieving full visual parity with Android.
+- **Clean Atmosphere & Recessed Surface Patches:** Removed blurry oval sky clouds and spiky horizon triangles from `backdropRenderer.ts`, recessed interactive rain puddles and ice patches cleanly into the top ground lip, and moved radial glow halos beneath sprites in `lightingRenderer.ts` so coins, pickups, and heroes stay crystal-clear.
+
+## [v7.0.1] — Android Verlet Scarf & Lighting Alignment Hotfix
 - **Android Hero Effects Alignment:** Fixed `playerY` (top-edge vs feet-edge) coordinate conversion in `GameEngine.kt` and `IllustratedEffectsRenderer.kt`, and enabled Verlet cloth stepping on the Title screen so the hero's scarf/cape, contact shadow, and lantern halo anchor cleanly at the hero's shoulders and feet instead of floating above the head.
 
 ## [v7.0.0] — "Horizons Overhaul" (Web + Android Parity)
