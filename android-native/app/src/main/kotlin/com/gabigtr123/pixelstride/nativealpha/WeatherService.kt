@@ -33,13 +33,15 @@ data class LiveWeatherResult(
     val temperatureC: Int,
     val isDay: Boolean,
     val locationLabel: String,
+    val windSpeedKmh: Float? = null,
+    val precipitationMm: Float? = null,
 )
 
 object WeatherService {
     private const val MAX_RESPONSE_BYTES = 64 * 1024
     private const val FAST_CACHE_MAX_AGE_NS = 10L * 60L * 1_000_000_000L // 10 minutes
     private const val FALLBACK_CACHE_MAX_AGE_NS = 2L * 60L * 60L * 1_000_000_000L // 2 hours
-    private const val USER_AGENT = "PixelStride-Android/1.0 (+https://github.com/gabigtr123/Pixel-Pride-Runner-)"
+    private const val USER_AGENT = "PixelStride-Android/7.0 (+https://github.com/gabigtr123/Pixel-Pride-Runner-)"
 
     private val ioExecutor = Executors.newFixedThreadPool(2) { r ->
         Thread(r, "PixelStride-WeatherIO").apply { isDaemon = true }
@@ -63,11 +65,12 @@ object WeatherService {
         PresetCity("Paris", "PARIS", 48.8566, 2.3522),
     )
 
-    fun mapWmoCode(code: Int): WeatherCondition = when {
+    fun mapWmoCode(code: Int, temperatureC: Int? = null): WeatherCondition = when {
         code == 45 || code == 48 -> WeatherCondition.FOG
         code in 95..99 -> WeatherCondition.STORM
         code in 71..77 || code in 85..86 -> WeatherCondition.SNOW
         code in 51..67 || code in 80..82 -> WeatherCondition.RAIN
+        temperatureC != null && temperatureC >= 33 && code <= 2 -> WeatherCondition.HEAT
         else -> WeatherCondition.CLEAR
     }
 
@@ -127,7 +130,7 @@ object WeatherService {
             try {
                 val urlStr = String.format(
                     Locale.US,
-                    "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=weather_code,temperature_2m,is_day",
+                    "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=weather_code,temperature_2m,is_day,wind_speed_10m,precipitation",
                     lat,
                     lon,
                 )
@@ -195,11 +198,15 @@ object WeatherService {
         } else {
             true
         }
+        val windRaw = current.optDouble("wind_speed_10m", Double.NaN)
+        val precipRaw = current.optDouble("precipitation", Double.NaN)
         return LiveWeatherResult(
-            condition = mapWmoCode(wmo),
+            condition = mapWmoCode(wmo, temp),
             temperatureC = temp,
             isDay = isDay,
             locationLabel = label.uppercase(Locale.US),
+            windSpeedKmh = if (windRaw.isFinite()) windRaw.toFloat() else null,
+            precipitationMm = if (precipRaw.isFinite()) precipRaw.toFloat() else null,
         )
     }
 

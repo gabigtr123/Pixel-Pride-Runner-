@@ -139,6 +139,8 @@ export type AudioEvent =
   | { type: 'starCoin'; count: number }
   | { type: 'grind' }
   | { type: 'wind'; direction: -1 | 1 }
+  | { type: 'thunder' }
+  | { type: 'splash' }
   | { type: 'victory' }
   | { type: 'powerup'; kind: 'shield' | 'heart' | 'magnet' | 'doubleScore' | 'slowMo' | 'turboDash' }
   | { type: 'stomp' }
@@ -158,16 +160,96 @@ export interface InputFrame {
   dashJustPressed?: boolean;
 }
 
+export type SurfaceType = 'normal' | 'wet' | 'ice' | 'snow' | 'rail';
+
+export type WeatherRegime = 'clear' | 'rain' | 'storm' | 'snow' | 'fog' | 'heat';
+
+export interface ClothNode {
+  x: number;
+  y: number;
+  prevX: number;
+  prevY: number;
+}
+
+export interface DebrisParticle {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  rotation: number;
+  vRot: number;
+  restitution: number;
+  color: string;
+  accentColor: string;
+  life: number;
+  maxLife: number;
+  shape: 'shard' | 'droplet' | 'spark' | 'leaf';
+}
+
+export interface SurfacePatch {
+  id: number;
+  kind: 'puddle' | 'ice' | 'snowdrift';
+  x: number;
+  width: number;
+  splashTimer: number;
+}
+
+export interface LightningStrike {
+  id: number;
+  x: number;
+  telegraphTimer: number;
+  strikeTimer: number;
+  active: boolean;
+  resolved: boolean;
+  seed: number;
+}
+
+export interface ThermalUpdraft {
+  id: number;
+  x: number;
+  width: number;
+  height: number;
+  phase: number;
+}
+
+export interface WeatherRuntimeState {
+  current: WeatherRegime;
+  target: WeatherRegime;
+  intensity: number; // 0..1 smooth atmospheric intensity
+  physicsEnabled: boolean;
+  windVx: number; // pixels/sec horizontal wind vector (negative = headwind, positive = tailwind)
+  targetWindVx: number;
+  gustTimer: number;
+  wetness: number; // 0..1 ground wetness & reflection intensity
+  snowAccumulation: number; // 0..1 snow cover on ground/platforms
+  fogDensity: number; // 0..1 volumetric fog density
+  heatShimmer: number; // 0..1 heat haze & ember intensity
+  lightningFlash: number; // 0..1 screen-wide lightning illumination flash
+  lightningCooldown: number;
+  patchCooldown: number;
+  thermalCooldown: number;
+  hydroplaneTimer: number;
+  liveWindKmh: number | null;
+  livePrecipMm: number | null;
+  puddlesAndPatches: SurfacePatch[];
+  lightningStrikes: LightningStrike[];
+  thermals: ThermalUpdraft[];
+}
+
 export interface PlayerState {
   x: number;
   y: number; // bottom Y coordinate (feet)
   vy: number;
+  vxImpulse: number; // transient horizontal momentum impulse (hydroplane, knockback, wind burst)
   width: number;
   height: number;
   standHeight: number;
   duckHeight: number;
   onGround: boolean;
   onPlatform: boolean;
+  surface: SurfaceType;
   isDucking: boolean;
   jumpsRemaining: number;
   maxJumps: number;
@@ -190,6 +272,11 @@ export interface PlayerState {
   trailTimer: number;
   scaleX: number;
   scaleY: number;
+  scaleVx: number;
+  scaleVy: number;
+  tiltAngle: number;
+  tiltVelocity: number;
+  cloth: ClothNode[];
   runCycleDist: number;
   slideDustTimer: number;
   koActive: boolean;
@@ -405,6 +492,10 @@ export interface HudSnapshot {
   ghostState: GhostSample | null;
   ghostSplitMeters: number | null;
   ghostBeaten: boolean;
+  weatherRegime: WeatherRegime;
+  weatherIntensity: number;
+  playerSurface: SurfaceType;
+  hydroplaneActive: boolean;
   finalRun: RunSnapshot | null;
 }
 
@@ -471,6 +562,7 @@ export interface GameState {
   powerupCooldownReduction: number;
   elapsed: number;
   runTime: number;
+  physicsAccumulator: number;
   distance: number; // meters-like unit
   bestDistance: number;
   runStartBestDistance: number;
@@ -501,11 +593,14 @@ export interface GameState {
   coinArcCooldown: number;
   powerupCooldown: number;
   player: PlayerState;
+  weather: WeatherRuntimeState;
   platforms: PlatformEntity[];
   hazards: HazardEntity[];
   pickups: PickupEntity[];
   particles: Particle[];
   particleCursor: number;
+  debris: DebrisParticle[];
+  debrisCursor: number;
   floatingTexts: FloatingText[];
   textCursor: number;
   audioQueue: AudioEvent[];

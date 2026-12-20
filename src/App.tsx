@@ -1,14 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { CommandHubModal, type CommandHubTab } from './components/CommandHubModal';
 import { CreatorModal } from './components/CreatorModal';
-import { DailyModal } from './components/DailyModal';
 import { GameHud } from './components/GameHud';
 import { PerkDraftModal } from './components/PerkDraftModal';
-import { ShopModal, type ShopTab } from './components/ShopModal';
 import { StatusModal } from './components/StatusModal';
 import { TitleOverlay } from './components/TitleOverlay';
-import { TrophyModal } from './components/TrophyModal';
-import { WeatherModal } from './components/WeatherModal';
-import { WorldMapModal } from './components/WorldMapModal';
 import {
   claimAchievementReward,
   createDefaultAchievementsState,
@@ -37,6 +33,7 @@ import {
   CHARACTER_STORAGE_KEY,
   MODE_BEST_SCORES_STORAGE_KEY,
   MUTED_STORAGE_KEY,
+  RENDER_SCALE,
 } from './game/constants';
 import {
   createDefaultCreatorState,
@@ -93,8 +90,6 @@ import {
 import { getRenderViewport, renderGameWorld } from './game/renderer';
 import {
   addCoinsToBank,
-  buyBooster,
-  buyExtraGadgetSlot,
   buyHeroCharacter,
   buyOrEquipCape,
   buyOrEquipHat,
@@ -108,11 +103,9 @@ import {
   loadShopState,
   recordLeaderboardRun,
   saveShopState,
-  toggleArmBooster,
   type ShopState,
 } from './game/shop';
 import type {
-  BoosterId,
   CapeId,
   CharacterId,
   CustomCharacterConfig,
@@ -424,26 +417,19 @@ export default function App() {
   );
   const jukeboxTrackRef = useRef<MusicTrackId>(jukeboxTrack);
   jukeboxTrackRef.current = jukeboxTrack;
-  const [ghostCodes, setGhostCodes] = useState<Record<string, string>>(() =>
+  const [, setGhostCodes] = useState<Record<string, string>>(() =>
     typeof window !== 'undefined' ? loadAllGhostCodes() : {},
   );
-  const [dailyOpen, setDailyOpen] = useState(false);
-  const [shopOpen, setShopOpen] = useState(false);
-  const [shopInitialTab, setShopInitialTab] = useState<ShopTab>('gear');
-  const [trophyOpen, setTrophyOpen] = useState(false);
+  const [hubOpen, setHubOpen] = useState(false);
+  const [hubTab, setHubTab] = useState<CommandHubTab>('play');
   const [creatorOpen, setCreatorOpen] = useState(false);
-  const [weatherOpen, setWeatherOpen] = useState(false);
-  const [worldMapOpen, setWorldMapOpen] = useState(false);
   const [runCardOpen, setRunCardOpen] = useState(false);
+  const openHub = useCallback((tab: CommandHubTab) => {
+    setHubTab(tab);
+    setHubOpen(true);
+  }, []);
   const modalOpenRef = useRef(false);
-  modalOpenRef.current =
-    dailyOpen ||
-    shopOpen ||
-    trophyOpen ||
-    creatorOpen ||
-    weatherOpen ||
-    worldMapOpen ||
-    runCardOpen;
+  modalOpenRef.current = hubOpen || creatorOpen || runCardOpen;
   const [newlyCompletedMissions, setNewlyCompletedMissions] = useState<DailyMission[]>([]);
   const [newlyUnlockedCosmetics, setNewlyUnlockedCosmetics] = useState<ColorOption[]>([]);
   const [newlyUnlockedTrophies, setNewlyUnlockedTrophies] = useState<AchievementDef[]>([]);
@@ -652,10 +638,9 @@ export default function App() {
     });
   }, []);
 
-  const handleOpenShop = useCallback((initialTab: ShopTab = 'gear') => {
-    setShopInitialTab(initialTab);
-    setShopOpen(true);
-  }, []);
+  const handleOpenShop = useCallback(() => {
+    openHub('heroes');
+  }, [openHub]);
 
   const handleSelectJukeboxTrack = useCallback((track: MusicTrackId) => {
     jukeboxTrackRef.current = track;
@@ -667,12 +652,8 @@ export default function App() {
   const prepareCommonRunLaunch = useCallback(
     (mode: GameMode) => {
       clearHeldInputs();
-      setDailyOpen(false);
-      setShopOpen(false);
-      setTrophyOpen(false);
+      setHubOpen(false);
       setCreatorOpen(false);
-      setWeatherOpen(false);
-      setWorldMapOpen(false);
       setRunCardOpen(false);
       setNewlyCompletedMissions([]);
       setNewlyUnlockedCosmetics([]);
@@ -814,7 +795,7 @@ export default function App() {
   const handleStartOrRestart = useCallback(() => {
     const curr = stateRef.current;
     if (curr?.phase === 'title' && gameModeRef.current === 'odyssey') {
-      setWorldMapOpen(true);
+      openHub('play');
       return;
     }
     if (curr && curr.phase !== 'title' && curr.activeChallenge) {
@@ -1004,39 +985,6 @@ export default function App() {
     }
   }, []);
 
-  const handleBuyExtraGadgetSlot = useCallback(() => {
-    const next = buyExtraGadgetSlot(shopRef.current);
-    if (next !== shopRef.current) {
-      shopRef.current = next;
-      setShop(next);
-      saveShopState(next);
-      syncShopAchievements(next);
-      audioRef.current?.playEvents([{ type: 'powerup', kind: 'shield' }]);
-      triggerHaptic('mission');
-    }
-  }, [syncShopAchievements]);
-
-  const handleBuyBooster = useCallback((id: BoosterId) => {
-    const next = buyBooster(shopRef.current, id);
-    if (next !== shopRef.current) {
-      shopRef.current = next;
-      setShop(next);
-      saveShopState(next);
-      audioRef.current?.playEvents([{ type: 'coin', combo: 4 }]);
-      triggerHaptic('powerup');
-    }
-  }, []);
-
-  const handleToggleArmBooster = useCallback((id: BoosterId) => {
-    const next = toggleArmBooster(shopRef.current, id);
-    if (next !== shopRef.current) {
-      shopRef.current = next;
-      setShop(next);
-      saveShopState(next);
-      audioRef.current?.playEvents([{ type: 'coin', combo: 1 }]);
-    }
-  }, []);
-
   const handleSelectGameMode = useCallback((mode: GameMode) => {
     gameModeRef.current = mode;
     setGameMode(mode);
@@ -1178,12 +1126,8 @@ export default function App() {
       if (modalOpenRef.current) {
         if (e.code === 'Escape') {
           e.preventDefault();
-          setDailyOpen(false);
-          setShopOpen(false);
-          setTrophyOpen(false);
+          setHubOpen(false);
           setCreatorOpen(false);
-          setWeatherOpen(false);
-          setWorldMapOpen(false);
           setRunCardOpen(false);
         }
         return;
@@ -1311,12 +1255,15 @@ export default function App() {
 
     const syncCanvasSize = (mode: OrientationMode) => {
       const vp = getRenderViewport(mode, window.innerWidth, window.innerHeight);
-      if (canvas.width !== vp.width || canvas.height !== vp.height) {
-        canvas.width = vp.width;
-        canvas.height = vp.height;
+      const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+      const targetW = Math.round(vp.width * RENDER_SCALE * dpr);
+      const targetH = Math.round(vp.height * RENDER_SCALE * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
       }
       document.body.dataset.orientation = mode;
-      return `${mode}:${vp.width}x${vp.height}`;
+      return `${mode}:${targetW}x${targetH}`;
     };
 
     syncCanvasSize(orientationRef.current);
@@ -1436,7 +1383,14 @@ export default function App() {
           inp.duckQueued = false;
           inp.dashQueued = false;
 
-          stepSimulation(st, rawDt, inputFrame, runRngRef.current);
+          const wSettings = weatherRef.current;
+          const overrideWeather = getEffectiveWeather(wSettings);
+          stepSimulation(st, rawDt, inputFrame, runRngRef.current, {
+            targetRegime: overrideWeather ?? undefined,
+            physicsEnabled: wSettings.weatherPhysicsEnabled,
+            liveWindKmh: wSettings.windSpeedKmh,
+            livePrecipMm: wSettings.precipitationMm,
+          });
           audio.setBossMode(Boolean(st.boss));
           audio.setOmegaBossMode(st.boss?.kind === 'omega');
           audio.setChristmasMode(weatherRef.current.theme === 'christmas');
@@ -1715,7 +1669,7 @@ export default function App() {
           onPointerMove={handleCanvasPointerMove}
           onPointerUp={handleCanvasPointerUp}
           onPointerCancel={handleCanvasPointerUp}
-          className="pixel-canvas w-full h-full object-fill touch-none select-none"
+          className="w-full h-full object-fill touch-none select-none"
         />
       </div>
 
@@ -1745,12 +1699,12 @@ export default function App() {
           onSelectJukeboxTrack={handleSelectJukeboxTrack}
           onStartChallenge={handleStartChallenge}
           onStartGhost={handleStartGhost}
-          onOpenWorldMap={() => setWorldMapOpen(true)}
-          onOpenDaily={() => setDailyOpen(true)}
+          onOpenWorldMap={() => openHub('play')}
+          onOpenDaily={() => openHub('play')}
           onOpenShop={handleOpenShop}
-          onOpenTrophy={() => setTrophyOpen(true)}
+          onOpenTrophy={() => openHub('heroes')}
           onOpenCreator={() => setCreatorOpen(true)}
-          onOpenWeather={() => setWeatherOpen(true)}
+          onOpenWeather={() => openHub('weather')}
           onStart={handleStartOrRestart}
           onToggleMute={handleToggleMute}
         />
@@ -1801,61 +1755,45 @@ export default function App() {
         totalMissions={daily.missions.length}
         runCardOpen={runCardOpen}
         onRunCardOpenChange={setRunCardOpen}
-        onOpenDaily={() => setDailyOpen(true)}
-        onOpenTrophy={() => setTrophyOpen(true)}
-        onOpenWorldMap={() => setWorldMapOpen(true)}
+        onOpenDaily={() => openHub('play')}
+        onOpenTrophy={() => openHub('heroes')}
+        onOpenWorldMap={() => openHub('play')}
         onNextOdysseyStage={handleNextOdysseyStage}
         onResume={handleTogglePause}
         onRestart={handleStartOrRestart}
         onTitle={handleReturnToTitle}
       />
 
-      <WorldMapModal
-        open={worldMapOpen}
-        progress={odysseyProgress}
-        remix={odysseyRemix}
-        ghostCodes={ghostCodes}
-        onToggleRemix={setOdysseyRemix}
-        onSelectStage={handleStartOdysseyStage}
-        onClose={() => setWorldMapOpen(false)}
-      />
-
-      <DailyModal
-        open={dailyOpen}
+      <CommandHubModal
+        open={hubOpen}
+        activeTab={hubTab}
+        onTabChange={setHubTab}
+        onClose={() => setHubOpen(false)}
+        gameMode={gameMode}
+        onSelectGameMode={handleSelectGameMode}
+        odysseyProgress={odysseyProgress}
+        odysseyRemix={odysseyRemix}
+        onToggleOdysseyRemix={setOdysseyRemix}
+        onSelectOdysseyStage={(stage) => handleStartOdysseyStage(stage, odysseyRemix)}
         daily={daily}
-        onClaim={handleClaimDaily}
-        onClose={() => setDailyOpen(false)}
-      />
-
-      <ShopModal
-        open={shopOpen}
-        initialTab={shopInitialTab}
+        onClaimDaily={handleClaimDaily}
         shop={shop}
-        customCharacter={creator.config}
         activeCharacterId={hud.characterId}
+        onSelectHero={handleSelectCharacter}
         onBuyHero={handleBuyHero}
-        onEquipHero={handleSelectCharacter}
         onBuyUpgrade={handleBuyUpgrade}
-        onSelectTrail={handleSelectTrail}
         onSelectHat={handleSelectHat}
         onSelectCape={handleSelectCape}
         onSelectPet={handleSelectPet}
+        onSelectTrail={handleSelectTrail}
         onBuyOrToggleGadget={handleBuyOrToggleGadget}
-        onBuyExtraGadgetSlot={handleBuyExtraGadgetSlot}
-        onBuyBooster={handleBuyBooster}
-        onToggleArmBooster={handleToggleArmBooster}
-        onClose={() => setShopOpen(false)}
+        achievements={achievements}
+        onClaimAchievement={handleClaimAchievement}
+        weather={weather}
+        onWeatherChange={handleWeatherChange}
+        jukeboxTrack={jukeboxTrack}
+        onSelectJukeboxTrack={handleSelectJukeboxTrack}
       />
-
-      {trophyOpen && (
-        <TrophyModal
-          achievements={achievements}
-          coinsBank={shop.coinsBank}
-          odysseyStars={odysseyTotalStars}
-          onClaim={handleClaimAchievement}
-          onClose={() => setTrophyOpen(false)}
-        />
-      )}
 
       <CreatorModal
         open={creatorOpen}
@@ -1865,13 +1803,6 @@ export default function App() {
         onChange={handleCreatorChange}
         onSaveAndUse={handleSaveCustomHero}
         onClose={() => setCreatorOpen(false)}
-      />
-
-      <WeatherModal
-        open={weatherOpen}
-        settings={weather}
-        onChange={handleWeatherChange}
-        onClose={() => setWeatherOpen(false)}
       />
     </main>
   );

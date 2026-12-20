@@ -2,7 +2,7 @@ import { DAY_NIGHT_CYCLE_SECONDS } from './constants';
 import type { BiomePalette } from './types';
 
 export type ThemeMode = 'classic' | 'winter' | 'christmas' | 'neon';
-export type WeatherCondition = 'clear' | 'rain' | 'storm' | 'snow' | 'fog';
+export type WeatherCondition = 'clear' | 'rain' | 'storm' | 'snow' | 'fog' | 'heat';
 export type WeatherSource = 'biome' | 'live' | 'manual';
 export type TimeOfDayMode = 'auto' | 'day' | 'night';
 
@@ -11,10 +11,13 @@ export interface WeatherSettings {
   timeOfDay: TimeOfDayMode;
   source: WeatherSource;
   manualWeather: WeatherCondition;
+  weatherPhysicsEnabled: boolean;
   liveWeather: WeatherCondition | null;
   liveIsDay: boolean | null;
   locationName: string;
   temperatureC: number | null;
+  windSpeedKmh: number | null;
+  precipitationMm: number | null;
   latitude: number | null;
   longitude: number | null;
   lastSyncedAt: number | null;
@@ -107,11 +110,14 @@ export function createDefaultWeatherSettings(): WeatherSettings {
     theme: 'classic',
     timeOfDay: 'auto',
     source: 'biome',
-    manualWeather: 'snow',
+    manualWeather: 'rain',
+    weatherPhysicsEnabled: true,
     liveWeather: null,
     liveIsDay: null,
     locationName: '',
     temperatureC: null,
+    windSpeedKmh: null,
+    precipitationMm: null,
     latitude: null,
     longitude: null,
     lastSyncedAt: null,
@@ -132,9 +138,9 @@ export function computeNightFactor(settings: WeatherSettings, elapsedSeconds: nu
 }
 
 /**
- * Maps WMO Weather interpretation codes (Open-Meteo) to 5 pixel-art weather types.
+ * Maps WMO Weather interpretation codes (Open-Meteo) to 6 weather regimes.
  */
-export function mapWmoCodeToWeather(code: number): WeatherCondition {
+export function mapWmoCodeToWeather(code: number, temperatureC?: number): WeatherCondition {
   if (code === 45 || code === 48) return 'fog';
   if (code >= 95 && code <= 99) return 'storm';
   if ((code >= 71 && code <= 77) || code === 85 || code === 86) return 'snow';
@@ -143,6 +149,9 @@ export function mapWmoCodeToWeather(code: number): WeatherCondition {
     (code >= 80 && code <= 82)
   ) {
     return 'rain';
+  }
+  if (typeof temperatureC === 'number' && temperatureC >= 33 && code <= 2) {
+    return 'heat';
   }
   return 'clear';
 }
@@ -157,6 +166,8 @@ export function getWeatherEmoji(weather: WeatherCondition): string {
       return '⛈️';
     case 'fog':
       return '🌫️';
+    case 'heat':
+      return '🔥';
     default:
       return '☀️';
   }
@@ -193,24 +204,46 @@ export async function fetchLiveWeather(
   latitude: number,
   longitude: number,
   signal?: AbortSignal,
-): Promise<{ weather: WeatherCondition; temperatureC: number; isDay: boolean }> {
+): Promise<{
+  weather: WeatherCondition;
+  temperatureC: number;
+  isDay: boolean;
+  windSpeedKmh: number;
+  precipitationMm: number;
+}> {
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(latitude.toFixed(4))}` +
-    `&longitude=${encodeURIComponent(longitude.toFixed(4))}&current=weather_code,temperature_2m,is_day`;
+    `&longitude=${encodeURIComponent(longitude.toFixed(4))}&current=weather_code,temperature_2m,is_day,wind_speed_10m,precipitation`;
   const res = await fetchWithTimeout(url, signal);
   if (!res.ok) {
     throw new Error(`Weather API error (${res.status})`);
   }
   const data = (await res.json()) as {
-    current?: { weather_code?: number; temperature_2m?: number; is_day?: number };
+    current?: {
+      weather_code?: number;
+      temperature_2m?: number;
+      is_day?: number;
+      wind_speed_10m?: number;
+      precipitation?: number;
+    };
   };
   const code = typeof data.current?.weather_code === 'number' ? data.current.weather_code : 0;
   const temp = typeof data.current?.temperature_2m === 'number' ? Math.round(data.current.temperature_2m) : 0;
   const isDay = data.current?.is_day !== 0;
+  const windSpeedKmh =
+    typeof data.current?.wind_speed_10m === 'number' && Number.isFinite(data.current.wind_speed_10m)
+      ? Math.round(data.current.wind_speed_10m)
+      : 0;
+  const precipitationMm =
+    typeof data.current?.precipitation === 'number' && Number.isFinite(data.current.precipitation)
+      ? Math.round(data.current.precipitation * 10) / 10
+      : 0;
   return {
-    weather: mapWmoCodeToWeather(code),
+    weather: mapWmoCodeToWeather(code, temp),
     temperatureC: temp,
     isDay,
+    windSpeedKmh,
+    precipitationMm,
   };
 }
 
@@ -293,7 +326,7 @@ export function loadWeatherSettings(): WeatherSettings {
     const parsed = JSON.parse(raw) as Partial<WeatherSettings>;
     const def = createDefaultWeatherSettings();
     const validWeather = (v: unknown): v is WeatherCondition =>
-      v === 'clear' || v === 'rain' || v === 'storm' || v === 'snow' || v === 'fog';
+      v === 'clear' || v === 'rain' || v === 'storm' || v === 'snow' || v === 'fog' || v === 'heat';
     return {
       theme:
         parsed.theme === 'christmas'
@@ -307,12 +340,22 @@ export function loadWeatherSettings(): WeatherSettings {
         parsed.timeOfDay === 'day' || parsed.timeOfDay === 'night' ? parsed.timeOfDay : 'auto',
       source: parsed.source === 'live' || parsed.source === 'manual' ? parsed.source : 'biome',
       manualWeather: validWeather(parsed.manualWeather) ? parsed.manualWeather : def.manualWeather,
+      weatherPhysicsEnabled:
+        typeof parsed.weatherPhysicsEnabled === 'boolean' ? parsed.weatherPhysicsEnabled : true,
       liveWeather: validWeather(parsed.liveWeather) ? parsed.liveWeather : null,
       liveIsDay: typeof parsed.liveIsDay === 'boolean' ? parsed.liveIsDay : null,
       locationName: typeof parsed.locationName === 'string' ? parsed.locationName.slice(0, 32) : '',
       temperatureC:
         typeof parsed.temperatureC === 'number' && Number.isFinite(parsed.temperatureC)
           ? Math.round(parsed.temperatureC)
+          : null,
+      windSpeedKmh:
+        typeof parsed.windSpeedKmh === 'number' && Number.isFinite(parsed.windSpeedKmh)
+          ? Math.round(parsed.windSpeedKmh)
+          : null,
+      precipitationMm:
+        typeof parsed.precipitationMm === 'number' && Number.isFinite(parsed.precipitationMm)
+          ? Math.round(parsed.precipitationMm * 10) / 10
           : null,
       latitude:
         typeof parsed.latitude === 'number' && Number.isFinite(parsed.latitude) ? parsed.latitude : null,

@@ -229,6 +229,8 @@ class GameEngine(private val feedback: EngineFeedback) {
     var hitstopTimer: Float = 0f
     var playerScaleX: Float = 1f
     var playerScaleY: Float = 1f
+    val physicsEngine: PhysicsEngine = PhysicsEngine()
+    val weatherEngine: WeatherEngine = WeatherEngine()
     var holdingJump: Boolean = false
     var themeMode: ThemeMode = ThemeMode.CLASSIC
         set(value) {
@@ -407,6 +409,7 @@ class GameEngine(private val feedback: EngineFeedback) {
     fun currentBiome(): BiomePalette = when (themeMode) {
         ThemeMode.CHRISTMAS -> CHRISTMAS_BIOME_PALETTE
         ThemeMode.WINTER -> WINTER_BIOME_PALETTE
+        ThemeMode.NEON -> BIOMES[6]
         ThemeMode.CLASSIC -> BIOMES[zoneIndex % BIOMES.size]
     }
 
@@ -1154,12 +1157,53 @@ class GameEngine(private val feedback: EngineFeedback) {
             slowMoTimer > 0f -> baseSpeed * SLOW_MO_SPEED_MULT
             else -> baseSpeed
         } + dashBoost
+        // v7.0 Spring-damper body dynamics, Verlet cloth, debris, and interactive weather step
+        physicsEngine.surface = weatherEngine.resolveSurface(playerX + playerWidth * 0.5f, onGround, grinding)
+        val wxRes = weatherEngine.step(
+            dt = dt,
+            scrollDx = currentSpeed * dt,
+            targetRegime = effectiveWeather(),
+            isPlaying = true,
+            runTime = elapsed,
+            worldWidth = worldWidth,
+            groundY = groundY,
+            playerX = playerX,
+            playerY = playerBottom,
+            playerWidth = playerWidth,
+            onGround = onGround,
+            onPlatform = onPlatform,
+            isDucking = ducking,
+            physics = physicsEngine,
+        )
+        if (wxRes.inThermalUpdraft && dashTimer <= 0f) {
+            playerVy = max(WeatherEngine.THERMAL_MAX_UP_VY, playerVy - WeatherEngine.THERMAL_LIFT * dt)
+        }
+        if (wxRes.lightningHitPlayer) {
+            damagePlayer()
+        }
+        physicsEngine.stepBodyDynamics(
+            playerX = playerX,
+            playerY = playerBottom,
+            playerHeight = playerHeight,
+            playerVy = playerVy,
+            speed = currentSpeed,
+            windVx = weatherEngine.windVx,
+            elapsed = elapsed,
+            onGround = onGround,
+            isDucking = ducking,
+            isDashing = dashTimer > 0f,
+            groundY = groundY,
+            dt = dt,
+        )
+        physicsEngine.stepDebris(weatherEngine.windVx, groundY, dt)
+
         val easingRate = if (dashTimer > 0f) SPEED_EASING_RATE * 2.5f else SPEED_EASING_RATE
         val speedBlend = 1f - exp(-easingRate * dt)
-        currentSpeed += (targetSpeed - currentSpeed) * speedBlend
+        currentSpeed += (targetSpeed * wxRes.windSpeedMult - currentSpeed) * speedBlend
+        val effectiveRunSpeed = max(60f, currentSpeed + physicsEngine.vxImpulse)
 
-        scrollX += currentSpeed * dt
-        distance += (currentSpeed * dt) / PIXELS_PER_METER
+        scrollX += effectiveRunSpeed * dt
+        distance += (effectiveRunSpeed * dt) / PIXELS_PER_METER
         val distInt = distance.toInt()
         if (distInt > bestDistance) {
             bestDistance = distInt

@@ -47,6 +47,7 @@ enum class ThemeMode(val label: String) {
     CLASSIC("CLASSIC"),
     WINTER("WINTER"),
     CHRISTMAS("XMAS"),
+    NEON("NEON"),
 }
 
 enum class WeatherCondition(val label: String, val badge: String) {
@@ -55,7 +56,70 @@ enum class WeatherCondition(val label: String, val badge: String) {
     STORM("STORM", "STRM"),
     SNOW("SNOW", "SNOW"),
     FOG("FOG", "FOG"),
+    HEAT("HEAT", "HEAT"),
 }
+
+enum class SurfaceType(val accelRate: Float, val slideSpeedMult: Float, val landingCushion: Float) {
+    NORMAL(12f, 1.0f, 1.0f),
+    WET(8.5f, 1.14f, 0.92f),
+    ICE(3.8f, 1.24f, 0.95f),
+    SNOW(9.5f, 0.96f, 0.65f),
+    RAIL(16f, 1.15f, 0.85f),
+}
+
+enum class CommandHubTab(val label: String) {
+    PLAY("PLAY"),
+    HEROES("HEROES & GEAR"),
+    WEATHER("WORLD & WEATHER"),
+}
+
+data class ClothNode(
+    var x: Float,
+    var y: Float,
+    var prevX: Float,
+    var prevY: Float,
+)
+
+data class DebrisParticle(
+    var active: Boolean = false,
+    var x: Float = 0f,
+    var y: Float = 0f,
+    var vx: Float = 0f,
+    var vy: Float = 0f,
+    var size: Float = 3f,
+    var rotation: Float = 0f,
+    var vRot: Float = 0f,
+    var restitution: Float = 0.48f,
+    var color: Int = 0xFFFFFFFF.toInt(),
+    var life: Float = 0f,
+    var maxLife: Float = 0.8f,
+)
+
+data class SurfacePatch(
+    val id: Int,
+    val kind: String, // "puddle", "ice", "snowdrift"
+    var x: Float,
+    val width: Float,
+    var splashTimer: Float = 0f,
+)
+
+data class LightningStrike(
+    val id: Int,
+    var x: Float,
+    var telegraphTimer: Float,
+    var strikeTimer: Float,
+    var active: Boolean = false,
+    var resolved: Boolean = false,
+    val seed: Int = 0,
+)
+
+data class ThermalUpdraft(
+    val id: Int,
+    var x: Float,
+    val width: Float,
+    val height: Float,
+    var phase: Float = 0f,
+)
 
 enum class WeatherSource {
     AUTO,

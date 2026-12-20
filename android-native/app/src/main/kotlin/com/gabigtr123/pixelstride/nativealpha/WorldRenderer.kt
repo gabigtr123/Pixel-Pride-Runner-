@@ -23,6 +23,7 @@ internal class WorldRenderer(
     private val ui: PixelUiToolkit,
     private val parallax: ParallaxRenderer,
 ) {
+    private val illustratedEffects = IllustratedEffectsRenderer()
     // Bounded brick BitmapShader ring cache (quantized biome blends + static biomes -> zero steady-state churn)
     private val brickPaint = Paint().apply {
         isAntiAlias = false
@@ -142,6 +143,7 @@ internal class WorldRenderer(
 
         parallax.drawSkyAndParallax(c, engine, biome, isPortrait, worldLeft, worldTop, worldRight)
         drawGround(c, engine, biome, wx, isWet, isSnow, worldLeft, worldRight, worldBottom)
+        illustratedEffects.drawSurfacePatchesAndWetReflection(c, engine, worldLeft, worldRight)
         drawBestDistanceFlag(c, engine, worldLeft, worldRight)
         drawGeysers(c, engine)
         drawPlatforms(c, engine, biome, christmasTheme, isWet, isSnow)
@@ -150,10 +152,12 @@ internal class WorldRenderer(
         drawBossAndProjectiles(c, engine)
         drawPet(c, engine)
         drawGhostRunner(c, engine)
+        illustratedEffects.drawContactShadowsAndVerletCloth(c, engine)
         drawHero(c, engine)
         drawParticlesAndPopups(c, engine)
         drawWindGusts(c, engine, worldLeft, worldTop, worldRight)
         drawForegroundWeather(c, engine, wx, isWet, isSnow, isEmbers, isBubbles, worldLeft, worldTop, worldRight)
+        illustratedEffects.drawDebrisWeatherAndLighting(c, engine, worldLeft, worldTop, worldRight, worldBottom)
     }
 
     private fun drawGround(

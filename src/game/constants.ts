@@ -64,6 +64,36 @@ export const OMEGA_BOSS_BONUS_COINS = 50;
 export const GHOST_SAMPLE_INTERVAL = 0.2; // 5Hz
 export const GHOST_MAX_FRAMES = 600;
 
+// v7.0 Horizons Overhaul: Fixed-timestep tactile physics, surface traction, cloth & interactive weather
+export const RENDER_SCALE = 2; // High-DPI 960x540 logical rendering space (2x world coordinates)
+export const FIXED_PHYSICS_DT = 1 / 120;
+export const MAX_PHYSICS_SUBSTEPS = 4;
+
+export const SPRING_STIFFNESS = 280;
+export const SPRING_DAMPING = 18;
+export const TILT_STIFFNESS = 140;
+export const TILT_DAMPING = 14;
+
+export const CLOTH_NODES = 5;
+export const CLOTH_SEGMENT_LEN = 3.8;
+export const MAX_DEBRIS = 48;
+
+export const SURFACE_TRACTION = {
+  normal: { accelRate: 12, slideSpeedMult: 1.0, jumpBoost: 1.0, landingCushion: 1.0 },
+  wet: { accelRate: 8.5, slideSpeedMult: 1.14, jumpBoost: 1.0, landingCushion: 0.92 },
+  ice: { accelRate: 3.8, slideSpeedMult: 1.24, jumpBoost: 1.03, landingCushion: 0.95 },
+  snow: { accelRate: 9.5, slideSpeedMult: 0.96, jumpBoost: 0.98, landingCushion: 0.65 },
+  rail: { accelRate: 16, slideSpeedMult: 1.15, jumpBoost: 1.0, landingCushion: 0.85 },
+} as const;
+
+export const WEATHER_TRANSITION_RATE = 0.32; // ~3.1s smooth fade 0 -> 1
+export const WEATHER_LIGHTNING_TELEGRAPH = 1.15;
+export const WEATHER_LIGHTNING_STRIKE_DURATION = 0.28;
+export const WEATHER_LIGHTNING_RADIUS = 26;
+export const WEATHER_HYDROPLANE_BOOST = 48;
+export const WEATHER_THERMAL_LIFT = 1180;
+export const WEATHER_THERMAL_MAX_UP_VY = -195;
+
 export const BASE_SPEED = 148;
 export const MAX_SPEED = 295;
 export const SAFE_OPENING_SECONDS = 2.6;

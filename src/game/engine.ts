@@ -1,5 +1,22 @@
 import { encodeChallengeCode } from './challenge';
 import {
+  applyPlayerSpringImpulse,
+  consumePhysicsSubsteps,
+  createDebrisPool,
+  createInitialCloth,
+  integrateHorizontalMomentum,
+  resolvePlayerSurface,
+  spawnDebris,
+  stepDebrisPhysics,
+  stepPlayerBodyDynamics,
+} from './physics';
+import {
+  createInitialWeatherState,
+  resolveBiomeWeatherRegime,
+  stepWeatherEngine,
+  type WeatherStepContext,
+} from './weatherEngine';
+import {
   AIR_DASH_COOLDOWN,
   AIR_DASH_DURATION,
   AIR_DASH_SPEED_BOOST,
@@ -58,7 +75,6 @@ import {
   PLAYER_WIDTH,
   PLAYER_X,
   SAFE_OPENING_SECONDS,
-  SPEED_EASING_RATE,
   SPRING_LAUNCH_VELOCITY,
   STOMP_BOUNCE_VELOCITY,
   STOMP_HIGH_BOUNCE_VELOCITY,
@@ -240,12 +256,14 @@ export function createInitialPlayer(
     x: PLAYER_X,
     y: GROUND_Y,
     vy: 0,
+    vxImpulse: 0,
     width: PLAYER_WIDTH,
     height: PLAYER_STAND_HEIGHT,
     standHeight: PLAYER_STAND_HEIGHT,
     duckHeight: PLAYER_DUCK_HEIGHT,
     onGround: true,
     onPlatform: false,
+    surface: 'normal',
     isDucking: false,
     jumpsRemaining: 2,
     maxJumps: 2,
@@ -268,6 +286,11 @@ export function createInitialPlayer(
     trailTimer: 0,
     scaleX: 1,
     scaleY: 1,
+    scaleVx: 0,
+    scaleVy: 0,
+    tiltAngle: 0,
+    tiltVelocity: 0,
+    cloth: createInitialCloth(PLAYER_X + 4, GROUND_Y - PLAYER_STAND_HEIGHT + 8),
     runCycleDist: 0,
     slideDustTimer: 0,
     koActive: false,
@@ -309,6 +332,7 @@ export function createInitialState(
     powerupCooldownReduction: 0,
     elapsed: 0,
     runTime: 0,
+    physicsAccumulator: 0,
     distance: 0,
     bestDistance: 0,
     runStartBestDistance: 0,
@@ -391,11 +415,14 @@ export function createInitialState(
     coinArcCooldown: 1.1,
     powerupCooldown: 11.5,
     player: createInitialPlayer(characterId),
+    weather: createInitialWeatherState('clear', true),
     platforms: [],
     hazards: [],
     pickups: [],
     particles: createParticlePool(),
     particleCursor: 0,
+    debris: createDebrisPool(),
+    debrisCursor: 0,
     floatingTexts: createTextPool(),
     textCursor: 0,
     audioQueue: [],
@@ -1126,6 +1153,7 @@ export function executeJump(state: GameState, rng: () => number = Math.random): 
     p.slamFallStartY = p.y;
     p.scaleX = 0.84;
     p.scaleY = 1.18;
+    applyPlayerSpringImpulse(p, -1.6, 2.2, -0.4);
     spawnParticles(state, p.x + p.width * 0.5, p.y - 1, 5, ['#F4EFE0', '#C8D0E4'], 22, 65, 220, rng, -25);
     state.audioQueue.push({ type: 'jump', pitchScale: 0.92 + rng() * 0.16 });
     return true;
@@ -1519,7 +1547,7 @@ function spawnPowerup(state: GameState, rng: () => number): void {
 }
 
 function updateVisualTimers(state: GameState, dt: number): void {
-  // Particles, hit flashes, camera shake, floating texts continue smoothly even during hitstop
+  // Particles, debris, hit flashes, camera shake, floating texts continue smoothly even during hitstop
   state.shakeTrauma = Math.max(0, state.shakeTrauma - dt * 2.2);
 
   if (state.player.hitFlashTimer > 0) {
@@ -1529,10 +1557,9 @@ function updateVisualTimers(state: GameState, dt: number): void {
     state.player.hurtAnimationTimer = Math.max(0, state.player.hurtAnimationTimer - dt);
   }
 
-  // Smooth exponential damping for player squash & stretch
-  const damp = 1 - Math.exp(-16 * dt);
-  state.player.scaleX += (1 - state.player.scaleX) * damp;
-  state.player.scaleY += (1 - state.player.scaleY) * damp;
+  // v7.0 Spring-damper squash/stretch, tilt, and 5-node Verlet cloth simulation
+  stepPlayerBodyDynamics(state, dt);
+  stepDebrisPhysics(state, dt);
 
   for (let i = 0; i < MAX_PARTICLES; i++) {
     const p = state.particles[i];
@@ -1564,18 +1591,38 @@ export function stepSimulation(
   rawDt: number,
   input: InputFrame,
   rng: () => number = Math.random,
+  weatherCtx?: Partial<WeatherStepContext>,
 ): void {
-  if (!Number.isFinite(rawDt)) return;
-  const dt = Math.min(Math.max(rawDt, 0), 0.05);
-  state.elapsed += dt;
+  if (!Number.isFinite(rawDt) || rawDt <= 0) return;
 
-  // Title screen live world parallax pan with trotting invulnerable runner
+  // Title screen live world parallax pan with trotting invulnerable runner & live weather preview
   if (state.phase === 'title') {
+    const dt = Math.min(rawDt, 0.05);
+    state.elapsed += dt;
     const previewSpeed = BASE_SPEED * 0.48;
-    state.worldScroll += previewSpeed * dt;
-    state.player.runCycleDist += previewSpeed * dt;
+    const scrollDx = previewSpeed * dt;
+    state.worldScroll += scrollDx;
+    state.player.runCycleDist += scrollDx;
     state.player.y = GROUND_Y;
     state.player.onGround = true;
+    const targetRegime = weatherCtx?.targetRegime ?? resolveBiomeWeatherRegime(state);
+    stepWeatherEngine(
+      state,
+      dt,
+      scrollDx,
+      {
+        targetRegime,
+        physicsEnabled: weatherCtx?.physicsEnabled ?? true,
+        liveWindKmh: weatherCtx?.liveWindKmh ?? null,
+        livePrecipMm: weatherCtx?.livePrecipMm ?? null,
+      },
+      {
+        onLightningHitPlayer: () => {},
+        onLightningStrikeHazard: () => {},
+        onFloatingText: () => {},
+      },
+      rng,
+    );
     updateVisualTimers(state, dt);
     return;
   }
@@ -1584,6 +1631,32 @@ export function stepSimulation(
     return;
   }
 
+  const substeps = consumePhysicsSubsteps(state, rawDt);
+  for (let s = 0; s < substeps.length; s++) {
+    const stepInput: InputFrame =
+      s === 0
+        ? input
+        : {
+            jumpHeld: input.jumpHeld,
+            jumpJustPressed: false,
+            jumpJustReleased: false,
+            duckHeld: input.duckHeld,
+            duckJustPressed: false,
+            dashJustPressed: false,
+          };
+    stepSimulationSubstep(state, substeps[s], stepInput, rng, weatherCtx);
+    if (state.phase !== 'playing') break;
+  }
+}
+
+function stepSimulationSubstep(
+  state: GameState,
+  dt: number,
+  input: InputFrame,
+  rng: () => number,
+  weatherCtx?: Partial<WeatherStepContext>,
+): void {
+  state.elapsed += dt;
   updateVisualTimers(state, dt);
 
   // Hitstop freezes physics briefly on heavy impact while visuals tick
@@ -1695,11 +1768,56 @@ export function stepSimulation(
           : 1
       : 1;
   const scoreMult = getScoreMult(state);
+  p.surface = resolvePlayerSurface(state);
+  const targetRegime = weatherCtx?.targetRegime ?? resolveBiomeWeatherRegime(state);
+  const weatherStep = stepWeatherEngine(
+    state,
+    dt,
+    state.speed * dt,
+    {
+      targetRegime,
+      physicsEnabled: weatherCtx?.physicsEnabled ?? state.weather.physicsEnabled,
+      liveWindKmh: weatherCtx?.liveWindKmh ?? state.weather.liveWindKmh,
+      livePrecipMm: weatherCtx?.livePrecipMm ?? state.weather.livePrecipMm,
+    },
+    {
+      onLightningHitPlayer: () => {
+        applyDamageToPlayer(state, rng);
+      },
+      onLightningStrikeHazard: (strikeX, radius) => {
+        for (let hi = 0; hi < state.hazards.length; hi++) {
+          const h = state.hazards[hi];
+          if (h.stomped) continue;
+          const hCenter = h.x + h.width * 0.5;
+          if (Math.abs(hCenter - strikeX) <= radius) {
+            h.stomped = true;
+            h.koTimer = 0.55;
+            h.koVx = 65;
+            h.koVy = -170;
+            h.hitFlash = 0.25;
+            spawnDebris(state, hCenter, h.y + h.height * 0.5, 5, ['#FFE85C', '#78F0FF', '#FFFFFF'], 'spark', 60, 140, 0.4, rng);
+            spawnFloatingText(state, hCenter, h.y - 6, 'ZAPPED! +50', '#FFE85C');
+            state.bonusScore += 50;
+          }
+        }
+      },
+      onFloatingText: (x, y, text, color) => {
+        spawnFloatingText(state, x, y, text, color);
+      },
+    },
+    rng,
+  );
   const targetSpeed =
-    diff.speed * slowMult * dashMult * hardcoreSpeedMult * zipRailMult * remixSpeedMult * windMult;
-  const speedBlend = 1 - Math.exp(-SPEED_EASING_RATE * dt);
-  state.speed += (targetSpeed - state.speed) * speedBlend;
-  const effectiveSpeed = state.speed + (p.dashTimer > 0 ? AIR_DASH_SPEED_BOOST : 0);
+    diff.speed *
+    slowMult *
+    dashMult *
+    hardcoreSpeedMult *
+    zipRailMult *
+    remixSpeedMult *
+    windMult *
+    weatherStep.windSpeedMult;
+  const momentumSpeed = integrateHorizontalMomentum(state, targetSpeed, dt);
+  const effectiveSpeed = momentumSpeed + (p.dashTimer > 0 ? AIR_DASH_SPEED_BOOST : 0);
   const scrollDx = effectiveSpeed * dt;
   state.worldScroll += scrollDx;
   const distDelta = scrollDx * 0.085; // ~12-25m per second
@@ -3541,6 +3659,10 @@ export function extractHudSnapshot(state: GameState): HudSnapshot {
     ghostState: state.ghostState,
     ghostSplitMeters: state.ghostSplitMeters,
     ghostBeaten: state.ghostBeaten,
+    weatherRegime: state.weather.current,
+    weatherIntensity: state.weather.intensity,
+    playerSurface: state.player.surface,
+    hydroplaneActive: state.weather.hydroplaneTimer > 0,
     finalRun: state.finalRun,
   };
 }

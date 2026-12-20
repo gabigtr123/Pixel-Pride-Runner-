@@ -465,6 +465,15 @@ export class ChiptuneAudio {
             0.045,
           );
           break;
+        case 'thunder':
+          this.playNoise(0.36, 0.095);
+          this.playTone('sawtooth', 140, 42, 0.34, 0.09);
+          this.playTone('triangle', 92, 34, 0.42, 0.075, 0.04);
+          break;
+        case 'splash':
+          this.playNoise(0.14, 0.055);
+          this.playTone('triangle', 420, 920, 0.09, 0.045);
+          break;
         case 'victory':
           this.playTone('square', 523.25, 523.25, 0.08, 0.07, 0);
           this.playTone('square', 659.25, 659.25, 0.08, 0.07, 0.08);

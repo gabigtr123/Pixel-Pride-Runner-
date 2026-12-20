@@ -1,0 +1,5 @@
+v7.0.0 — Horizons Overhaul:
+• Grafica 2D ilustrata High-Res cu iluminare moderna, raze de soare, reflexii pe ploaie si pelerine Verlet
+• Motor fizic nou la 120 Hz cu aderenta pe suprafete (ud/gheata/zapada/sine) si particule cu ricoșeu
+• Motor Meteo interactiv: boost Hydroplane pe balti, fulgere si rafale de vant, gheata, lanterna in ceata si curenti termici
+• Hub de comanda simplificat in 3 taburi

@@ -386,6 +386,7 @@ object PixelSprites {
         WeatherCondition.STORM -> UiIcon.STORM
         WeatherCondition.SNOW -> UiIcon.SNOW
         WeatherCondition.FOG -> UiIcon.FOG
+        WeatherCondition.HEAT -> UiIcon.SUN
     }
 
     fun drawUiIcon(canvas: Canvas, icon: UiIcon, x: Float, y: Float, scale: Float, alpha: Int = 255) {

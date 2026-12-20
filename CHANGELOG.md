@@ -2,7 +2,13 @@
 
 All notable milestones and updates for **Pixel Stride** are documented here.
 
-## [v6.2.0] — Current Stable Release (16-Bit Pixel-Art Visual Overhaul)
+## [v7.0.0] — Current Stable Release ("Horizons Overhaul" — Web + Android Parity)
+- **Full High-Res Illustrated 2D & Modern 2D Lighting Engine (Web + Android):** Replaced the legacy 2,945-line low-res pixel-grid renderer with a modular high-DPI illustrated 2D pipeline (`src/game/render/` + `IllustratedEffectsRenderer.kt`) featuring anti-aliased articulated hero/boss/hazard/pickup rigs, flowing Verlet capes & scarves, directional sunbeams/god-rays, soft contact shadows, real-time wet-ground reflections, additive bloom halos, and cinematic foreground silhouettes.
+- **120 Hz Fixed-Timestep Tactile Physics Engine (`physics.ts` + `PhysicsEngine.kt`):** Sub-stepped deterministic physics with surface traction & momentum (`Normal`, `Wet`, `Ice`, `Snow`, `Rail`), spring-damper squash/stretch & dynamic tilt, 5-node Verlet cloth simulation, and bouncing rigid-body debris particles.
+- **Gameplay-Interactive Weather Engine (`weatherEngine.ts` + `WeatherEngine.kt`):** Smooth intensity transitions across 6 regimes (`Clear`, `Rain`, `Storm`, `Snow`, `Fog`, `Heat`) synced with live Open-Meteo wind speed & precipitation telemetry — featuring puddle Hydroplane boosts, telegraphed storm lightning strikes, wind gusts, low-friction ice glides, fog lantern beacons, thermal updrafts, and a `Physics ON / Visual Only` toggle.
+- **3-Tab Command Hub & Architectural Simplification:** Collapsed 5 scattered modals into one streamlined **Command Hub** (`Play`, `Heroes & Gear`, `World & Weather`), slimmed `renderer.ts` by >93% (2,945 → 198 LOC), and expanded automated test coverage to 59 Web tests + new `PhysicsAndWeatherV7Test` Android JUnit suite.
+
+## [v6.2.0] — 16-Bit Pixel-Art Visual Overhaul
 - **7 Bespoke 16-Bit Pixel-Art World Backdrops (Web):** Added lightweight WebP pixel-art backdrops (`public/art/bg-*.webp`, 34–63 KB each) covering **Sunlit Highlands**, **Amber Canyon**, **Starlight / Astral Citadel**, **Winter Wonderland / Christmas**, **Neon Overdrive / Cyber Skyway**, **Sunken Atlantis**, and **Clockwork Skyship**.
 - **Seamless Ping-Pong Parallax & Atmospheric Blending:** Added [`artAssets.ts`](src/game/artAssets.ts) and seamless mirrored parallax rendering with Day/Night atmospheric tinting, horizon contrast scrim for sharp foreground readability, instant procedural fallback, and background preloading.
 - **Refreshed App Icons & Key Art Banner:** Updated PWA app icons (`icon-192.png`, `icon-512.png`), repository banner (`assets/banner.jpg`), and OpenGraph/Twitter social preview metadata (`index.html`), backed by 56 automated Web tests.

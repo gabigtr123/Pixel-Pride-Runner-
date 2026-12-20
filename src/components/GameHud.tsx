@@ -110,6 +110,15 @@ export const GameHud = memo(function GameHud({
                     </span>
                   </span>
                 )}
+                {(hud.weatherRegime !== 'clear' || hud.hydroplaneActive || hud.playerSurface !== 'normal') && (
+                  <span className="px-1.5 py-0.5 rounded bg-slate-950/65 border border-sky-400/35 text-[9px] font-bold tracking-wide text-sky-200 whitespace-nowrap">
+                    {hud.hydroplaneActive
+                      ? '🌊 HYDROPLANE'
+                      : hud.playerSurface === 'ice'
+                        ? '🧊 ICE GLIDE'
+                        : `${hud.weatherRegime.toUpperCase()}`}
+                  </span>
+                )}
 
                 {isOdyssey && (
                   <span

@@ -1,0 +1,5 @@
+v7.0.0 — Horizons Overhaul:
+• Full High-Res Illustrated 2D graphics with modern 2D lighting, sunbeams, wet reflections, and Verlet capes
+• New 120 Hz tactile physics engine with surface traction (wet/ice/snow/rail) & bouncing debris
+• Interactive Weather Engine: puddle Hydroplane boosts, storm lightning & wind gusts, ice glides, fog lantern beacons, and heat updrafts (with Visual-Only toggle)
+• Streamlined 3-Tab Command Hub & cleaner architecture
