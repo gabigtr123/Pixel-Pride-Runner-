@@ -9,6 +9,7 @@ import {
 } from "../constants";
 import { buildCustomSpriteSet } from "../creator";
 import { getEffectiveHeroPerk } from "../engine";
+import { getSmoothWorldScroll } from "./backdropRenderer";
 import {
   BOSS_AUTOMATON_PALETTE,
   BOSS_AUTOMATON_SPRITE,
@@ -266,8 +267,9 @@ function drawGround(
 ): void {
   const tileSize = 16;
   const patternTile = 32;
-  const scrollOffset = -Math.floor(((state.worldScroll % tileSize) + tileSize) % tileSize);
-  const patternScrollOffset = -Math.floor(((state.worldScroll % patternTile) + patternTile) % patternTile);
+  const smoothScroll = getSmoothWorldScroll(state);
+  const scrollOffset = -(((smoothScroll % tileSize) + tileSize) % tileSize);
+  const patternScrollOffset = -(((smoothScroll % patternTile) + patternTile) % patternTile);
   const left = view.cameraX - 64;
   const width = view.width + 128;
   const groundBottom = view.height - view.worldOffsetY + 64;
@@ -318,7 +320,7 @@ function drawGround(
   ctx.fillRect(left, GROUND_Y + 9, width, 3);
 
   const maxX = view.cameraX + view.width + 64 + tileSize;
-  const baseTileIndex = Math.floor(state.worldScroll / tileSize);
+  const baseTileIndex = Math.floor(smoothScroll / tileSize);
   const bioPulse = Math.floor(state.elapsed * 5) % 2 === 0;
   const windLean = state.windActiveTimer > 0 ? Math.sign(state.windDirection) : Math.sin(state.elapsed * 3.2) > 0.2 ? 1 : 0;
 

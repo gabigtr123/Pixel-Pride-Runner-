@@ -1,0 +1,4 @@
+Pixel Stride v8.2.1 — Silk-Smooth Sub-Pixel Parallax
+
+• Eliminated distant parallax stutter/judder across all 10 biomes using 3x Sharp-Bilinear nearest-upscaled seamless shaders (zero integer snapping, zero tile seams, razor-sharp 16-bit pixels).
+• Added render-time fixed-timestep sub-step extrapolation and removed ground scroll floor snapping so clouds, far mountains, ruins, and masonry glide smoothly at 60Hz, 90Hz, 120Hz, and 144Hz+.

@@ -55,8 +55,80 @@ function mixHex(hexA: string, hexB: string, t: number): string {
   return `rgb(${r},${g},${b})`;
 }
 
-/** Tiles a crisp 16-bit transparent pixel-art layer horizontally with nearest-neighbor pixel locking. */
-function drawCrispTiledLayer(
+const PARALLAX_UPSCALE = 3;
+
+interface SmoothLayerCacheEntry {
+  pattern: CanvasPattern | null;
+  natW: number;
+  natH: number;
+}
+
+const smoothLayerCache = new WeakMap<HTMLImageElement, SmoothLayerCacheEntry>();
+
+/**
+ * Returns sub-step extrapolated visual scroll so 60Hz/75Hz/90Hz/120Hz/144Hz monitors
+ * never suffer 1x/2x/3x fixed-timestep accumulator beat judder while keeping physics deterministic.
+ */
+export function getSmoothWorldScroll(state: GameState): number {
+  if (
+    state.phase === 'playing' &&
+    state.hitstopTimer <= 0 &&
+    !state.player.koActive &&
+    state.physicsAccumulator > 0
+  ) {
+    return state.worldScroll + Math.min(state.physicsAccumulator, 0.016) * state.speed;
+  }
+  return state.worldScroll;
+}
+
+function getSmoothElapsed(state: GameState): number {
+  if (
+    state.phase === 'playing' &&
+    state.hitstopTimer <= 0 &&
+    !state.player.koActive &&
+    state.physicsAccumulator > 0
+  ) {
+    return state.elapsed + Math.min(state.physicsAccumulator, 0.016);
+  }
+  return state.elapsed;
+}
+
+function getSmoothLayerEntry(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+): SmoothLayerCacheEntry | null {
+  if (img.naturalWidth <= 0 || img.naturalHeight <= 0) return null;
+  const cached = smoothLayerCache.get(img);
+  if (cached) return cached;
+
+  const natW = img.naturalWidth;
+  const natH = img.naturalHeight;
+  const upW = natW * PARALLAX_UPSCALE;
+  const upH = natH * PARALLAX_UPSCALE;
+
+  if (typeof document === 'undefined') return null;
+  const off = document.createElement('canvas');
+  off.width = upW;
+  off.height = upH;
+  const octx = off.getContext('2d');
+  if (!octx) return null;
+
+  // Nearest-neighbor upscale ONCE at load time so every 16-bit texel stays a crisp 3x3 block,
+  // then hardware bilinear + repeat-x gives razor-sharp pixel art with zero-judder sub-pixel glide!
+  octx.imageSmoothingEnabled = false;
+  octx.drawImage(img, 0, 0, upW, upH);
+
+  const pattern = ctx.createPattern(off, 'repeat-x');
+  const entry: SmoothLayerCacheEntry = { pattern, natW, natH };
+  smoothLayerCache.set(img, entry);
+  return entry;
+}
+
+/**
+ * Draws a razor-sharp 16-bit transparent pixel-art layer with true sub-pixel smooth scrolling
+ * and zero horizontal tile seams (Sharp-Bilinear 3x pre-upscaled repeat-x pattern).
+ */
+function drawSmoothPixelLayer(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement | null,
   scrollPx: number,
@@ -67,25 +139,40 @@ function drawCrispTiledLayer(
   scale = 1,
 ): void {
   if (!img || alpha <= 0.005 || img.naturalWidth <= 0 || img.naturalHeight <= 0) return;
-  const drawW = Math.round(img.naturalWidth * scale);
-  const drawH = Math.round(img.naturalHeight * scale);
-  const drawY = Math.round(bottomY - drawH);
-  const firstTile = Math.floor((left + scrollPx) / drawW) - 1;
-  const lastTile = Math.ceil((right + scrollPx) / drawW) + 1;
+  const entry = getSmoothLayerEntry(ctx, img);
+  const drawW = img.naturalWidth * scale;
+  const drawH = img.naturalHeight * scale;
+  const drawY = bottomY - drawH;
 
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-  ctx.imageSmoothingEnabled = false;
-  for (let t = firstTile; t <= lastTile; t++) {
-    const x = Math.round(t * drawW - scrollPx);
-    ctx.drawImage(img, x, drawY, drawW, drawH);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+
+  if (entry && entry.pattern) {
+    const wrapped = ((scrollPx % drawW) + drawW) % drawW;
+    const patScale = scale / PARALLAX_UPSCALE;
+    ctx.translate(-wrapped, drawY);
+    ctx.scale(patScale, patScale);
+    ctx.fillStyle = entry.pattern;
+    const rectX = (left + wrapped) / patScale;
+    const rectW = (right - left) / patScale;
+    ctx.fillRect(rectX, 0, rectW, entry.natH * PARALLAX_UPSCALE);
+  } else {
+    const firstTile = Math.floor((left + scrollPx) / drawW) - 1;
+    const lastTile = Math.ceil((right + scrollPx) / drawW) + 1;
+    for (let t = firstTile; t <= lastTile; t++) {
+      const x = t * drawW - scrollPx;
+      ctx.drawImage(img, x, drawY, drawW, drawH);
+    }
   }
   ctx.restore();
 }
 
 function drawBiomeLayerStack(
   ctx: CanvasRenderingContext2D,
-  state: GameState,
+  smoothScroll: number,
+  smoothElapsed: number,
   id: BackdropId,
   skyHorCol: string,
   left: number,
@@ -97,8 +184,8 @@ function drawBiomeLayerStack(
   const midImg = getParallaxLayerImage(id, 'mid');
   const nearImg = getParallaxLayerImage(id, 'near');
 
-  // Plane 1: Far Horizon (0.08x parallax, raised slightly behind midground so peaks tower naturally)
-  drawCrispTiledLayer(ctx, farImg, state.worldScroll * 0.08, left, right, GROUND_Y - 12, alpha, 1);
+  // Plane 1: Far Horizon (0.08x parallax — sub-pixel smooth!)
+  drawSmoothPixelLayer(ctx, farImg, smoothScroll * 0.08, left, right, GROUND_Y - 12, alpha, 1);
 
   // Subtle atmospheric perspective mist veil separating Far (0.08x) from Midground (0.24x)
   if (alpha > 0.25) {
@@ -115,14 +202,14 @@ function drawBiomeLayerStack(
 
   // Clockwork Skyship bonus: giant slowly rotating brass sky-gears turning between Far and Mid!
   if (id === 'clockwork' && alpha > 0.2) {
-    drawClockworkMidGears(ctx, state, left, right, alpha);
+    drawClockworkMidGears(ctx, smoothScroll, smoothElapsed, left, right, alpha);
   }
 
   // Plane 2: Midground Landmarks (0.24x parallax — arches/bridges/villages/viaducts)
-  drawCrispTiledLayer(ctx, midImg, state.worldScroll * 0.24, left, right, GROUND_Y + 2, alpha, 1);
+  drawSmoothPixelLayer(ctx, midImg, smoothScroll * 0.24, left, right, GROUND_Y + 2, alpha, 1);
 
   // Plane 3: Near Trackside Foreground (0.52x parallax — bushes, fences, lanterns, cacti, crystals)
-  drawCrispTiledLayer(ctx, nearImg, state.worldScroll * 0.52, left, right, GROUND_Y + 2, alpha, 1);
+  drawSmoothPixelLayer(ctx, nearImg, smoothScroll * 0.52, left, right, GROUND_Y + 2, alpha, 1);
 }
 
 export function drawIllustratedBackdrop(
@@ -140,6 +227,9 @@ export function drawIllustratedBackdrop(
   const right = left + width;
   const top = -view.worldOffsetY - 48;
   const spanH = GROUND_Y - top;
+
+  const smoothScroll = getSmoothWorldScroll(state);
+  const smoothElapsed = getSmoothElapsed(state);
 
   const backdropId = resolveBackdropId(state, winterTheme, christmasTheme, neonTheme);
   const effectiveNight = christmasTheme || neonTheme ? 0 : Math.max(0, Math.min(1, nightFactor));
@@ -231,7 +321,7 @@ export function drawIllustratedBackdrop(
           : biome.starAlpha * 0.75,
   );
   if (starVis > 0.06 && state.weather.fogDensity < 0.7) {
-    drawTwinklingStars(ctx, state, left, top, width, Math.min(134, spanH * 0.56), starVis);
+    drawTwinklingStars(ctx, state, smoothScroll, smoothElapsed, left, top, width, Math.min(134, spanH * 0.56), starVis);
   }
 
   // Biome upper-sky phenomena: Aurora Borealis, Astral Nebula, Atlantis Surface Caustics
@@ -246,7 +336,7 @@ export function drawIllustratedBackdrop(
   // Single crisp celestial body (positioned cleanly clear of top HUD/pills!)
   drawCelestialBody(ctx, biome, view, backdropId, top, effectiveNight);
 
-  // Drifting 16-bit pixel cumulus clouds (0.03x parallax) for open-sky daytime/sunset biomes
+  // Drifting 16-bit pixel cumulus clouds (0.03x parallax — silky sub-pixel glide!)
   if (
     backdropId !== 'atlantis' &&
     backdropId !== 'neon' &&
@@ -262,9 +352,9 @@ export function drawIllustratedBackdrop(
           : backdropId === 'winter' || christmasTheme
             ? 0.48
             : 0.88;
-    const cloudScroll = state.worldScroll * 0.03 + state.elapsed * 3.6;
+    const cloudScroll = smoothScroll * 0.03 + smoothElapsed * 3.6;
     const cloudBottom = Math.max(top + 82, GROUND_Y - 118);
-    drawCrispTiledLayer(ctx, cloudImg, cloudScroll, left, right, cloudBottom, cloudAlpha, 0.82);
+    drawSmoothPixelLayer(ctx, cloudImg, cloudScroll, left, right, cloudBottom, cloudAlpha, 0.82);
   }
 
   // Distant pixel bird flock in clear sunlit/dawn vistas
@@ -275,7 +365,7 @@ export function drawIllustratedBackdrop(
     state.weather.current !== 'snow' &&
     state.weather.fogDensity < 0.45
   ) {
-    drawDistantBirdFlock(ctx, state, left, top, width, backdropId);
+    drawDistantBirdFlock(ctx, smoothScroll, smoothElapsed, left, top, width, backdropId);
   }
 
   // =========================================================================
@@ -288,13 +378,13 @@ export function drawIllustratedBackdrop(
   if (hasCurrentArt) {
     if (prevBackdropId !== null && fadeT < 1) {
       const smooth = fadeT * fadeT * (3 - 2 * fadeT);
-      drawBiomeLayerStack(ctx, state, prevBackdropId, skyHorCol, left, right, 1 - smooth);
-      drawBiomeLayerStack(ctx, state, backdropId, skyHorCol, left, right, smooth);
+      drawBiomeLayerStack(ctx, smoothScroll, smoothElapsed, prevBackdropId, skyHorCol, left, right, 1 - smooth);
+      drawBiomeLayerStack(ctx, smoothScroll, smoothElapsed, backdropId, skyHorCol, left, right, smooth);
     } else {
-      drawBiomeLayerStack(ctx, state, backdropId, skyHorCol, left, right, 1);
+      drawBiomeLayerStack(ctx, smoothScroll, smoothElapsed, backdropId, skyHorCol, left, right, 1);
     }
   } else {
-    drawFallbackRidges(ctx, state, biome, left, right);
+    drawFallbackRidges(ctx, smoothScroll, biome, left, right);
   }
 
   // Smooth Day/Night atmospheric wash feathered cleanly from upper sky down over the 16-bit layers
@@ -328,6 +418,8 @@ export function drawIllustratedBackdrop(
 function drawTwinklingStars(
   ctx: CanvasRenderingContext2D,
   state: GameState,
+  smoothScroll: number,
+  smoothElapsed: number,
   left: number,
   top: number,
   width: number,
@@ -335,11 +427,10 @@ function drawTwinklingStars(
   visibility: number,
 ): void {
   ctx.save();
-  ctx.imageSmoothingEnabled = false;
   for (let i = 0; i < 32; i++) {
-    const sx = left + ((((i * 73 + Math.floor(i * 19) - state.worldScroll * 0.015) % width) + width) % width);
+    const sx = left + ((((i * 73 + Math.floor(i * 19) - smoothScroll * 0.015) % width) + width) % width);
     const sy = top + 10 + ((i * 37 + (i % 5) * 11) % Math.max(24, Math.floor(spanY)));
-    const twinkle = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(state.elapsed * (2.0 + (i % 4) * 0.85) + i * 2.1));
+    const twinkle = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(smoothElapsed * (2.0 + (i % 4) * 0.85) + i * 2.1));
     const a = visibility * twinkle * (1 - state.weather.fogDensity * 0.65);
     if (a <= 0.08) continue;
     ctx.fillStyle =
@@ -348,8 +439,8 @@ function drawTwinklingStars(
         : i % 9 === 0
           ? `rgba(255, 234, 172, ${a.toFixed(3)})`
           : `rgba(255, 255, 255, ${a.toFixed(3)})`;
-    const size = i % 7 === 0 ? 2 : 1;
-    ctx.fillRect(Math.round(sx), Math.round(sy), size, size);
+    const size = i % 7 === 0 ? 1.8 : 1.1;
+    ctx.fillRect(sx, sy, size, size);
   }
   ctx.restore();
 }
@@ -560,26 +651,26 @@ function drawCelestialBody(
 
 function drawClockworkMidGears(
   ctx: CanvasRenderingContext2D,
-  state: GameState,
+  smoothScroll: number,
+  smoothElapsed: number,
   left: number,
   right: number,
   alpha: number,
 ): void {
-  const scroll = state.worldScroll * 0.15;
+  const scroll = smoothScroll * 0.15;
   const span = 180;
   const first = Math.floor((left + scroll) / span) - 1;
   const last = Math.ceil((right + scroll) / span) + 1;
   ctx.save();
   ctx.globalAlpha = alpha * 0.72;
-  ctx.imageSmoothingEnabled = false;
   for (let i = first; i <= last; i++) {
-    const cx = Math.round(i * span - scroll + 80);
-    const cy = GROUND_Y - 82 - ((Math.abs(i * 19) % 24));
+    const cx = i * span - scroll + 80;
+    const cy = GROUND_Y - 82 - (Math.abs(i * 19) % 24);
     const r = 20 + (Math.abs(i * 7) % 10);
     const dir = i % 2 === 0 ? 1 : -1;
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.rotate(state.elapsed * 0.45 * dir + i);
+    ctx.rotate(smoothElapsed * 0.45 * dir + i);
     const innerR = Math.round(r * 0.74);
     const tooth = Math.max(3, Math.round(r * 0.22));
     ctx.fillStyle = '#5E3B20';
@@ -604,24 +695,24 @@ function drawClockworkMidGears(
 
 function drawDistantBirdFlock(
   ctx: CanvasRenderingContext2D,
-  state: GameState,
+  smoothScroll: number,
+  smoothElapsed: number,
   left: number,
   top: number,
   width: number,
   id: BackdropId,
 ): void {
   ctx.save();
-  ctx.imageSmoothingEnabled = false;
   const span = width + 80;
   const flockBaseX =
-    left + (((span - ((state.elapsed * 15 + state.worldScroll * 0.05) % span)) + span) % span) - 40;
-  const flockBaseY = Math.max(top + 48, GROUND_Y - 122 + Math.sin(state.elapsed * 0.55) * 8);
+    left + (((span - ((smoothElapsed * 15 + smoothScroll * 0.05) % span)) + span) % span) - 40;
+  const flockBaseY = Math.max(top + 48, GROUND_Y - 122 + Math.sin(smoothElapsed * 0.55) * 8);
   ctx.fillStyle = id === 'canyon' || id === 'dawn' ? 'rgba(64, 28, 48, 0.5)' : 'rgba(28, 46, 74, 0.45)';
   for (let b = 0; b < 4; b++) {
-    const bx = Math.round(flockBaseX + b * 11 + (b % 2) * 3);
-    const by = Math.round(flockBaseY + Math.abs(b - 1.5) * 4.5 + Math.sin(state.elapsed * 2.4 + b) * 2);
-    const wingUp = Math.sin(state.elapsed * 7.5 + b * 1.4) > 0;
-    ctx.fillRect(bx, by, 1, 1);
+    const bx = flockBaseX + b * 11 + (b % 2) * 3;
+    const by = flockBaseY + Math.abs(b - 1.5) * 4.5 + Math.sin(smoothElapsed * 2.4 + b) * 2;
+    const wingUp = Math.sin(smoothElapsed * 7.5 + b * 1.4) > 0;
+    ctx.fillRect(bx, by, 1.2, 1.2);
     ctx.fillRect(bx - 2, wingUp ? by - 1 : by + 1, 2, 1);
     ctx.fillRect(bx + 1, wingUp ? by - 1 : by + 1, 2, 1);
   }
@@ -630,12 +721,12 @@ function drawDistantBirdFlock(
 
 function drawFallbackRidges(
   ctx: CanvasRenderingContext2D,
-  state: GameState,
+  smoothScroll: number,
   biome: BiomePalette,
   left: number,
   right: number,
 ): void {
-  const farScroll = state.worldScroll * 0.08;
+  const farScroll = smoothScroll * 0.08;
   ctx.fillStyle = biome.farMountain;
   ctx.beginPath();
   ctx.moveTo(left, GROUND_Y);
@@ -648,7 +739,7 @@ function drawFallbackRidges(
   ctx.closePath();
   ctx.fill();
 
-  const nearScroll = state.worldScroll * 0.24;
+  const nearScroll = smoothScroll * 0.24;
   ctx.fillStyle = biome.nearHill;
   ctx.beginPath();
   ctx.moveTo(left, GROUND_Y);

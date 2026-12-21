@@ -207,8 +207,8 @@ internal class WorldRenderer(
 
         val tileSize = 16f
         val patternTile = 32f
-        val scrollOffset = -floor(((engine.scrollX % tileSize) + tileSize) % tileSize)
-        val patternScrollOffset = -floor(((engine.scrollX % patternTile) + patternTile) % patternTile)
+        val scrollOffset = -(((engine.scrollX % tileSize) + tileSize) % tileSize)
+        val patternScrollOffset = -(((engine.scrollX % patternTile) + patternTile) % patternTile)
         val startTileX = floor(worldLeft / tileSize) * tileSize + scrollOffset
         val startPatternX = floor(worldLeft / patternTile) * patternTile + patternScrollOffset
         val baseTileIndex = floor((engine.scrollX + startTileX) / tileSize).toInt()

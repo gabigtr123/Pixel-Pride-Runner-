@@ -279,7 +279,7 @@ export function TitleOverlay({
           </div>
           <div className="flex items-center gap-2 text-[10px] px-2.5 py-0.5 rounded-full bg-slate-950/35 backdrop-blur-sm border border-white/10">
             <span className="font-pixel-display text-[8px] text-[#FFE05C] tracking-widest pixel-text-shadow">
-              APEX v8.2
+              APEX v8.2.1
             </span>
             <span className="text-white/35" aria-hidden="true">
               •

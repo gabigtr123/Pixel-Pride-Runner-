@@ -252,4 +252,33 @@ test('v8.2 4-Plane 16-Bit Parallax layers resolve cleanly and exist on disk for 
   }
 });
 
+test('v8.2.1 getSmoothWorldScroll eliminates 60Hz/120Hz accumulator beat judder during gameplay', async () => {
+  const { getSmoothWorldScroll } = await import('./render/backdropRenderer');
+  const rng = makeSeededRng(8210);
+  const state = createInitialState(0, 'playing', 'stride');
+  state.hazardCooldown = 999;
+
+  // Simulate slightly irregular 60Hz frame intervals (~16.4ms - 16.9ms) that previously caused 1x/2x/3x scroll steps
+  const frameDts = [0.0164, 0.0168, 0.0166, 0.0165, 0.0169, 0.0164, 0.0167, 0.0166, 0.0165, 0.0168];
+  let prevSmooth = getSmoothWorldScroll(state);
+  const perSecondRates: number[] = [];
+
+  for (const dt of frameDts) {
+    stepSimulation(state, dt, IDLE, rng);
+    const currSmooth = getSmoothWorldScroll(state);
+    const delta = currSmooth - prevSmooth;
+    assert.ok(delta > 0, 'Smooth scroll should advance strictly every frame');
+    perSecondRates.push(delta / dt);
+    prevSmooth = currSmooth;
+  }
+
+  const minRate = Math.min(...perSecondRates);
+  const maxRate = Math.max(...perSecondRates);
+  const spread = (maxRate - minRate) / minRate;
+  assert.ok(
+    spread < 0.06,
+    `Smooth scroll velocity should stay rock-steady frame-to-frame (spread=${spread.toFixed(4)}, min=${minRate.toFixed(1)}, max=${maxRate.toFixed(1)})`,
+  );
+});
+
 

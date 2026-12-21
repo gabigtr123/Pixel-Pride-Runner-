@@ -1,0 +1,4 @@
+Pixel Stride v8.2.1 — Parallax Sub-Pixel Ultra-Fluid
+
+• Eliminat complet sacadarea din depărtare (nori, munți, ruine) pe toate cele 10 biomuri prin upscaling 3× Sharp-Bilinear cu wrapping hardware fără cusături — pixeli 16-bit ultra-clari și mișcare perfect fluidă la 60Hz / 90Hz / 120Hz / 144Hz+.
+• Adăugată extrapolare sub-step la randare și eliminată rotunjirea pe solul de cărămidă, stele, păsări și mecanisme pentru un biom 100% smooth.

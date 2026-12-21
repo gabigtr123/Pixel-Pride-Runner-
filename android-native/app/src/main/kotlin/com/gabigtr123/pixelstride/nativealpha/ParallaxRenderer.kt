@@ -94,12 +94,20 @@ internal class ParallaxRenderer(
     }
     private val ditherMatrix = Matrix()
 
-    // Pre-allocated v8.2 4-plane 16-bit pixel-art paints & cached gradients (120Hz zero-churn)
-    private val pixelLayerPaint = Paint().apply {
-        isAntiAlias = false
-        isFilterBitmap = false
+    // Pre-allocated v8.2.1 Sharp-Bilinear 3x 16-bit parallax paints & cached shaders (120Hz zero-churn)
+    private class SmoothLayerEntry(
+        val upscaled: Bitmap,
+        val shader: BitmapShader,
+        val natW: Int,
+        val natH: Int,
+    )
+
+    private val smoothLayerCache = LinkedHashMap<Bitmap, SmoothLayerEntry>(12, 0.75f, true)
+    private val smoothLayerPaint = Paint().apply {
+        isAntiAlias = true
+        isFilterBitmap = true
     }
-    private val backdropDst = RectF()
+    private val smoothLayerMatrix = Matrix()
     private val skyGradPaint = Paint().apply { isAntiAlias = false }
     private val horizGlowPaint = Paint().apply { isAntiAlias = false }
     private val mistPaint = Paint().apply { isAntiAlias = false }
@@ -131,6 +139,9 @@ internal class ParallaxRenderer(
     private val scratchBiome = MutableBiomePalette()
 
     companion object {
+        private const val PARALLAX_UPSCALE = 3
+        private const val MAX_CACHED_SHADERS = 10
+
         // Hoisted constant parallax geometry (zero per-frame array allocations at 120Hz)
         private val CLOUD_DEFS = arrayOf(
             floatArrayOf(28f, -40f, 44f, 12f),
@@ -167,7 +178,37 @@ internal class ParallaxRenderer(
         return biome
     }
 
-    private fun drawCrispTiledLayer(
+    private fun getSmoothLayerEntry(bmp: Bitmap): SmoothLayerEntry? {
+        smoothLayerCache[bmp]?.let { existing ->
+            if (!existing.upscaled.isRecycled) return existing
+            smoothLayerCache.remove(bmp)
+        }
+        val natW = bmp.width
+        val natH = bmp.height
+        if (natW <= 0 || natH <= 0) return null
+        val upscaled = try {
+            // Upscale ONCE with nearest-neighbor (filter=false) so every 16-bit texel is a crisp 3x3 block,
+            // then hardware bilinear BitmapShader(REPEAT, CLAMP) delivers razor-sharp sub-pixel silk!
+            Bitmap.createScaledBitmap(bmp, natW * PARALLAX_UPSCALE, natH * PARALLAX_UPSCALE, false)
+        } catch (_: Throwable) {
+            return null
+        }
+        val shader = BitmapShader(upscaled, Shader.TileMode.REPEAT, Shader.TileMode.CLAMP)
+        val entry = SmoothLayerEntry(upscaled, shader, natW, natH)
+        smoothLayerCache[bmp] = entry
+        if (smoothLayerCache.size > MAX_CACHED_SHADERS) {
+            val eldest = smoothLayerCache.entries.iterator().next()
+            if (eldest.key !== bmp) {
+                smoothLayerCache.remove(eldest.key)
+                if (!eldest.value.upscaled.isRecycled && eldest.value.upscaled !== eldest.key) {
+                    eldest.value.upscaled.recycle()
+                }
+            }
+        }
+        return entry
+    }
+
+    private fun drawSmoothPixelLayer(
         c: Canvas,
         bmp: Bitmap?,
         scrollPx: Float,
@@ -178,19 +219,20 @@ internal class ParallaxRenderer(
         scale: Float = 1f,
     ) {
         if (bmp == null || bmp.isRecycled || alpha <= 0.005f || bmp.width <= 0 || bmp.height <= 0) return
-        val drawW = (bmp.width * scale).roundToInt().coerceAtLeast(1).toFloat()
-        val drawH = (bmp.height * scale).roundToInt().coerceAtLeast(1).toFloat()
-        val drawY = (bottomY - drawH).roundToInt().toFloat()
-        val firstTile = floor((left + scrollPx) / drawW).toInt() - 1
-        val lastTile = ceil((right + scrollPx) / drawW).toInt() + 1
+        val entry = getSmoothLayerEntry(bmp) ?: return
+        val drawW = entry.natW * scale
+        val drawH = entry.natH * scale
+        val drawY = bottomY - drawH
+        val wrapped = ((scrollPx % drawW) + drawW) % drawW
+        val patScale = scale / PARALLAX_UPSCALE.toFloat()
 
-        pixelLayerPaint.alpha = (alpha * 255f).roundToInt().coerceIn(0, 255)
-        for (t in firstTile..lastTile) {
-            val x = (t * drawW - scrollPx).roundToInt().toFloat()
-            backdropDst.set(x, drawY, x + drawW, drawY + drawH)
-            c.drawBitmap(bmp, null, backdropDst, pixelLayerPaint)
-        }
-        pixelLayerPaint.alpha = 255
+        smoothLayerMatrix.setScale(patScale, patScale)
+        smoothLayerMatrix.postTranslate(-wrapped, drawY)
+        entry.shader.setLocalMatrix(smoothLayerMatrix)
+        smoothLayerPaint.shader = entry.shader
+        smoothLayerPaint.alpha = (alpha * 255f).roundToInt().coerceIn(0, 255)
+        c.drawRect(left, drawY, right, drawY + drawH, smoothLayerPaint)
+        smoothLayerPaint.alpha = 255
     }
 
     private fun drawCelestialBodyV8(
@@ -303,11 +345,11 @@ internal class ParallaxRenderer(
             Color.argb(115, 28, 46, 74)
         }
         for (b in 0 until 4) {
-            val bx = (flockBaseX + b * 11f + (b % 2) * 3f).roundToInt().toFloat()
-            val by = (flockBaseY + abs(b - 1.5f) * 4.5f + sin(engine.elapsed * 2.4f + b) * 2f).roundToInt().toFloat()
+            val bx = flockBaseX + b * 11f + (b % 2) * 3f
+            val by = flockBaseY + abs(b - 1.5f) * 4.5f + sin(engine.elapsed * 2.4f + b) * 2f
             val wingUp = sin(engine.elapsed * 7.5f + b * 1.4f) > 0f
             val wy = if (wingUp) by - 1f else by + 1f
-            c.drawRect(bx, by, bx + 1f, by + 1f, paint)
+            c.drawRect(bx, by, bx + 1.2f, by + 1.2f, paint)
             c.drawRect(bx - 2f, wy, bx, wy + 1f, paint)
             c.drawRect(bx + 1f, wy, bx + 3f, wy + 1f, paint)
         }
@@ -394,7 +436,7 @@ internal class ParallaxRenderer(
             c.drawRect(left, groundY - 118f, right, groundY, horizGlowPaint)
         }
 
-        // Crisp twinkling pixel stars
+        // Crisp twinkling pixel stars (sub-pixel smooth!)
         val starVis = maxOf(
             if (effectiveNight > 0.22f) (effectiveNight - 0.22f) / 0.78f else 0f,
             when {
@@ -417,8 +459,8 @@ internal class ParallaxRenderer(
                     i % 9 == 0 -> Color.argb(a, 255, 234, 172)
                     else -> Color.argb(a, 255, 255, 255)
                 }
-                val sz = if (i % 7 == 0) 2f else 1f
-                c.drawRect(sx.roundToInt().toFloat(), sy.roundToInt().toFloat(), sx.roundToInt() + sz, sy.roundToInt() + sz, paint)
+                val sz = if (i % 7 == 0) 1.8f else 1.1f
+                c.drawRect(sx, sy, sx + sz, sy + sz, paint)
             }
         }
 
@@ -440,7 +482,7 @@ internal class ParallaxRenderer(
         // Single crisp celestial body positioned clear of top HUD
         drawCelestialBodyV8(c, biome, backdropKey, isPortrait, left, right, top, groundY, effectiveNight)
 
-        // Drifting 16-bit pixel cumulus clouds (0.03x parallax)
+        // Drifting 16-bit pixel cumulus clouds (0.03x parallax — silky sub-pixel glide!)
         if (backdropKey != "atlantis" && backdropKey != "neon" && backdropKey != "astral" && backdropKey != "volcanic") {
             val cloudAlpha = when {
                 backdropKey == "starlight" -> 0.22f
@@ -450,7 +492,7 @@ internal class ParallaxRenderer(
             }
             val cloudScroll = engine.scrollX * 0.03f + engine.elapsed * 3.6f
             val cloudBottom = max(top + 82f, groundY - 118f)
-            drawCrispTiledLayer(c, cloudsBmp, cloudScroll, left, right, cloudBottom, cloudAlpha, 0.82f)
+            drawSmoothPixelLayer(c, cloudsBmp, cloudScroll, left, right, cloudBottom, cloudAlpha, 0.82f)
         }
 
         // Distant pixel bird flock in clear sunlit/dawn vistas
@@ -464,8 +506,8 @@ internal class ParallaxRenderer(
             drawDistantBirdFlock(c, engine, left, top, width, groundY, backdropKey)
         }
 
-        // PLANE 1 (0.08x): Far Horizon crisp 16-bit transparent pixel layer
-        drawCrispTiledLayer(c, farBmp, engine.scrollX * 0.08f, left, right, groundY - 12f, 1f, 1f)
+        // PLANE 1 (0.08x): Far Horizon crisp 16-bit transparent pixel layer (sub-pixel smooth!)
+        drawSmoothPixelLayer(c, farBmp, engine.scrollX * 0.08f, left, right, groundY - 12f, 1f, 1f)
 
         // Atmospheric perspective mist veil separating Far (0.08x) from Midground (0.24x)
         val mistAlpha = if (backdropKey == "neon" || backdropKey == "volcanic") 36 else 61
@@ -492,7 +534,7 @@ internal class ParallaxRenderer(
             val firstG = floor((left + gearScroll) / gearSpan).toInt() - 1
             val lastG = ceil((right + gearScroll) / gearSpan).toInt() + 1
             for (gi in firstG..lastG) {
-                val gx = (gi * gearSpan - gearScroll + 80f).roundToInt().toFloat()
+                val gx = gi * gearSpan - gearScroll + 80f
                 val gy = groundY - 82f - (abs(gi * 19) % 24)
                 val gr = 20f + (abs(gi * 7) % 10)
                 val dir = if (gi % 2 == 0) 1f else -1f
@@ -509,11 +551,11 @@ internal class ParallaxRenderer(
             }
         }
 
-        // PLANE 2 (0.24x): Midground Landmarks crisp 16-bit transparent pixel layer
-        drawCrispTiledLayer(c, midBmp, engine.scrollX * 0.24f, left, right, groundY + 2f, 1f, 1f)
+        // PLANE 2 (0.24x): Midground Landmarks crisp 16-bit transparent pixel layer (sub-pixel smooth!)
+        drawSmoothPixelLayer(c, midBmp, engine.scrollX * 0.24f, left, right, groundY + 2f, 1f, 1f)
 
-        // PLANE 3 (0.52x): Near Trackside crisp 16-bit transparent pixel layer
-        drawCrispTiledLayer(c, nearBmp, engine.scrollX * 0.52f, left, right, groundY + 2f, 1f, 1f)
+        // PLANE 3 (0.52x): Near Trackside crisp 16-bit transparent pixel layer (sub-pixel smooth!)
+        drawSmoothPixelLayer(c, nearBmp, engine.scrollX * 0.52f, left, right, groundY + 2f, 1f, 1f)
 
         // Smooth Day/Night atmospheric wash feathered cleanly from upper sky down over the 16-bit layers
         if (!engine.christmasTheme && backdropKey != "neon" && effectiveNight > 0.04f) {
