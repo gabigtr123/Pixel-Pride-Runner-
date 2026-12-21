@@ -1,0 +1,2 @@
+v8.1.1 — Storm Lightning Telegraph Polish:
+• Replaced the plain vector oval thunder telegraph with crisp 16-bit ground static brackets, rising electric sparks, a floating ⚡ warning badge, stepped-leader preview, and forked lightning strikes (Web + Android)

@@ -220,19 +220,78 @@ internal class IllustratedEffectsRenderer {
             smoothPaint.shader = null
         }
 
-        // 3. Storm Telegraphed Lightning Strikes
+        // 3. Storm Telegraphed Lightning Strikes (crisp pixel static + ⚡ badge + forked bolt — zero drawOval!)
         for (bolt in w.lightningStrikes) {
+            val bx = bolt.x.toInt().toFloat()
             if (!bolt.active) {
                 val urgency = 1f - (bolt.telegraphTimer / WeatherEngine.LIGHTNING_TELEGRAPH).coerceIn(0f, 1f)
-                strokePaint.color = Color.argb((130 + 125 * urgency).toInt(), 255, 232, 92)
-                strokePaint.strokeWidth = 2f
-                val rx = 18f * (1f - urgency * 0.35f)
-                rect.set(bolt.x - rx, groundY - 4f, bolt.x + rx, groundY + 4f)
-                c.drawOval(rect, strokePaint)
+                val blink = ((engine.elapsed * (12f + urgency * 20f)).toInt() % 2) == 0
+
+                // Ground electric scorch strip & closing corner brackets along groundY
+                val span = max(8f, 18f * (1f - urgency * 0.42f))
+                smoothPaint.color = 0xFF0D1226.toInt()
+                c.drawRect(bx - span - 1f, groundY - 2f, bx + span + 1f, groundY + 2f, smoothPaint)
+                smoothPaint.color = if (blink) 0xFFFFF4A8.toInt() else 0xFF58E8FF.toInt()
+                c.drawRect(bx - span, groundY - 1f, bx + span, groundY + 1f, smoothPaint)
+                smoothPaint.color = 0xFFFFFFFF.toInt()
+                c.drawRect(bx - span, groundY - 4f, bx - span + 2f, groundY, smoothPaint)
+                c.drawRect(bx + span - 2f, groundY - 4f, bx + span, groundY, smoothPaint)
+
+                // Crackling rising pixel static sparks snapping upward from target
+                val sparkCount = 3 + (urgency * 3f).toInt()
+                for (s in 0 until sparkCount) {
+                    val spPhase = (engine.elapsed * (5.5f + urgency * 4f) + s * 0.37f + bolt.seed) % 1f
+                    val jitter = sin((bolt.seed * 7 + s * 3.1 + (engine.elapsed * 16f).toInt()).toDouble()).toFloat()
+                    val sx = bx + jitter * (span - 2f)
+                    val sy = groundY - 3f - spPhase * (14f + urgency * 18f)
+                    smoothPaint.color = if (s % 2 == 0) 0xFFFFE858.toInt() else 0xFF78F4FF.toInt()
+                    c.drawRect(sx, sy, sx + 2f, sy + 2f, smoothPaint)
+                }
+
+                // Flickering dashed stepped-leader preview line right before impact
+                if (urgency > 0.5f && blink) {
+                    smoothPaint.color = Color.argb(148, 184, 242, 255)
+                    var ly = worldTop + 12f
+                    while (ly < groundY - 16f) {
+                        val jx = sin((bolt.seed * 5.3 + ly * 0.14).toDouble()).toFloat() * 5f
+                        c.drawRect(bx + jx, ly, bx + jx + 1.5f, ly + 5f, smoothPaint)
+                        ly += 12f
+                    }
+                }
+
+                // Crisp 16-bit floating ⚡ warning badge hovering cleanly above strike zone
+                val badgeY = groundY - 26f - sin((engine.elapsed * 10f).toDouble()).toFloat() * 1.5f
+                smoothPaint.color = 0xFF0E1226.toInt()
+                c.drawRect(bx - 6f, badgeY - 7f, bx + 6f, badgeY + 6f, smoothPaint)
+                smoothPaint.color = if (blink) 0xFFFFE048.toInt() else 0xFFFF5848.toInt()
+                c.drawRect(bx - 5f, badgeY - 6f, bx + 5f, badgeY + 5f, smoothPaint)
+                smoothPaint.color = 0xFF121528.toInt()
+                c.drawRect(bx - 4f, badgeY - 5f, bx + 4f, badgeY + 4f, smoothPaint)
+                smoothPaint.color = if (blink) 0xFFFFFFFF.toInt() else 0xFFFFE858.toInt()
+                c.drawRect(bx, badgeY - 4f, bx + 2f, badgeY - 1f, smoothPaint)
+                c.drawRect(bx - 2f, badgeY - 1f, bx + 2f, badgeY + 1f, smoothPaint)
+                c.drawRect(bx - 1f, badgeY + 1f, bx + 1f, badgeY + 4f, smoothPaint)
             } else {
                 val fade = (bolt.strikeTimer / WeatherEngine.LIGHTNING_STRIKE_DURATION).coerceIn(0f, 1f)
-                drawJaggedBolt(c, bolt.x, worldTop, groundY, bolt.seed, 6f, Color.argb((150 * fade).toInt(), 96, 208, 255))
-                drawJaggedBolt(c, bolt.x, worldTop, groundY, bolt.seed, 2.2f, Color.argb((245 * fade).toInt(), 255, 255, 240))
+                drawJaggedBolt(c, bolt.x, worldTop, groundY, bolt.seed, 5.5f, Color.argb((150 * fade).toInt(), 96, 208, 255))
+                drawJaggedBolt(c, bolt.x, worldTop, groundY, bolt.seed, 2.0f, Color.argb((245 * fade).toInt(), 255, 255, 240))
+                val midY = worldTop + (groundY - worldTop) * 0.42f
+                drawForkBranch(c, bolt.x + sin(bolt.seed * 13.7 + 19.6).toFloat() * 12f, midY, -1f, 34f, bolt.seed + 3, fade)
+                drawForkBranch(c, bolt.x + sin(bolt.seed * 13.7 + 29.4).toFloat() * 12f, midY + 22f, 1f, 28f, bolt.seed + 7, fade)
+
+                // Crisp pixel ground plasma burst (zero blurry circle!)
+                val burstW = 18f + (1f - fade) * 16f
+                smoothPaint.color = Color.argb((190 * fade).toInt().coerceIn(0, 255), 96, 224, 255)
+                c.drawRect(bx - burstW, groundY - 4f, bx + burstW, groundY + 1f, smoothPaint)
+                smoothPaint.color = Color.argb((242 * fade).toInt().coerceIn(0, 255), 255, 255, 232)
+                c.drawRect(bx - burstW * 0.6f, groundY - 6f, bx + burstW * 0.6f, groundY, smoothPaint)
+                for (k in -2..2) {
+                    if (k == 0) continue
+                    val sx = bx + k * (4f + (1f - fade) * 7f)
+                    val sy = groundY - (6f + kotlin.math.abs(k) * 4f + (1f - fade) * 10f)
+                    smoothPaint.color = if (k % 2 == 0) 0xFFFFE858.toInt() else 0xFF78F8FF.toInt()
+                    c.drawRect(sx, sy, sx + 2f, sy + 3f, smoothPaint)
+                }
             }
         }
 
@@ -326,6 +385,29 @@ internal class IllustratedEffectsRenderer {
             path.lineTo(x + jitter, topY + (bottomY - topY) * t)
         }
         path.lineTo(x, bottomY)
+        c.drawPath(path, strokePaint)
+    }
+
+    private fun drawForkBranch(
+        c: Canvas,
+        startX: Float,
+        startY: Float,
+        dir: Float,
+        length: Float,
+        seed: Int,
+        fade: Float,
+    ) {
+        strokePaint.color = Color.argb((184 * fade).toInt().coerceIn(0, 255), 128, 226, 255)
+        strokePaint.strokeWidth = 1.6f
+        path.reset()
+        path.moveTo(startX, startY)
+        var cx = startX
+        var cy = startY
+        for (s in 1..4) {
+            cx += dir * (length * 0.22f + kotlin.math.abs(sin(seed * 9.3 + s * 2.7).toFloat()) * 4f)
+            cy += length * 0.24f
+            path.lineTo(cx, cy)
+        }
         c.drawPath(path, strokePaint)
     }
 }

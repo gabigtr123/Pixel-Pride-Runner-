@@ -109,43 +109,90 @@ export function drawWeatherEffects(
     ctx.restore();
   }
 
-  // 3. Telegraphed Storm Lightning Strikes (reticle -> multi-branch glowing bolt)
+  // 3. Telegraphed Storm Lightning Strikes (crisp pixel ground static + ⚡ badge + forked bolt — zero vector ovals!)
   if (w.lightningStrikes.length > 0) {
     ctx.save();
     for (let i = 0; i < w.lightningStrikes.length; i++) {
       const bolt = w.lightningStrikes[i];
+      const bx = Math.round(bolt.x);
       if (!bolt.active) {
-        // Pulsing danger reticle on the ground + vertical ion column
         const urgency = 1 - Math.max(0, bolt.telegraphTimer / 1.15);
-        const pulse = 0.55 + 0.45 * Math.sin(state.elapsed * (16 + urgency * 24));
-        const colGrad = ctx.createLinearGradient(0, top, 0, GROUND_Y);
-        colGrad.addColorStop(0, 'rgba(120, 232, 255, 0)');
-        colGrad.addColorStop(1, `rgba(255, 240, 128, ${(0.24 * urgency * pulse).toFixed(3)})`);
-        ctx.fillStyle = colGrad;
-        ctx.fillRect(bolt.x - 10, top, 20, spanY);
+        const blink = Math.floor(state.elapsed * (12 + urgency * 20)) % 2 === 0;
+        ctx.imageSmoothingEnabled = false;
 
-        ctx.strokeStyle = `rgba(255, 232, 92, ${(0.5 + urgency * 0.5).toFixed(3)})`;
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.ellipse(bolt.x, GROUND_Y, 18 * (1 - urgency * 0.35), 4.5, 0, 0, Math.PI * 2);
-        ctx.stroke();
+        // Ground electric scorch strip + closing pixel brackets along GROUND_Y (no awkward ellipse!)
+        const span = Math.max(8, Math.round(18 * (1 - urgency * 0.42)));
+        ctx.fillStyle = '#0D1226';
+        ctx.fillRect(bx - span - 1, GROUND_Y - 2, (span + 1) * 2, 4);
+        ctx.fillStyle = blink ? '#FFF4A8' : '#58E8FF';
+        ctx.fillRect(bx - span, GROUND_Y - 1, span * 2, 2);
+        // Crisp corner bracket ticks on ground target
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(bx - span, GROUND_Y - 4, 2, 4);
+        ctx.fillRect(bx + span - 2, GROUND_Y - 4, 2, 4);
+
+        // Crackling rising pixel static sparks snapping upward from the ground target
+        const sparkCount = 3 + Math.floor(urgency * 3);
+        for (let s = 0; s < sparkCount; s++) {
+          const spPhase = (state.elapsed * (5.5 + urgency * 4) + s * 0.37 + bolt.seed) % 1;
+          const sx = bx + Math.round(Math.sin(bolt.seed * 7 + s * 3.1 + Math.floor(state.elapsed * 16)) * (span - 2));
+          const sy = Math.round(GROUND_Y - 3 - spPhase * (14 + urgency * 18));
+          ctx.fillStyle = s % 2 === 0 ? '#FFE858' : '#78F4FF';
+          ctx.fillRect(sx, sy, 2, 2);
+          if (spPhase < 0.45) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(sx + (s % 2 === 0 ? 1 : -1), sy - 2, 1, 2);
+          }
+        }
+
+        // Flickering dashed stepped-leader preview line right before impact (urgency > 0.5)
+        if (urgency > 0.5 && blink) {
+          ctx.fillStyle = 'rgba(184, 242, 255, 0.58)';
+          for (let ly = Math.round(top + 12); ly < GROUND_Y - 16; ly += 12) {
+            const jx = Math.round(Math.sin(bolt.seed * 5.3 + ly * 0.14) * 5);
+            ctx.fillRect(bx + jx, ly, 1, 5);
+          }
+        }
+
+        // Crisp 16-bit floating ⚡ warning badge hovering cleanly above strike zone
+        const badgeY = Math.round(GROUND_Y - 26 - Math.sin(state.elapsed * 10) * 1.5);
+        ctx.fillStyle = '#0E1226';
+        ctx.fillRect(bx - 6, badgeY - 7, 12, 13);
+        ctx.fillStyle = blink ? '#FFE048' : '#FF5848';
+        ctx.fillRect(bx - 5, badgeY - 6, 10, 11);
+        ctx.fillStyle = '#121528';
+        ctx.fillRect(bx - 4, badgeY - 5, 8, 9);
+        // Pixel lightning glyph inside badge
+        ctx.fillStyle = blink ? '#FFFFFF' : '#FFE858';
+        ctx.fillRect(bx, badgeY - 4, 2, 3);
+        ctx.fillRect(bx - 2, badgeY - 1, 4, 2);
+        ctx.fillRect(bx - 1, badgeY + 1, 2, 3);
       } else {
-        // Multi-branch illustrated electric bolt
+        // Multi-branch forked illustrated lightning bolt + crisp pixel ground plasma burst
         const fade = Math.max(0, bolt.strikeTimer / 0.28);
         ctx.globalCompositeOperation = 'lighter';
-        // Outer blue glow
-        drawJaggedBolt(ctx, bolt.x, top, GROUND_Y, bolt.seed, 7, `rgba(96, 208, 255, ${(0.55 * fade).toFixed(3)})`);
-        // Crisp white-gold core
-        drawJaggedBolt(ctx, bolt.x, top, GROUND_Y, bolt.seed, 2.4, `rgba(255, 255, 240, ${(0.95 * fade).toFixed(3)})`);
-        // Ground impact flare
-        const flare = ctx.createRadialGradient(bolt.x, GROUND_Y, 2, bolt.x, GROUND_Y, 34);
-        flare.addColorStop(0, `rgba(255, 255, 230, ${(0.9 * fade).toFixed(3)})`);
-        flare.addColorStop(0.5, `rgba(110, 224, 255, ${(0.45 * fade).toFixed(3)})`);
-        flare.addColorStop(1, 'rgba(110, 224, 255, 0)');
-        ctx.fillStyle = flare;
-        ctx.beginPath();
-        ctx.arc(bolt.x, GROUND_Y, 34, 0, Math.PI * 2);
-        ctx.fill();
+        drawJaggedBolt(ctx, bolt.x, top, GROUND_Y, bolt.seed, 5.5, `rgba(96, 208, 255, ${(0.55 * fade).toFixed(3)})`);
+        drawJaggedBolt(ctx, bolt.x, top, GROUND_Y, bolt.seed, 2.0, `rgba(255, 255, 240, ${(0.96 * fade).toFixed(3)})`);
+        // Forked side branches splitting mid-sky
+        const midY = top + (GROUND_Y - top) * 0.42;
+        drawForkBranch(ctx, bolt.x + Math.sin(bolt.seed * 13.7 + 19.6) * 12, midY, -1, 34, bolt.seed + 3, fade);
+        drawForkBranch(ctx, bolt.x + Math.sin(bolt.seed * 13.7 + 29.4) * 12, midY + 22, 1, 28, bolt.seed + 7, fade);
+
+        // Crisp pixel ground plasma impact burst (horizontal shock bar + upward spark chevrons, no giant blurry circle!)
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.imageSmoothingEnabled = false;
+        const burstW = Math.round(18 + (1 - fade) * 16);
+        ctx.fillStyle = `rgba(96, 224, 255, ${(0.75 * fade).toFixed(3)})`;
+        ctx.fillRect(bx - burstW, GROUND_Y - 4, burstW * 2, 5);
+        ctx.fillStyle = `rgba(255, 255, 232, ${(0.95 * fade).toFixed(3)})`;
+        ctx.fillRect(bx - Math.round(burstW * 0.6), GROUND_Y - 6, Math.round(burstW * 1.2), 6);
+        for (let k = -2; k <= 2; k++) {
+          if (k === 0) continue;
+          const sx = bx + k * Math.round(4 + (1 - fade) * 7);
+          const sy = GROUND_Y - Math.round(6 + Math.abs(k) * 4 + (1 - fade) * 10);
+          ctx.fillStyle = k % 2 === 0 ? '#FFE858' : '#78F8FF';
+          ctx.fillRect(sx, sy, 2, 3);
+        }
       }
     }
     ctx.restore();
@@ -281,5 +328,29 @@ function drawJaggedBolt(
     ctx.lineTo(curX, topY + (bottomY - topY) * t);
   }
   ctx.lineTo(x, bottomY);
+  ctx.stroke();
+}
+
+function drawForkBranch(
+  ctx: CanvasRenderingContext2D,
+  startX: number,
+  startY: number,
+  dir: number,
+  length: number,
+  seed: number,
+  fade: number,
+): void {
+  ctx.strokeStyle = `rgba(128, 226, 255, ${(0.72 * fade).toFixed(3)})`;
+  ctx.lineWidth = 1.6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(startX, startY);
+  let cx = startX;
+  let cy = startY;
+  for (let s = 1; s <= 4; s++) {
+    cx += dir * (length * 0.22 + Math.abs(Math.sin(seed * 9.3 + s * 2.7)) * 4);
+    cy += length * 0.24;
+    ctx.lineTo(cx, cy);
+  }
   ctx.stroke();
 }

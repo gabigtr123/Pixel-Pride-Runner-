@@ -1,0 +1,2 @@
+v8.1.1 — Fulger & Avertizare Furtună 16-Bit:
+• Înlocuit cercul/ovalul simplu de avertizare pentru fulger cu paranteze electrice pe sol, scântei statice animate, insignă ⚡ pixel-art, linie de descărcare și fulgere ramificate cu impact pixel (Web + Android)
