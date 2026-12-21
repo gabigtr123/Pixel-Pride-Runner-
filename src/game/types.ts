@@ -141,6 +141,8 @@ export type AudioEvent =
   | { type: 'wind'; direction: -1 | 1 }
   | { type: 'thunder' }
   | { type: 'splash' }
+  | { type: 'vault' }
+  | { type: 'flowStart' }
   | { type: 'victory' }
   | { type: 'powerup'; kind: 'shield' | 'heart' | 'magnet' | 'doubleScore' | 'slowMo' | 'turboDash' }
   | { type: 'stomp' }
@@ -238,11 +240,34 @@ export interface WeatherRuntimeState {
   thermals: ThermalUpdraft[];
 }
 
+export interface ImpactRing {
+  active: boolean;
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  color: string;
+  lineWidth: number;
+  life: number;
+  maxLife: number;
+}
+
+export interface CameraState {
+  lookAheadX: number;
+  offsetY: number;
+  zoom: number;
+  zoomVelocity: number;
+  launchProgress: number; // 0 (title vista) -> 1 (action framing)
+  chromaticFlash: number; // 0..1 brief micro-pulse on heavy impact
+  impactRings: ImpactRing[];
+  ringCursor: number;
+}
+
 export interface PlayerState {
   x: number;
   y: number; // bottom Y coordinate (feet)
   vy: number;
-  vxImpulse: number; // transient horizontal momentum impulse (hydroplane, knockback, wind burst)
+  vxImpulse: number; // transient horizontal momentum impulse (hydroplane, vault, knockback, wind burst)
   width: number;
   height: number;
   standHeight: number;
@@ -279,6 +304,9 @@ export interface PlayerState {
   cloth: ClothNode[];
   runCycleDist: number;
   slideDustTimer: number;
+  footstepDustTimer: number;
+  dropThroughTimer: number;
+  vaultBoostTimer: number;
   koActive: boolean;
   koVy: number;
   koRot: number;
@@ -496,6 +524,10 @@ export interface HudSnapshot {
   weatherIntensity: number;
   playerSurface: SurfaceType;
   hydroplaneActive: boolean;
+  flowMeter: number; // 0..100
+  flowOverdriveActive: boolean;
+  flowOverdriveSeconds: number;
+  vaultActive: boolean;
   finalRun: RunSnapshot | null;
 }
 
@@ -579,6 +611,8 @@ export interface GameState {
   closeCalls: number;
   combo: number;
   comboTimer: number;
+  flowMeter: number; // 0..100
+  flowOverdriveTimer: number;
   zoneIndex: number;
   zoneBannerTimer: number;
   level: number;
@@ -592,6 +626,7 @@ export interface GameState {
   platformCooldown: number;
   coinArcCooldown: number;
   powerupCooldown: number;
+  camera: CameraState;
   player: PlayerState;
   weather: WeatherRuntimeState;
   platforms: PlatformEntity[];

@@ -1,0 +1,5 @@
+Pixel Stride v8.0.0 — "Apex Overdrive"
+• Living-Diorama UI Overhaul: frosted glass HUD, Hero Spotlight carousel, unified Command Hub & S+/S/A/B/C Run Ranks.
+• Next-Level Physics & Flow: Slide-Jump Vault Boost, 5px Platform Edge-Catch Forgiveness, One-Way Drop-Through & Flow Overdrive (1.5x score!).
+• Dynamic Camera & HD-2D Cinema: speed look-ahead, micro-zoom punch, biome ambient motes, shockwave rings & peripheral speed lines.
+• Crisp 16-bit sprites & full Web/Android parity.

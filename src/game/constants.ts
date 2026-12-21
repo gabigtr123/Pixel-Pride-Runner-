@@ -94,6 +94,21 @@ export const WEATHER_HYDROPLANE_BOOST = 48;
 export const WEATHER_THERMAL_LIFT = 1180;
 export const WEATHER_THERMAL_MAX_UP_VY = -195;
 
+// v8.0 Apex Overdrive: Dynamic Camera, Edge-Catch, Slide-Jump Vault, Drop-Through & Flow Overdrive
+export const EDGE_CATCH_MARGIN_PX = 5;
+export const VAULT_JUMP_IMPULSE = 54;
+export const VAULT_BOOST_DURATION = 0.55;
+export const DROP_THROUGH_DURATION = 0.22;
+export const FLOW_MAX = 100;
+export const FLOW_DECAY_PER_SEC = 5.5;
+export const FLOW_OVERDRIVE_DURATION = 6.5;
+export const FLOW_OVERDRIVE_SCORE_MULT = 1.5;
+export const MAX_IMPACT_RINGS = 12;
+export const CAMERA_MAX_LOOKAHEAD_X = 24;
+export const CAMERA_ZOOM_STIFFNESS = 180;
+export const CAMERA_ZOOM_DAMPING = 16;
+export const BACKDROP_CROSSFADE_SECONDS = 2.4;
+
 export const BASE_SPEED = 148;
 export const MAX_SPEED = 295;
 export const SAFE_OPENING_SECONDS = 2.6;

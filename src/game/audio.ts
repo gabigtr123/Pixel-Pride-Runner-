@@ -474,6 +474,16 @@ export class ChiptuneAudio {
           this.playNoise(0.14, 0.055);
           this.playTone('triangle', 420, 920, 0.09, 0.045);
           break;
+        case 'vault':
+          this.playTone('triangle', 320, 880, 0.11, 0.07);
+          this.playTone('square', 640, 1280, 0.08, 0.045, 0.03);
+          break;
+        case 'flowStart':
+          this.playTone('triangle', 523.25, 523.25, 0.07, 0.07, 0);
+          this.playTone('square', 659.25, 659.25, 0.07, 0.06, 0.05);
+          this.playTone('square', 783.99, 783.99, 0.08, 0.065, 0.1);
+          this.playTone('triangle', 1046.5, 1318.51, 0.22, 0.075, 0.15);
+          break;
         case 'victory':
           this.playTone('square', 523.25, 523.25, 0.08, 0.07, 0);
           this.playTone('square', 659.25, 659.25, 0.08, 0.07, 0.08);

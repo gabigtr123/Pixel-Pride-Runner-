@@ -231,6 +231,10 @@ class GameEngine(private val feedback: EngineFeedback) {
     var playerScaleY: Float = 1f
     val physicsEngine: PhysicsEngine = PhysicsEngine()
     val weatherEngine: WeatherEngine = WeatherEngine()
+    val cameraController: CameraController = CameraController()
+    var flowMeter: Float = 0f
+    var flowOverdriveTimer: Float = 0f
+    var vaultBoostTimer: Float = 0f
     var holdingJump: Boolean = false
     var themeMode: ThemeMode = ThemeMode.CLASSIC
         set(value) {
@@ -394,9 +398,34 @@ class GameEngine(private val feedback: EngineFeedback) {
         val gadgetScoreMult = if (gadgetScoreBoostActive) 1.15f else 1f
         val comboMult = 1f + (combo - 1) * 0.15f
         val glassCannonMult = if (hasRelic(RelicId.GLASS_CANNON)) 1.50f else 1f
+        val flowMult = if (flowOverdriveTimer > 0f) FLOW_OVERDRIVE_SCORE_MULT else 1f
         return (if (doubleScoreTimer > 0f) 2f else 1f) *
             (if (mode == GameMode.HARDCORE) 2f else 1f) *
-            owlMult * gadgetScoreMult * comboMult * glassCannonMult
+            owlMult * gadgetScoreMult * comboMult * glassCannonMult * flowMult
+    }
+
+    fun addFlow(amount: Float) {
+        if (phase != GamePhase.PLAYING || amount <= 0f) return
+        if (flowOverdriveTimer > 0f) {
+            flowOverdriveTimer = min(FLOW_OVERDRIVE_DURATION, flowOverdriveTimer + amount * 0.03f)
+            return
+        }
+        flowMeter = min(FLOW_MAX, flowMeter + amount)
+        if (flowMeter >= FLOW_MAX) {
+            flowMeter = FLOW_MAX
+            flowOverdriveTimer = FLOW_OVERDRIVE_DURATION
+            cameraController.triggerPunch(0.032f, 0.22f)
+            cameraController.spawnImpactRing(
+                playerX + playerWidth * 0.5f,
+                playerY + currentPlayerHeight() * 0.5f,
+                42f,
+                0xFFFFE05C.toInt(),
+                2.6f,
+                0.42f,
+            )
+            addFloatingText(playerX + 10f, playerY - 16f, "APEX FLOW 1.5X!", 0xFFFFE05C.toInt(), 1.2f)
+            feedback.onPowerUp()
+        }
     }
 
     fun triggerEmote(emote: EmoteId = customHero.emote, duration: Float = EMOTE_DURATION) {
@@ -658,6 +687,11 @@ class GameEngine(private val feedback: EngineFeedback) {
         holdingJump = false
         combo = 1
         comboTimer = 0f
+        flowMeter = 0f
+        flowOverdriveTimer = 0f
+        vaultBoostTimer = 0f
+        physicsEngine.reset(basePlayerX + 4f, groundY - playerStandHeight + 8f)
+        cameraController.reset(isTitle = false, preserveLaunchFromTitle = true)
         bannerText = when {
             odysseySpec != null -> if (remix) "ODYSSEY+ ${odysseySpec.stage} · ${odysseySpec.name}" else "STAGE ${odysseySpec.stage} · ${odysseySpec.name}"
             challenge != null -> "CHALLENGE · BEAT ${challenge.targetScore}"
@@ -755,6 +789,16 @@ class GameEngine(private val feedback: EngineFeedback) {
         val dustColor = if (isVolt) 0xFF58E8FF.toInt() else 0xFF78E8FF.toInt()
         spawnDust(playerX + 6f, playerY + currentPlayerHeight() * 0.5f, 10, dustColor)
         addFloatingText(playerX + 8f, playerY - 12f, "DASH!", dustColor)
+        cameraController.triggerPunch(-0.025f)
+        cameraController.spawnImpactRing(
+            playerX + playerWidth * 0.5f,
+            playerY + currentPlayerHeight() * 0.5f,
+            24f,
+            dustColor,
+            2.1f,
+            0.26f,
+        )
+        addFlow(8f)
         feedback.onAirDash()
 
         if (isVolt) {
@@ -1039,6 +1083,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         }
         if (onGround || coyoteTimer > 0f) {
             val feetY = playerY + currentPlayerHeight()
+            val wasSlidingOrHydro = ducking || weatherEngine.hydroplaneTimer > 0f
             preJumpY = playerY
             preJumpOnGround = onGround
             preJumpOnPlatform = onPlatform
@@ -1062,7 +1107,26 @@ class GameEngine(private val feedback: EngineFeedback) {
             wasFastFalling = false
             playerScaleX = 0.82f
             playerScaleY = 1.22f
-            spawnDust(playerX + 10f, feetY, 6, 0xFFE8EEF8.toInt())
+            if (wasSlidingOrHydro) {
+                physicsEngine.vxImpulse = max(physicsEngine.vxImpulse, VAULT_JUMP_IMPULSE)
+                vaultBoostTimer = VAULT_BOOST_DURATION
+                physicsEngine.applySpringImpulse(-2.0f, 2.6f, 0.7f)
+                cameraController.triggerPunch(-0.02f)
+                cameraController.spawnImpactRing(
+                    playerX + playerWidth * 0.5f,
+                    feetY - 2f,
+                    22f,
+                    0xFF78F0FF.toInt(),
+                    2.0f,
+                    0.28f,
+                )
+                spawnDust(playerX + 10f, feetY, 10, 0xFF78F0FF.toInt())
+                addFloatingText(playerX + 10f, playerY - 12f, "VAULT!", 0xFF78F0FF.toInt())
+                addFlow(14f)
+            } else {
+                physicsEngine.applySpringImpulse(-1.5f, 2.0f, -0.35f)
+                spawnDust(playerX + 10f, feetY, 6, 0xFFE8EEF8.toInt())
+            }
             feedback.onJump(false)
         } else if (jumpsRemaining > 0) {
             preJumpY = playerY
@@ -1081,6 +1145,15 @@ class GameEngine(private val feedback: EngineFeedback) {
             wasFastFalling = false
             playerScaleX = 0.84f
             playerScaleY = 1.18f
+            physicsEngine.applySpringImpulse(-1.3f, 1.9f, 0.25f)
+            cameraController.spawnImpactRing(
+                playerX + playerWidth * 0.5f,
+                playerY + playerStandHeight - 2f,
+                16f,
+                0xFFFFF4A8.toInt(),
+                1.6f,
+                0.24f,
+            )
             if (effectiveHeroPerk() == HeroId.NINJA) {
                 // Shadow Ninja perk: Smoke Dash grants brief invulnerability + smooth purple shadow aura (no hurt-blink vanish!)
                 invulnTimer = max(invulnTimer, NINJA_SMOKE_DASH_DURATION)
@@ -1113,6 +1186,18 @@ class GameEngine(private val feedback: EngineFeedback) {
                 isDashing = false,
                 groundY = groundY,
                 dt = dt,
+            )
+            cameraController.step(
+                dt = dt,
+                isPlaying = false,
+                speed = TITLE_SCROLL_SPEED,
+                baseSpeed = BASE_RUN_SPEED,
+                maxSpeed = MAX_BASE_SPEED,
+                altitude = 0f,
+                isDashing = false,
+                isTurbo = false,
+                isHydroplane = false,
+                isFlowOverdrive = false,
             )
             return
         }
@@ -1171,9 +1256,10 @@ class GameEngine(private val feedback: EngineFeedback) {
             slowMoTimer > 0f -> baseSpeed * SLOW_MO_SPEED_MULT
             else -> baseSpeed
         } + dashBoost
-        // v7.0 Spring-damper body dynamics, Verlet cloth, debris, and interactive weather step
+        // v7.0 / v8.0 Spring-damper body dynamics, Verlet cloth, debris, camera, Flow & interactive weather step
         val curPlayerH = if (ducking) playerDuckHeight else playerStandHeight
         val playerFeetY = playerY + curPlayerH
+        val prevHydroplane = weatherEngine.hydroplaneTimer > 0f
         physicsEngine.surface = weatherEngine.resolveSurface(playerX + playerWidth * 0.5f, onGround, grinding)
         val wxRes = weatherEngine.step(
             dt = dt,
@@ -1191,11 +1277,36 @@ class GameEngine(private val feedback: EngineFeedback) {
             isDucking = ducking,
             physics = physicsEngine,
         )
+        if (!prevHydroplane && weatherEngine.hydroplaneTimer > 0f) {
+            cameraController.triggerPunch(-0.022f)
+            cameraController.spawnImpactRing(
+                playerX + playerWidth * 0.5f,
+                playerFeetY - 2f,
+                24f,
+                0xFF68F0FF.toInt(),
+                2.0f,
+                0.28f,
+            )
+            addFlow(16f)
+        }
         if (wxRes.inThermalUpdraft && dashTimer <= 0f) {
             playerVy = max(WeatherEngine.THERMAL_MAX_UP_VY, playerVy - WeatherEngine.THERMAL_LIFT * dt)
         }
         if (wxRes.lightningHitPlayer) {
             damagePlayer()
+        }
+        if (vaultBoostTimer > 0f) {
+            vaultBoostTimer = max(0f, vaultBoostTimer - dt)
+        }
+        if (flowOverdriveTimer > 0f) {
+            flowOverdriveTimer = max(0f, flowOverdriveTimer - dt)
+            flowMeter = if (flowOverdriveTimer > 0f) {
+                (flowOverdriveTimer / FLOW_OVERDRIVE_DURATION) * FLOW_MAX
+            } else {
+                0f
+            }
+        } else if (flowMeter > 0f) {
+            flowMeter = max(0f, flowMeter - FLOW_DECAY_PER_SEC * dt)
         }
         physicsEngine.stepBodyDynamics(
             playerX = playerX,
@@ -1212,6 +1323,18 @@ class GameEngine(private val feedback: EngineFeedback) {
             dt = dt,
         )
         physicsEngine.stepDebris(weatherEngine.windVx, groundY, dt)
+        cameraController.step(
+            dt = dt,
+            isPlaying = true,
+            speed = currentSpeed,
+            baseSpeed = BASE_RUN_SPEED,
+            maxSpeed = MAX_BASE_SPEED,
+            altitude = max(0f, groundY - playerFeetY),
+            isDashing = dashTimer > 0f,
+            isTurbo = turboTimer > 0f,
+            isHydroplane = weatherEngine.hydroplaneTimer > 0f,
+            isFlowOverdrive = flowOverdriveTimer > 0f,
+        )
 
         val easingRate = if (dashTimer > 0f) SPEED_EASING_RATE * 2.5f else SPEED_EASING_RATE
         val speedBlend = 1f - exp(-easingRate * dt)
@@ -1325,6 +1448,7 @@ class GameEngine(private val feedback: EngineFeedback) {
                 standingPlatformId = -1
                 runGrindMeters += (currentSpeed * dt) / PIXELS_PER_METER
                 score += (currentSpeed * dt * 0.08f) * scoreMult
+                addFlow(8f * dt)
                 railSparkTimer -= dt
                 if (railSparkTimer <= 0f) {
                     railSparkTimer = 0.05f
@@ -1460,13 +1584,15 @@ class GameEngine(private val feedback: EngineFeedback) {
 
         var landedOnPlat = false
         if (!grinding && !isDashing && playerVy >= 0f && !ducking) {
-            val pLeft = playerX + 4f
-            val pRight = playerX + playerWidth - 4f
+            val edgeCatch = if (!wasOnGroundAtStart) EDGE_CATCH_MARGIN_PX else 0f
+            val pLeft = playerX + 4f - edgeCatch
+            val pRight = playerX + playerWidth - 4f + edgeCatch
+            val snapMargin = if (edgeCatch > 0f) 9f else 6f
             for (i in 0 until platforms.size) {
                 val plat = platforms[i]
                 if (plat.collapsed || plat.kind == PlatformKind.ZIP_RAIL) continue
                 val horizOverlap = pRight > plat.x + 2f && pLeft < plat.x + plat.width - 2f
-                if (horizOverlap && prevBottom <= plat.y + 6f && newBottom >= plat.y) {
+                if (horizOverlap && prevBottom <= plat.y + snapMargin && newBottom >= plat.y) {
                     if (plat.kind == PlatformKind.SPRING) {
                         // Spring Pad launches player sky-high! (Bouncy Sole boosts 1.30x)
                         val springMult = if (hasRelic(RelicId.BOUNCY_SOLE)) BOUNCY_SOLE_SPRING_MULT else 1f
@@ -1786,6 +1912,9 @@ class GameEngine(private val feedback: EngineFeedback) {
         }
 
         val slamColor = if (isGolem) 0xFFE89848.toInt() else 0xFFFFC858.toInt()
+        cameraController.triggerPunch(0.04f, 0.34f)
+        cameraController.spawnImpactRing(cx, surfaceY - 2f, min(72f, radius * 0.9f), slamColor, 2.6f, 0.36f)
+        addFlow(16f)
         spawnDust(cx, surfaceY, 14, slamColor)
         addFloatingText(playerX + 4f, surfaceY - 24f, if (isGolem) "HEAVY SLAM!" else "SLAM!", slamColor)
         feedback.onGroundSlam()
@@ -2423,6 +2552,16 @@ class GameEngine(private val feedback: EngineFeedback) {
                     val isChain = airStompChain >= 2
                     val stompColor = if (isChain) 0xFF78F0FF.toInt() else 0xFF78F0A8.toInt()
                     val stompLabel = if (isChain) "CHAIN x$airStompChain! +${stompPts.toInt()}" else "+${stompPts.toInt()} STOMP!"
+                    cameraController.triggerPunch(if (isChain) 0.032f else 0.025f, 0.16f)
+                    cameraController.spawnImpactRing(
+                        h.x + h.width * 0.5f,
+                        h.y + h.height * 0.5f,
+                        if (isChain) 30f else 22f,
+                        stompColor,
+                        2.0f,
+                        0.28f,
+                    )
+                    addFlow(15f)
                     spawnDust(h.x + h.width / 2f, h.y, if (isChain) 14 else 10, stompColor)
                     addFloatingText(h.x, h.y - 10f, stompLabel, stompColor)
                     feedback.onStomp()
@@ -2452,6 +2591,15 @@ class GameEngine(private val feedback: EngineFeedback) {
                         val closeCallMult = if (hasRelic(RelicId.CLOSE_CALL_KING)) 2f else 1f
                         val pts = (CLOSE_CALL_BONUS_POINTS * closeCallMult * scoreMult).toInt()
                         score += pts
+                        cameraController.spawnImpactRing(
+                            playerX + playerWidth * 0.5f,
+                            if (closeDuck) pTop else pBottom,
+                            18f,
+                            0xFF58F0FF.toInt(),
+                            1.6f,
+                            0.24f,
+                        )
+                        addFlow(12f)
                         spawnDust(playerX + playerWidth * 0.5f, if (closeDuck) pTop else pBottom, 8, 0xFF58F0FF.toInt())
                         addFloatingText(playerX + 4f, playerY - 12f, "CLOSE CALL! +$pts", 0xFF58F0FF.toInt())
                         feedback.onCoin(combo)
@@ -2996,6 +3144,15 @@ class GameEngine(private val feedback: EngineFeedback) {
             invulnTimer = SHIELD_INVULN_DURATION + invulnBonusSec
             hurtBlinkTimer = invulnTimer
             screenShake = 5f
+            cameraController.triggerPunch(0.03f, 0.35f)
+            cameraController.spawnImpactRing(
+                playerX + playerWidth * 0.5f,
+                playerY + currentPlayerHeight() * 0.5f,
+                34f,
+                0xFF58E8FF.toInt(),
+                2.4f,
+                0.34f,
+            )
             if (hasRelic(RelicId.CHRONO_SHIELD)) {
                 slowMoTimer = max(slowMoTimer, CHRONO_SHIELD_SLOW_MO_SEC)
                 bossProjectiles.clear()
@@ -3008,6 +3165,17 @@ class GameEngine(private val feedback: EngineFeedback) {
         }
         hp--
         runHitsTaken++
+        flowMeter = 0f
+        flowOverdriveTimer = 0f
+        cameraController.triggerPunch(0.036f, 0.55f)
+        cameraController.spawnImpactRing(
+            playerX + playerWidth * 0.5f,
+            playerY + currentPlayerHeight() * 0.5f,
+            30f,
+            0xFFFF4868.toInt(),
+            2.5f,
+            0.32f,
+        )
         if (hp <= 0 && secondWindReady) {
             secondWindReady = false
             hp = 1
@@ -3306,6 +3474,15 @@ class GameEngine(private val feedback: EngineFeedback) {
         const val OMEGA_BOSS_BONUS_COINS = 50
         const val ODYSSEY_REMIX_SPEED_MULT = 1.14f
         private val STAR_COIN_PROGRESS = floatArrayOf(0.25f, 0.55f, 0.82f)
+
+        // v8.0 "Apex Overdrive" movement tech & Flow Overdrive constants — synced with Web src/game/constants.ts
+        const val EDGE_CATCH_MARGIN_PX = 5f
+        const val VAULT_JUMP_IMPULSE = 78f
+        const val VAULT_BOOST_DURATION = 0.42f
+        const val FLOW_MAX = 100f
+        const val FLOW_DECAY_PER_SEC = 3.2f
+        const val FLOW_OVERDRIVE_DURATION = 8.0f
+        const val FLOW_OVERDRIVE_SCORE_MULT = 1.5f
 
         const val MAX_PARTICLES = 96
         const val MAX_FLOATING_TEXTS = 24

@@ -32,6 +32,52 @@ function formatGameModeLabel(mode: GameMode): string {
   }
 }
 
+function computeRunRank(
+  score: number,
+  bossesDefeated: number,
+  omegaDefeated: boolean,
+  isOdysseyCleared: boolean,
+): { grade: 'S+' | 'S' | 'A' | 'B' | 'C'; label: string; color: string; bg: string } {
+  if (omegaDefeated || score >= 12000 || bossesDefeated >= 3) {
+    return {
+      grade: 'S+',
+      label: 'APEX LEGEND',
+      color: '#FFE05C',
+      bg: 'rgba(255, 224, 92, 0.16)',
+    };
+  }
+  if (isOdysseyCleared || score >= 6000 || bossesDefeated >= 2) {
+    return {
+      grade: 'S',
+      label: 'STELLAR RUN',
+      color: '#FFE878',
+      bg: 'rgba(255, 232, 120, 0.14)',
+    };
+  }
+  if (score >= 2800 || bossesDefeated >= 1) {
+    return {
+      grade: 'A',
+      label: 'ACE RUNNER',
+      color: '#78F0FF',
+      bg: 'rgba(120, 240, 255, 0.14)',
+    };
+  }
+  if (score >= 1000) {
+    return {
+      grade: 'B',
+      label: 'SOLID STRIDE',
+      color: '#78F0A8',
+      bg: 'rgba(120, 240, 168, 0.14)',
+    };
+  }
+  return {
+    grade: 'C',
+    label: 'WARM-UP',
+    color: '#CBD5E1',
+    bg: 'rgba(148, 163, 184, 0.14)',
+  };
+}
+
 interface StatusModalProps {
   hud: HudSnapshot;
   challengeSeed: number | null;
@@ -358,9 +404,16 @@ export function StatusModal({
     odysseyStage < 8 &&
     Boolean(onNextOdysseyStage);
 
+  const runRank = computeRunRank(
+    summary.score,
+    summary.bossesDefeated,
+    omegaDefeated,
+    isOdysseyCleared,
+  );
+
   return (
     <div
-      className="fixed inset-0 z-30 flex items-center justify-center modal-safe-area bg-[#0B0D1A]/65"
+      className="fixed inset-0 z-30 flex items-center justify-center modal-safe-area bg-slate-950/70 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
       aria-labelledby="status-modal-title"
@@ -369,11 +422,37 @@ export function StatusModal({
         if (!isGameOver && e.target === e.currentTarget) onResume();
       }}
     >
-      <div className="pixel-panel w-full max-w-md max-h-full overflow-y-auto p-5 sm:p-7 flex flex-col items-center text-center gap-4 sm:gap-5">
-        <div className="flex flex-col items-center gap-2">
+      <div className="v8-glass v8-pop-in w-full max-w-md max-h-full overflow-y-auto rounded-2xl p-5 sm:p-6 flex flex-col items-center text-center gap-4">
+        <div className="flex flex-col items-center gap-2 w-full">
+          {isGameOver && (
+            <div
+              data-testid="run-rank-badge"
+              className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-2xl border"
+              style={{
+                borderColor: `${runRank.color}88`,
+                backgroundColor: runRank.bg,
+                boxShadow: `0 0 18px ${runRank.color}28`,
+              }}
+            >
+              <span
+                className="font-pixel-display text-lg sm:text-xl leading-none"
+                style={{ color: runRank.color }}
+              >
+                {runRank.grade}
+              </span>
+              <span className="h-4 w-[1px] bg-white/20" aria-hidden="true" />
+              <span
+                className="font-pixel-display text-[8px] sm:text-[9px] tracking-widest"
+                style={{ color: runRank.color }}
+              >
+                {runRank.label}
+              </span>
+            </div>
+          )}
+
           <h2
             id="status-modal-title"
-            className={`font-pixel-display text-xl sm:text-2xl tracking-wider pixel-text-shadow ${
+            className={`font-pixel-display text-lg sm:text-2xl tracking-wider pixel-text-shadow ${
               !isGameOver
                 ? 'text-[#FFE05C]'
                 : omegaDefeated
@@ -395,7 +474,7 @@ export function StatusModal({
           {isGameOver && omegaDefeated && (
             <div
               data-testid="omega-crown-badge"
-              className="w-full bg-[#322208] border-2 border-[#FFE05C] px-3 py-1.5 flex flex-col items-center gap-0.5"
+              className="w-full rounded-xl bg-amber-950/60 border border-[#FFE05C] px-3 py-1.5 flex flex-col items-center gap-0.5"
             >
               <span className="font-pixel-display text-[9px] sm:text-[10px] text-[#FFE858] tracking-wider">
                 👑 ODYSSEY CROWN · OMEGA ECLIPSE VANQUISHED!
@@ -406,7 +485,7 @@ export function StatusModal({
           {isGameOver && isOdysseyCleared && odysseyStage !== null && (
             <div
               data-testid="odyssey-cleared-banner"
-              className="w-full bg-[#122C24] border-2 border-[#78F0A8] px-3 py-2 flex flex-col items-center gap-1.5"
+              className="w-full rounded-xl bg-emerald-950/60 border border-[#78F0A8] px-3 py-2 flex flex-col items-center gap-1.5"
             >
               <span className="font-pixel-display text-[9px] sm:text-[10px] text-[#78F0A8] tracking-wider">
                 ODYSSEY STAGE {odysseyStage}
@@ -436,23 +515,23 @@ export function StatusModal({
           {isGameOver && ghostBeaten && (
             <p
               data-testid="ghost-beaten-badge"
-              className="font-pixel-display text-[9px] tracking-wider px-2.5 py-1 bg-[#0C2E38] border-2 border-[#78FFF0] text-[#78FFF0]"
+              className="font-pixel-display text-[9px] tracking-wider px-2.5 py-1 rounded-lg bg-cyan-950/70 border border-[#78FFF0] text-[#78FFF0]"
             >
               👻 GHOST BEATEN! ★
             </p>
           )}
 
           {isGameOver && summary.isNewBest && (
-            <p className="font-pixel-ui text-xs text-[#78F0A8] tracking-widest">
-              NEW HIGH SCORE!
+            <p className="font-pixel-display text-[10px] text-[#78F0A8] tracking-widest">
+              ★ NEW HIGH SCORE! ★
             </p>
           )}
           {hud.activeChallenge && (
             <p
-              className={`font-pixel-display text-[9px] tracking-wider px-2 py-0.5 border ${
+              className={`font-pixel-display text-[9px] tracking-wider px-2.5 py-1 rounded-lg border ${
                 summary.challengeBeaten || hud.challengeBeaten
-                  ? 'bg-[#122C20] border-[#78F0A8] text-[#78F0A8]'
-                  : 'bg-[#182040] border-[#58E8FF] text-[#78F0FF]'
+                  ? 'bg-emerald-950/70 border-[#78F0A8] text-[#78F0A8]'
+                  : 'bg-sky-950/70 border-[#58E8FF] text-[#78F0FF]'
               }`}
             >
               {summary.challengeBeaten || hud.challengeBeaten
@@ -460,7 +539,7 @@ export function StatusModal({
                 : `CHALLENGE TARGET: ${hud.activeChallenge.targetScore.toLocaleString()}`}
             </p>
           )}
-          <p className="font-pixel-ui text-xs text-[#B8C4E4] tracking-wider">
+          <p className="font-pixel-ui text-[11px] text-slate-300 tracking-wider">
             {odysseyStage !== null
               ? `STAGE ${odysseyStage}${summary.odysseyRemix ? '+' : ''}`
               : `LV ${summary.level}`}{' '}
@@ -469,27 +548,27 @@ export function StatusModal({
           </p>
         </div>
 
-        {/* Clean 3-stat tabular readout grid */}
-        <div className="w-full grid grid-cols-3 gap-2 sm:gap-3 py-3 border-y-2 border-[#303A68]">
-          <div className="flex flex-col items-center gap-1 min-w-0">
-            <span className="font-pixel-ui text-[10px] text-[#A2B0D8] tracking-widest">SCORE</span>
+        {/* Clean 3-stat tabular readout tiles */}
+        <div className="w-full grid grid-cols-3 gap-2">
+          <div className="flex flex-col items-center gap-1 min-w-0 rounded-xl bg-slate-950/60 border border-white/10 py-2.5 px-1.5">
+            <span className="font-pixel-ui text-[9px] text-slate-400 tracking-widest">SCORE</span>
             <span
-              className="font-pixel-display text-[11px] sm:text-sm text-[#FFFFFF] tabular-nums truncate max-w-full"
+              className="font-pixel-display text-[11px] sm:text-sm text-white tabular-nums truncate max-w-full"
               data-testid="modal-score"
             >
               {Math.round(summary.score).toLocaleString()}
             </span>
           </div>
 
-          <div className="flex flex-col items-center gap-1 min-w-0">
-            <span className="font-pixel-ui text-[10px] text-[#A2B0D8] tracking-widest">BEST</span>
+          <div className="flex flex-col items-center gap-1 min-w-0 rounded-xl bg-slate-950/60 border border-amber-300/20 py-2.5 px-1.5">
+            <span className="font-pixel-ui text-[9px] text-amber-200/80 tracking-widest">BEST</span>
             <span className="font-pixel-display text-[11px] sm:text-sm text-[#FFE05C] tabular-nums truncate max-w-full">
               {Math.round(summary.bestScore).toLocaleString()}
             </span>
           </div>
 
-          <div className="flex flex-col items-center gap-1 min-w-0">
-            <span className="font-pixel-ui text-[10px] text-[#A2B0D8] tracking-widest">DIST</span>
+          <div className="flex flex-col items-center gap-1 min-w-0 rounded-xl bg-slate-950/60 border border-sky-300/20 py-2.5 px-1.5">
+            <span className="font-pixel-ui text-[9px] text-sky-200/80 tracking-widest">DIST</span>
             <span className="font-pixel-display text-[11px] sm:text-sm text-[#78E8FF] tabular-nums truncate max-w-full">
               {Math.round(summary.distance).toLocaleString()}M
             </span>
@@ -543,7 +622,7 @@ export function StatusModal({
                   e.currentTarget.blur();
                   setShowCard(true);
                 }}
-                className="px-3 py-2 font-pixel-display text-[9px] sm:text-[10px] bg-[#1F2952] border-2 border-[#78E8FF] text-[#E8FCFF] hover:border-[#FFE05C] cursor-pointer"
+                className="v8-card-lift px-3 py-2 rounded-xl font-pixel-display text-[8px] sm:text-[9px] bg-sky-500/15 border border-sky-300/60 text-[#E8FCFF] hover:border-[#FFE05C] cursor-pointer"
               >
                 🃏 RUN CARD
               </button>
@@ -554,9 +633,9 @@ export function StatusModal({
                   e.currentTarget.blur();
                   void handleCopyChallengeCode();
                 }}
-                className="px-3 py-2 font-pixel-display text-[9px] sm:text-[10px] bg-[#1A2444] border-2 border-[#FFE05C] text-[#FFF4A8] hover:bg-[#293568] cursor-pointer"
+                className="v8-card-lift px-3 py-2 rounded-xl font-pixel-display text-[8px] sm:text-[9px] bg-amber-500/15 border border-amber-300/60 text-[#FFF4A8] hover:bg-amber-500/25 cursor-pointer"
               >
-                📋 COPY CHALLENGE CODE
+                📋 CHALLENGE CODE
               </button>
               {shareableGhostCode && (
                 <button
@@ -566,9 +645,9 @@ export function StatusModal({
                     e.currentTarget.blur();
                     void handleCopyGhostCode();
                   }}
-                  className="px-3 py-2 font-pixel-display text-[9px] sm:text-[10px] bg-[#0E2A38] border-2 border-[#78FFF0] text-[#78FFF0] hover:bg-[#163C4E] cursor-pointer"
+                  className="v8-card-lift px-3 py-2 rounded-xl font-pixel-display text-[8px] sm:text-[9px] bg-cyan-500/15 border border-cyan-300/60 text-[#78FFF0] hover:bg-cyan-500/25 cursor-pointer"
                 >
-                  👻 COPY GHOST CODE
+                  👻 GHOST CODE
                 </button>
               )}
             </div>
@@ -579,8 +658,8 @@ export function StatusModal({
             )}
 
             {newlyUnlockedTrophies.length > 0 && (
-              <div className="w-full bg-[#2A1B38] border-2 border-[#FFE05C] p-2.5 flex flex-col gap-1">
-                <span className="font-pixel-display text-[10px] text-[#FFE05C]">
+              <div className="w-full rounded-xl bg-amber-950/45 border border-[#FFE05C]/70 p-2.5 flex flex-col gap-1">
+                <span className="font-pixel-display text-[9px] text-[#FFE05C]">
                   🏆 TROPHY UNLOCKED!
                 </span>
                 {newlyUnlockedTrophies.map((t) => (
@@ -596,14 +675,14 @@ export function StatusModal({
                   }}
                   className="mt-1 font-pixel-ui text-[10px] text-[#78F0A8] underline underline-offset-4 cursor-pointer"
                 >
-                  CLAIM IN TROPHY ROOM
+                  CLAIM IN HEROES &amp; GEAR
                 </button>
               </div>
             )}
 
             {newlyCompletedMissions.length > 0 && (
-              <div className="w-full bg-[#142A26] border-2 border-[#48C878] p-2.5 flex flex-col gap-1">
-                <span className="font-pixel-display text-[10px] text-[#78F0A8]">
+              <div className="w-full rounded-xl bg-emerald-950/45 border border-emerald-400/60 p-2.5 flex flex-col gap-1">
+                <span className="font-pixel-display text-[9px] text-[#78F0A8]">
                   MISSION COMPLETE!
                 </span>
                 {newlyCompletedMissions.map((m) => (
@@ -615,8 +694,8 @@ export function StatusModal({
             )}
 
             {newlyUnlockedCosmetics.length > 0 && (
-              <div className="w-full bg-[#241F3E] border-2 border-[#FFE05C] p-2.5 flex flex-col gap-1">
-                <span className="font-pixel-display text-[10px] text-[#FFE05C]">
+              <div className="w-full rounded-xl bg-indigo-950/60 border border-[#FFE05C]/65 p-2.5 flex flex-col gap-1">
+                <span className="font-pixel-display text-[9px] text-[#FFE05C]">
                   HERO STYLE UNLOCKED!
                 </span>
                 {newlyUnlockedCosmetics.map((c) => (
@@ -657,9 +736,9 @@ export function StatusModal({
         {!isGameOver && (
           <div className="w-full flex flex-col items-center gap-2.5">
             {/* Compact Chiptune Jukebox Track Selector in Pause Menu */}
-            <label className="w-full flex items-center justify-between gap-2 bg-[#141A36] border-2 border-[#4C5C96] px-2.5 py-1.5">
+            <label className="w-full flex items-center justify-between gap-2 rounded-xl bg-slate-950/65 border border-white/15 px-3 py-2">
               <span className="font-pixel-display text-[9px] text-[#FFE05C] whitespace-nowrap">
-                🎵 JUKEBOX
+                ♪ JUKEBOX
               </span>
               <select
                 aria-label="Pause Chiptune Jukebox Track"
@@ -669,11 +748,11 @@ export function StatusModal({
                   e.currentTarget.blur();
                   onSelectJukeboxTrack(e.target.value as MusicTrackId);
                 }}
-                className="flex-1 min-w-0 bg-[#0B0E1D] border border-[#3A4A78] px-2 py-1 font-pixel-ui text-[10px] text-[#FFF9E8] focus:border-[#FFE05C] focus:outline-none cursor-pointer"
+                className="flex-1 min-w-0 rounded-lg bg-slate-900 border border-white/15 px-2.5 py-1.5 font-pixel-ui text-[10px] text-[#FFF9E8] focus:border-[#FFE05C] focus:outline-none cursor-pointer"
               >
                 {JUKEBOX_TRACKS.map((t) => (
-                  <option key={t.id} value={t.id} className="bg-[#141830] text-[#FFF9E8]">
-                    {t.label} — {t.mood}
+                  <option key={t.id} value={t.id} className="bg-[#0E1328] text-[#FFF9E8]">
+                    {t.label}
                   </option>
                 ))}
               </select>
@@ -686,7 +765,7 @@ export function StatusModal({
                   e.currentTarget.blur();
                   onToggleTouchControls();
                 }}
-                className="px-3 py-1.5 font-pixel-display text-[9px] bg-[#141A36] border-2 border-[#4C5C96] text-[#D8E2FA] hover:border-[#FFE05C] cursor-pointer"
+                className="px-3 py-1.5 rounded-xl font-pixel-display text-[8px] bg-white/8 border border-white/15 text-slate-200 hover:border-[#FFE05C] cursor-pointer"
               >
                 TOUCH BUTTONS: {showTouchControls ? 'ON' : 'OFF'}
               </button>
@@ -697,7 +776,7 @@ export function StatusModal({
                   e.currentTarget.blur();
                   void handleCopyChallengeCode();
                 }}
-                className="px-3 py-1.5 font-pixel-display text-[9px] bg-[#1A2444] border-2 border-[#FFE05C] text-[#FFF4A8] hover:bg-[#293568] cursor-pointer"
+                className="px-3 py-1.5 rounded-xl font-pixel-display text-[8px] bg-amber-500/15 border border-amber-300/60 text-[#FFF4A8] hover:bg-amber-500/25 cursor-pointer"
               >
                 📋 COPY CHALLENGE CODE
               </button>
@@ -710,7 +789,7 @@ export function StatusModal({
           </div>
         )}
 
-        <div className="w-full flex flex-wrap items-center justify-center gap-3 pt-1">
+        <div className="w-full flex flex-wrap items-center justify-center gap-2.5 pt-1">
           {!isGameOver && (
             <button
               type="button"
@@ -718,9 +797,9 @@ export function StatusModal({
                 e.currentTarget.blur();
                 onResume();
               }}
-              className="pixel-btn-primary font-pixel-display text-xs px-5 py-3 cursor-pointer"
+              className="v8-btn-play rounded-xl font-pixel-display text-xs px-6 py-3 cursor-pointer"
             >
-              RESUME
+              ▶ RESUME
             </button>
           )}
 
@@ -732,7 +811,7 @@ export function StatusModal({
                 e.currentTarget.blur();
                 onNextOdysseyStage?.();
               }}
-              className="pixel-btn-primary font-pixel-display text-xs px-5 py-3 cursor-pointer"
+              className="v8-btn-play rounded-xl font-pixel-display text-xs px-5 py-3 cursor-pointer"
             >
               NEXT STAGE ▶
             </button>
@@ -746,8 +825,8 @@ export function StatusModal({
               onRestart();
             }}
             className={`${
-              isGameOver && !canAdvanceOdyssey ? 'pixel-btn-primary' : 'pixel-btn-secondary'
-            } font-pixel-display text-xs px-5 py-3 cursor-pointer`}
+              isGameOver && !canAdvanceOdyssey ? 'v8-btn-play' : 'pixel-btn-secondary'
+            } rounded-xl font-pixel-display text-xs px-5 py-3 cursor-pointer`}
           >
             {isGameOver ? (isOdysseyCleared ? 'REPLAY' : 'TRY AGAIN') : 'RESTART'}
           </button>
@@ -758,7 +837,7 @@ export function StatusModal({
               e.currentTarget.blur();
               onTitle();
             }}
-            className="pixel-btn-secondary font-pixel-display text-xs px-5 py-3 cursor-pointer"
+            className="pixel-btn-secondary rounded-xl font-pixel-display text-xs px-5 py-3 cursor-pointer"
           >
             TITLE
           </button>

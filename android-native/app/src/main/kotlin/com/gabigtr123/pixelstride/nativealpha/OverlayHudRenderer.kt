@@ -757,7 +757,19 @@ internal class OverlayHudRenderer(
         }
 
         activePillsBuilder.setLength(0)
-        if (engine.turboTimer > 0f) activePillsBuilder.append("TURBO")
+        if (engine.flowOverdriveTimer > 0f) activePillsBuilder.append("FLOW 1.5X")
+        if (engine.vaultBoostTimer > 0f) {
+            if (activePillsBuilder.isNotEmpty()) activePillsBuilder.append(" · ")
+            activePillsBuilder.append("VAULT")
+        }
+        if (engine.weatherEngine.hydroplaneTimer > 0f) {
+            if (activePillsBuilder.isNotEmpty()) activePillsBuilder.append(" · ")
+            activePillsBuilder.append("HYDRO")
+        }
+        if (engine.turboTimer > 0f) {
+            if (activePillsBuilder.isNotEmpty()) activePillsBuilder.append(" · ")
+            activePillsBuilder.append("TURBO")
+        }
         if (engine.doubleScoreTimer > 0f) {
             if (activePillsBuilder.isNotEmpty()) activePillsBuilder.append(" · ")
             activePillsBuilder.append("2X")
@@ -822,6 +834,44 @@ internal class OverlayHudRenderer(
         )
 
         var afterDashX = dashRect.right + 6f * dp
+
+        // v8.0 Compact Flow Overdrive Gauge right beside Dash pip
+        val flowW = 62f * dp
+        val flowRect = RectF(afterDashX, dashRowY, afterDashX + flowW, dashRowY + dashPipH)
+        val flowActive = engine.flowOverdriveTimer > 0f
+        val flowFrac = (engine.flowMeter / GameEngine.FLOW_MAX).coerceIn(0f, 1f)
+        ui.drawBorderedRect(
+            c,
+            flowRect,
+            if (flowActive) 0xE6362608.toInt() else 0xD8121526.toInt(),
+            if (flowActive) 0xFFFFE05C.toInt() else 0xFF4A6698.toInt(),
+            1.5f * dp,
+        )
+        if (flowFrac > 0.01f) {
+            paint.color = if (flowActive) 0x88FFE05C.toInt() else 0x6038BDF8.toInt()
+            c.drawRect(
+                flowRect.left + 1.5f * dp,
+                flowRect.top + 1.5f * dp,
+                flowRect.left + 1.5f * dp + (flowW - 3f * dp) * flowFrac,
+                flowRect.bottom - 1.5f * dp,
+                paint,
+            )
+        }
+        ui.drawFittedText(
+            c = c,
+            text = if (flowActive) "FLOW 1.5X" else "FLOW",
+            x = flowRect.centerX(),
+            y = flowRect.centerY(),
+            baseSize = 6.8f * dp,
+            maxW = flowW - 6f * dp,
+            color = if (flowActive) 0xFFFFF4A8.toInt() else 0xFFC4E4FF.toInt(),
+            useDisplayFont = false,
+            align = Paint.Align.CENTER,
+            verticalCenter = true,
+            minMaxW = 14f,
+        )
+        afterDashX = flowRect.right + 6f * dp
+
         if (engine.mode == GameMode.ODYSSEY && engine.odysseyStage > 0) {
             val stgW = 74f * dp
             val stgRect = RectF(afterDashX, dashRowY, afterDashX + stgW, dashRowY + dashPipH)
@@ -852,7 +902,7 @@ internal class OverlayHudRenderer(
             val pillBaseY = dashRowY + 10.5f * dp
             uiPaint.color = 0xFF0F1120.toInt()
             c.drawText(activePillsBuilder, 0, activePillsBuilder.length, pillX + 1.5f * dp, pillBaseY + 1.5f * dp, uiPaint)
-            uiPaint.color = 0xFF78E8FF.toInt()
+            uiPaint.color = if (flowActive) 0xFFFFE05C.toInt() else 0xFF78E8FF.toInt()
             c.drawText(activePillsBuilder, 0, activePillsBuilder.length, pillX, pillBaseY, uiPaint)
         }
 

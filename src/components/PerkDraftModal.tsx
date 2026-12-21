@@ -41,7 +41,7 @@ export function PerkDraftModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center modal-safe-area bg-[#0B0D1A]/80"
+      className="fixed inset-0 z-40 flex items-center justify-center modal-safe-area bg-slate-950/75 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
       aria-labelledby="perk-draft-title"
@@ -49,30 +49,30 @@ export function PerkDraftModal({
       data-testid="perk-draft-modal"
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className="pixel-panel w-full max-w-2xl max-h-full overflow-y-auto p-4 sm:p-6 flex flex-col items-center gap-3.5 sm:gap-4 text-[#F8F6EE]">
+      <div className="v8-glass v8-pop-in w-full max-w-2xl max-h-full overflow-y-auto rounded-2xl p-4 sm:p-6 flex flex-col items-center gap-4 text-[#F8F6EE]">
         {/* Header */}
-        <div className="flex flex-col items-center text-center gap-1.5 w-full border-b-2 border-[#303A68] pb-3">
-          <span className="font-pixel-display text-[9px] sm:text-[10px] text-[#78F0A8] tracking-widest">
+        <div className="flex flex-col items-center text-center gap-1.5 w-full border-b border-white/10 pb-3.5">
+          <span className="px-3 py-0.5 rounded-full bg-emerald-400/15 border border-emerald-300/40 font-pixel-display text-[8px] sm:text-[9px] text-[#78F0A8] tracking-widest">
             ★ BOSS DEFEATED · RELIC DRAFT ★
           </span>
           <h2
             id="perk-draft-title"
-            className="font-pixel-display text-sm sm:text-lg text-[#FFE05C] pixel-text-shadow tracking-wider"
+            className="font-pixel-display text-sm sm:text-lg text-[#FFE05C] pixel-text-shadow tracking-wider mt-0.5"
           >
             CHOOSE A RELIC
           </h2>
           <p
             id="perk-draft-subtitle"
-            className="font-pixel-ui text-[10px] sm:text-xs text-[#C4D2F2] tracking-wide"
+            className="font-pixel-ui text-[10px] sm:text-xs text-slate-300 tracking-wide"
           >
             TAP A CARD OR PRESS [1] [2] [3]
             {activeRelics.length > 0 ? ` · ${activeRelics.length} EQUIPPED` : ''}
           </p>
         </div>
 
-        {/* 3-Card Retro Relic Draft Grid */}
+        {/* 3-Card Foil-Accent Relic Draft Grid */}
         <div
-          className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 w-full"
+          className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full"
           role="group"
           aria-label="Relic choices"
         >
@@ -90,23 +90,32 @@ export function PerkDraftModal({
                   e.currentTarget.blur();
                   onSelect(index);
                 }}
-                className="group relative flex flex-col items-center justify-between gap-2.5 p-3 sm:p-4 bg-[#12162E] border-[3px] text-center cursor-pointer transition-transform duration-75 hover:-translate-y-0.5 active:translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFF4A8]"
+                className="v8-card-lift group relative overflow-hidden flex flex-col items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl bg-slate-950/75 border-2 text-center cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FFF4A8]"
                 style={{
                   borderColor: def.accentColor,
-                  boxShadow: `inset 0 3px 0 ${def.accentColor}44, 0 4px 0 #0A0C18`,
+                  boxShadow: `inset 0 2px 18px ${def.accentColor}26, 0 8px 22px rgba(4, 6, 18, 0.55)`,
                 }}
               >
+                {/* Top subtle foil sheen wash */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-16 opacity-25 group-hover:opacity-40 transition-opacity"
+                  style={{
+                    background: `radial-gradient(ellipse at top, ${def.accentColor}, transparent 75%)`,
+                  }}
+                />
+
                 {/* Top shortcut + badge row */}
-                <div className="w-full flex items-center justify-between gap-1">
-                  <span className="px-1.5 py-0.5 bg-[#0B0E1D] border border-[#5868A4] font-pixel-display text-[8px] text-[#FFE05C]">
+                <div className="relative w-full flex items-center justify-between gap-1">
+                  <span className="px-2 py-0.5 rounded-md bg-slate-900/90 border border-white/20 font-pixel-display text-[8px] text-[#FFE05C]">
                     [{shortcut}]
                   </span>
                   <span
-                    className="px-1.5 py-0.5 border font-pixel-display text-[8px] tracking-wider"
+                    className="px-2 py-0.5 rounded-md border font-pixel-display text-[8px] tracking-wider"
                     style={{
-                      borderColor: def.accentColor,
+                      borderColor: `${def.accentColor}99`,
                       color: def.accentColor,
-                      backgroundColor: '#0E1226',
+                      backgroundColor: 'rgba(10, 14, 30, 0.85)',
                     }}
                   >
                     {def.badge}
@@ -114,10 +123,13 @@ export function PerkDraftModal({
                 </div>
 
                 {/* Relic Icon + Title + Description */}
-                <div className="flex flex-col items-center gap-2 my-0.5">
+                <div className="relative flex flex-col items-center gap-2 my-1">
                   <div
-                    className="w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center border-2 bg-[#1A2040] text-2xl sm:text-3xl leading-none"
-                    style={{ borderColor: def.accentColor }}
+                    className="w-14 h-14 rounded-2xl flex items-center justify-center border-2 bg-slate-900/90 text-3xl leading-none shadow-inner"
+                    style={{
+                      borderColor: def.accentColor,
+                      boxShadow: `0 0 18px ${def.accentColor}30`,
+                    }}
                     aria-hidden="true"
                   >
                     {def.icon}
@@ -128,14 +140,14 @@ export function PerkDraftModal({
                   >
                     {def.name}
                   </span>
-                  <span className="font-pixel-ui text-[10px] sm:text-[11px] leading-relaxed text-[#E4ECF8]">
+                  <span className="font-pixel-ui text-[10px] sm:text-[11px] leading-relaxed text-slate-200">
                     {def.shortDesc}
                   </span>
                 </div>
 
                 {/* Pick CTA strip */}
                 <span
-                  className="w-full py-1.5 font-pixel-display text-[9px] text-[#111324] tracking-wider group-hover:brightness-110"
+                  className="relative w-full py-2 rounded-xl font-pixel-display text-[9px] text-[#0E101E] tracking-wider group-hover:brightness-110 transition-all"
                   style={{ backgroundColor: def.accentColor }}
                 >
                   EQUIP [{shortcut}]

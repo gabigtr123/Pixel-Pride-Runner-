@@ -300,6 +300,12 @@ function hudDiscreteChanged(a: HudSnapshot, b: HudSnapshot): boolean {
     a.runStarCoins !== b.runStarCoins ||
     a.activeGhost !== b.activeGhost ||
     a.ghostBeaten !== b.ghostBeaten ||
+    a.weatherRegime !== b.weatherRegime ||
+    a.playerSurface !== b.playerSurface ||
+    a.hydroplaneActive !== b.hydroplaneActive ||
+    a.flowOverdriveActive !== b.flowOverdriveActive ||
+    a.flowOverdriveSeconds !== b.flowOverdriveSeconds ||
+    a.vaultActive !== b.vaultActive ||
     a.finalRun !== b.finalRun
   );
 }
@@ -309,7 +315,8 @@ function hudContinuousChanged(a: HudSnapshot, b: HudSnapshot): boolean {
     a.score !== b.score ||
     a.bestScore !== b.bestScore ||
     a.distance !== b.distance ||
-    a.ghostSplitMeters !== b.ghostSplitMeters
+    a.ghostSplitMeters !== b.ghostSplitMeters ||
+    Math.floor(a.flowMeter / 2) !== Math.floor(b.flowMeter / 2)
   );
 }
 
@@ -1779,8 +1786,10 @@ export default function App() {
         onClaimDaily={handleClaimDaily}
         shop={shop}
         activeCharacterId={hud.characterId}
+        customCharacter={creator.config}
         onSelectHero={handleSelectCharacter}
         onBuyHero={handleBuyHero}
+        onOpenCreator={() => setCreatorOpen(true)}
         onBuyUpgrade={handleBuyUpgrade}
         onSelectHat={handleSelectHat}
         onSelectCape={handleSelectCape}

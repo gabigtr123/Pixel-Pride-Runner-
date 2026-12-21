@@ -30,6 +30,27 @@ interface GameHudProps {
   onTouchDash: () => void;
 }
 
+function getWeatherBadge(hud: HudSnapshot): { label: string; color: string } | null {
+  if (hud.hydroplaneActive) return { label: '🌊 HYDROPLANE', color: 'border-cyan-300/60 text-cyan-200 bg-cyan-950/60' };
+  if (hud.vaultActive) return { label: '💨 VAULT!', color: 'border-sky-300/65 text-sky-100 bg-sky-950/65' };
+  if (hud.playerSurface === 'ice') return { label: '🧊 ICE GLIDE', color: 'border-sky-300/50 text-sky-100 bg-slate-950/65' };
+  if (hud.weatherRegime === 'clear') return null;
+  const emoji =
+    hud.weatherRegime === 'rain'
+      ? '🌧️'
+      : hud.weatherRegime === 'storm'
+        ? '⛈️'
+        : hud.weatherRegime === 'snow'
+          ? '❄️'
+          : hud.weatherRegime === 'fog'
+            ? '🌫️'
+            : '🔥';
+  return {
+    label: `${emoji} ${hud.weatherRegime.toUpperCase()}`,
+    color: 'border-white/20 text-sky-100 bg-slate-950/65',
+  };
+}
+
 export const GameHud = memo(function GameHud({
   hud,
   muted,
@@ -63,6 +84,9 @@ export const GameHud = memo(function GameHud({
         ),
       );
 
+  const flowPct = Math.max(0, Math.min(100, Math.round(hud.flowMeter)));
+  const weatherBadge = getWeatherBadge(hud);
+
   const challengeTarget = hud.activeChallenge?.targetScore ?? 0;
   const challengePct =
     challengeTarget > 0
@@ -80,43 +104,114 @@ export const GameHud = memo(function GameHud({
       className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between safe-area-hud select-none"
       data-testid="game-hud"
     >
-      {/* Top HUD cluster: perimeter readout + Boss HP Bar / Banners stay cleanly anchored at top */}
+      {/* Top HUD cluster: sleek frosted glass perimeter pills keeping >= 85% viewport unobstructed */}
       <div className="flex flex-col w-full">
-        {/* Compact top perimeter HUD strip — keeps >= 85% viewport unobstructed */}
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-3 w-full">
-          {/* Top-left: Vitality heart sockets + mobile utility buttons */}
+          {/* Top-left: Vitality, Flow Overdrive Gauge, Dash & Status Pills */}
           <div className="flex items-start justify-between sm:justify-start gap-2 min-w-0">
-            <div className="flex flex-col gap-1 min-w-0">
-              <div className="flex items-center gap-1.5" aria-label={`Health ${hud.hp} of ${hud.maxHp}`}>
-                {heartSlots.map((slotState, index) => (
-                  <HeartSocketIcon key={index} state={slotState} />
-                ))}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                {isOdyssey ? (
-                  <span
-                    data-testid="hud-odyssey-stage"
-                    className="font-pixel-display text-[10px] sm:text-xs text-[#FFE05C] pixel-text-shadow tracking-wider whitespace-nowrap"
-                  >
-                    STAGE {hud.odysseyStage ?? hud.level}
-                    {hud.odysseyRemix ? '+' : ''}
+            <div className="flex flex-col gap-1.5 min-w-0">
+              {/* Primary Status Pill: Hearts + Level/Distance + Flow Overdrive Meter */}
+              <div className="v8-pill rounded-xl px-2.5 py-1.5 flex flex-col gap-1.5 w-fit max-w-full">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-1" aria-label={`Health ${hud.hp} of ${hud.maxHp}`}>
+                    {heartSlots.map((slotState, index) => (
+                      <HeartSocketIcon key={index} state={slotState} />
+                    ))}
+                  </div>
+                  <span className="h-3.5 w-[1px] bg-white/15" aria-hidden="true" />
+                  {isOdyssey ? (
+                    <span
+                      data-testid="hud-odyssey-stage"
+                      className="font-pixel-display text-[9px] sm:text-[10px] text-[#FFE05C] tracking-wider whitespace-nowrap"
+                    >
+                      STG {hud.odysseyStage ?? hud.level}
+                      {hud.odysseyRemix ? '+' : ''}
+                    </span>
+                  ) : (
+                    <span className="font-pixel-display text-[9px] sm:text-[10px] text-[#78F0A8] tracking-wider whitespace-nowrap">
+                      LV {hud.level}
+                      <span className="font-pixel-ui text-[9px] text-[#FFE89C] ml-1">
+                        {hud.dayCycleCount % CYCLES_PER_LEVEL}/{CYCLES_PER_LEVEL}
+                      </span>
+                    </span>
+                  )}
+                  <span className="font-pixel-ui text-[10px] sm:text-[11px] text-[#E8F2FF] tracking-wider whitespace-nowrap">
+                    {hud.distance}M
+                    <span className="hidden md:inline text-slate-300"> · {hud.zoneName}</span>
                   </span>
-                ) : (
-                  <span className="font-pixel-display text-[10px] sm:text-xs text-[#78F0A8] pixel-text-shadow tracking-wider whitespace-nowrap">
-                    LV {hud.level}
-                    <span className="font-pixel-ui text-[10px] text-[#FFE89C] ml-1">
-                      {hud.dayCycleCount % CYCLES_PER_LEVEL}/{CYCLES_PER_LEVEL}
+                </div>
+
+                {/* v8 Live Flow Overdrive Meter + Air Dash Cooldown Pip */}
+                <div className="flex items-center gap-2">
+                  <div
+                    data-testid="hud-flow-meter"
+                    aria-label={
+                      hud.flowOverdriveActive
+                        ? `Apex Flow Overdrive active, ${hud.flowOverdriveSeconds} seconds remaining`
+                        : `Flow meter ${flowPct} percent`
+                    }
+                    className={`flex items-center gap-1.5 px-1.5 py-0.5 rounded-md border ${
+                      hud.flowOverdriveActive
+                        ? 'v8-flow-glow bg-amber-500/25 border-[#FFE05C] text-[#FFF4A8]'
+                        : 'bg-slate-950/60 border-white/12 text-sky-200'
+                    }`}
+                  >
+                    <span className="font-pixel-display text-[7px] sm:text-[8px] tracking-wider whitespace-nowrap">
+                      {hud.flowOverdriveActive
+                        ? `⚡ FLOW 1.5X ${hud.flowOverdriveSeconds}S`
+                        : 'FLOW'}
+                    </span>
+                    <span className="w-14 sm:w-20 h-1.5 rounded-full bg-slate-900/90 overflow-hidden inline-block border border-white/10">
+                      <span
+                        className="block h-full rounded-full transition-[width] duration-100"
+                        style={{
+                          width: `${flowPct}%`,
+                          background: hud.flowOverdriveActive
+                            ? 'linear-gradient(90deg, #FFE05C 0%, #FF9820 100%)'
+                            : 'linear-gradient(90deg, #38BDF8 0%, #FFE05C 100%)',
+                        }}
+                      />
+                    </span>
+                  </div>
+
+                  {/* Compact Air Dash cooldown pip */}
+                  <span
+                    data-testid="hud-dash-pip"
+                    aria-label={
+                      hud.dashReady
+                        ? 'Air Dash ready'
+                        : `Air Dash recharging ${hud.dashCooldown.toFixed(1)} seconds`
+                    }
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border whitespace-nowrap ${
+                      hud.dashReady
+                        ? 'bg-sky-500/20 border-sky-300/45 text-[#78F0FF]'
+                        : 'bg-slate-950/60 border-white/10 text-slate-400'
+                    }`}
+                  >
+                    <DashIcon className={`w-3 h-3 shrink-0 ${hud.dashReady ? '' : 'opacity-45'}`} />
+                    <span className="font-pixel-display text-[7px] sm:text-[8px] tracking-wider">
+                      {hud.dashReady ? 'DASH' : `${hud.dashCooldown.toFixed(1)}S`}
+                    </span>
+                    <span className="w-6 h-1.5 rounded-full bg-slate-900 overflow-hidden inline-block">
+                      <span
+                        className="block h-full transition-[width] duration-75"
+                        style={{
+                          width: `${dashFillPct}%`,
+                          backgroundColor: hud.dashReady ? '#78F0FF' : '#4A6FA8',
+                        }}
+                      />
                     </span>
                   </span>
-                )}
-                {(hud.weatherRegime !== 'clear' || hud.hydroplaneActive || hud.playerSurface !== 'normal') && (
-                  <span className="px-1.5 py-0.5 rounded bg-slate-950/65 border border-sky-400/35 text-[9px] font-bold tracking-wide text-sky-200 whitespace-nowrap">
-                    {hud.hydroplaneActive
-                      ? '🌊 HYDROPLANE'
-                      : hud.playerSurface === 'ice'
-                        ? '🧊 ICE GLIDE'
-                        : `${hud.weatherRegime.toUpperCase()}`}
+                </div>
+              </div>
+
+              {/* Dynamic Secondary Pills Row: Weather/Surface, Star Coins, Ghost, Wind, Active Power-Ups */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {weatherBadge && (
+                  <span
+                    className={`px-2 py-0.5 rounded-md border backdrop-blur-md font-pixel-display text-[8px] tracking-wider whitespace-nowrap ${weatherBadge.color}`}
+                  >
+                    {weatherBadge.label}
                   </span>
                 )}
 
@@ -124,56 +219,21 @@ export const GameHud = memo(function GameHud({
                   <span
                     data-testid="hud-star-coins"
                     aria-label={`Star Coins ${hud.runStarCoins} of 3`}
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#241A08]/85 border border-[#FFE05C] font-pixel-display text-[8px] sm:text-[9px] text-[#FFE05C] whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-950/75 border border-[#FFE05C]/70 font-pixel-display text-[8px] text-[#FFE05C] whitespace-nowrap"
                   >
                     <StarCoinIcon className="w-3 h-3 shrink-0" />
                     <span>{hud.runStarCoins}/3</span>
                   </span>
                 )}
 
-                <span className="font-pixel-ui text-[11px] sm:text-xs text-[#FFF9E8] pixel-text-shadow tracking-wider whitespace-nowrap">
-                  {hud.distance}M
-                  <span className="hidden md:inline"> · {hud.zoneName}</span>
-                </span>
-
-                {/* Compact Air Dash cooldown pip */}
-                <span
-                  data-testid="hud-dash-pip"
-                  aria-label={
-                    hud.dashReady
-                      ? 'Air Dash ready'
-                      : `Air Dash recharging ${hud.dashCooldown.toFixed(1)} seconds`
-                  }
-                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 border border-[#121324] whitespace-nowrap ${
-                    hud.dashReady
-                      ? 'bg-[#122C4A]/85 text-[#78F0FF]'
-                      : 'bg-[#141830]/75 text-[#8EA2CC]'
-                  }`}
-                >
-                  <DashIcon className={`w-3.5 h-3.5 shrink-0 ${hud.dashReady ? '' : 'opacity-50'}`} />
-                  <span className="font-pixel-display text-[8px] sm:text-[9px] tracking-wider">
-                    {hud.dashReady ? 'DASH' : `${hud.dashCooldown.toFixed(1)}S`}
-                  </span>
-                  <span className="w-7 h-1.5 bg-[#0B0E1D] border border-[#2C3A64] overflow-hidden inline-block">
-                    <span
-                      className="block h-full transition-[width] duration-75"
-                      style={{
-                        width: `${dashFillPct}%`,
-                        backgroundColor: hud.dashReady ? '#78F0FF' : '#4A6FA8',
-                      }}
-                    />
-                  </span>
-                </span>
-
-                {/* Live Offline Ghost Split Badge */}
                 {hud.activeGhost && ghostSplitRounded !== null && (
                   <span
                     data-testid="hud-ghost-split"
                     aria-label={`Ghost split ${ghostAhead ? 'ahead' : 'behind'} by ${Math.abs(ghostSplitRounded)} meters`}
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 border font-pixel-display text-[8px] sm:text-[9px] tracking-wider whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-pixel-display text-[8px] tracking-wider whitespace-nowrap ${
                       ghostAhead
-                        ? 'bg-[#0E2C22]/85 border-[#78F0A8] text-[#78F0A8]'
-                        : 'bg-[#361420]/85 border-[#FF7888] text-[#FF8898]'
+                        ? 'bg-emerald-950/80 border-[#78F0A8] text-[#78F0A8]'
+                        : 'bg-rose-950/80 border-[#FF7888] text-[#FF8898]'
                     }`}
                   >
                     <GhostIcon className="w-3 h-3 shrink-0" />
@@ -184,17 +244,16 @@ export const GameHud = memo(function GameHud({
                   </span>
                 )}
 
-                {/* Directional Wind Gust Warning / Active Badge */}
                 {showWind && (
                   <span
                     data-testid="hud-wind-badge"
                     aria-label={hud.windDirection > 0 ? 'Tailwind gust' : 'Headwind gust'}
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 border font-pixel-display text-[8px] sm:text-[9px] tracking-wider whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-pixel-display text-[8px] tracking-wider whitespace-nowrap ${
                       hud.windTelegraphTimer > 0 ? 'animate-pulse' : ''
                     } ${
                       hud.windDirection > 0
-                        ? 'bg-[#0E2838]/90 border-[#78F8E0] text-[#78F8E0]'
-                        : 'bg-[#321230]/90 border-[#FF88D8] text-[#FF98E0]'
+                        ? 'bg-cyan-950/85 border-[#78F8E0] text-[#78F8E0]'
+                        : 'bg-fuchsia-950/85 border-[#FF88D8] text-[#FF98E0]'
                     }`}
                   >
                     <span>WIND {hud.windDirection > 0 ? '>>>' : '<<<'}</span>
@@ -202,33 +261,33 @@ export const GameHud = memo(function GameHud({
                 )}
 
                 {hud.shieldActive && (
-                  <span className="inline-flex items-center gap-1 font-pixel-ui text-[11px] sm:text-xs text-[#78E8FF] pixel-text-shadow whitespace-nowrap">
-                    <ShieldIcon className="w-4 h-4" />
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-950/75 border border-sky-300/50 font-pixel-ui text-[10px] text-[#78E8FF] whitespace-nowrap">
+                    <ShieldIcon className="w-3.5 h-3.5" />
                     SHIELD
                   </span>
                 )}
 
                 {hud.magnetSeconds > 0 && (
-                  <span className="inline-flex items-center gap-1 font-pixel-ui text-[11px] sm:text-xs text-[#FF98E0] pixel-text-shadow whitespace-nowrap">
-                    <MagnetIcon className="w-4 h-4" />
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-pink-950/75 border border-pink-300/50 font-pixel-ui text-[10px] text-[#FF98E0] whitespace-nowrap">
+                    <MagnetIcon className="w-3.5 h-3.5" />
                     {hud.magnetSeconds}S
                   </span>
                 )}
 
                 {hud.doubleScoreSeconds > 0 && (
-                  <span className="inline-flex items-center gap-1 font-pixel-display text-[10px] sm:text-xs text-[#FFE05C] pixel-text-shadow whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-950/80 border border-[#FFE05C]/60 font-pixel-display text-[9px] text-[#FFE05C] whitespace-nowrap">
                     2X {hud.doubleScoreSeconds}S
                   </span>
                 )}
 
                 {hud.slowMoSeconds > 0 && (
-                  <span className="inline-flex items-center gap-1 font-pixel-display text-[10px] sm:text-xs text-[#78F0FF] pixel-text-shadow whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-950/80 border border-cyan-300/60 font-pixel-display text-[9px] text-[#78F0FF] whitespace-nowrap">
                     SLOW {hud.slowMoSeconds}S
                   </span>
                 )}
 
                 {hud.turboDashSeconds > 0 && (
-                  <span className="inline-flex items-center gap-1 font-pixel-display text-[10px] sm:text-xs text-[#FFE848] pixel-text-shadow whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-950/85 border border-[#FFE848] font-pixel-display text-[9px] text-[#FFE848] whitespace-nowrap">
                     ⚡ TURBO {hud.turboDashSeconds}S
                   </span>
                 )}
@@ -237,7 +296,7 @@ export const GameHud = memo(function GameHud({
               {/* Compact Active Relics pill tray */}
               {hud.activeRelics.length > 0 && (
                 <div
-                  className="flex flex-wrap items-center gap-1 pt-0.5"
+                  className="flex flex-wrap items-center gap-1"
                   data-testid="hud-relic-tray"
                   aria-label={`Active relics: ${hud.activeRelics.length}`}
                 >
@@ -247,7 +306,7 @@ export const GameHud = memo(function GameHud({
                       <span
                         key={relicId}
                         title={`${def.name}: ${def.shortDesc}`}
-                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-[#101428]/85 border font-pixel-display text-[7px] sm:text-[8px] whitespace-nowrap"
+                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-slate-950/80 border font-pixel-display text-[7px] sm:text-[8px] whitespace-nowrap"
                         style={{ borderColor: def.accentColor, color: def.accentColor }}
                       >
                         <span aria-hidden="true">{def.icon}</span>
@@ -259,8 +318,8 @@ export const GameHud = memo(function GameHud({
               )}
             </div>
 
-            {/* Mobile-only compact utility buttons (40x40 touch targets; Restart lives safely inside Pause menu) */}
-            <div className="flex sm:hidden items-center gap-2 pointer-events-auto shrink-0">
+            {/* Mobile-only compact utility buttons */}
+            <div className="flex sm:hidden items-center gap-1.5 pointer-events-auto shrink-0">
               <button
                 type="button"
                 tabIndex={-1}
@@ -269,7 +328,7 @@ export const GameHud = memo(function GameHud({
                   onToggleMute();
                 }}
                 aria-label={muted ? 'Unmute audio (M)' : 'Mute audio (M)'}
-                className="pixel-icon-btn w-10 h-10 flex items-center justify-center cursor-pointer"
+                className="v8-pill w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer"
               >
                 <SoundIcon muted={muted} />
               </button>
@@ -281,47 +340,49 @@ export const GameHud = memo(function GameHud({
                   onTogglePause();
                 }}
                 aria-label="Pause game (P)"
-                className="pixel-icon-btn w-10 h-10 flex items-center justify-center cursor-pointer"
+                className="v8-pill w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer"
               >
                 <PauseIcon />
               </button>
             </div>
           </div>
 
-          {/* Top-right: Tabular arcade score readout + desktop utility icons */}
-          <div className="flex items-start justify-between sm:justify-end gap-2.5 md:gap-5 shrink-0">
-            <div className="flex items-end justify-between sm:justify-end w-full sm:w-auto gap-3 md:gap-6">
+          {/* Top-right: Frosted Arcade Score & Coin Pill + Desktop Utility Icons */}
+          <div className="flex items-start justify-between sm:justify-end gap-2 shrink-0">
+            <div className="v8-pill rounded-xl px-3 py-1.5 flex items-center justify-between sm:justify-end w-full sm:w-auto gap-4">
               {/* Coins & live combo */}
               <div className="flex flex-col items-start sm:items-end shrink-0">
-                <span className="font-pixel-ui text-[10px] sm:text-[11px] text-[#E6EEFF] pixel-text-shadow tracking-wider">
+                <span className="font-pixel-ui text-[9px] text-slate-300 tracking-widest">
                   COINS
                 </span>
                 <div className="flex items-center gap-1.5 mt-0.5 whitespace-nowrap">
                   <CoinIcon className="w-4 h-4 shrink-0" />
                   <span
-                    className="font-pixel-display text-sm sm:text-base text-[#FFE05C] pixel-text-shadow"
+                    className="font-pixel-display text-xs sm:text-sm text-[#FFE05C]"
                     data-testid="hud-coins"
                   >
                     {hud.coins}
                   </span>
                   {hud.combo > 1 && (
-                    <span className="font-pixel-display text-xs text-[#78F0A8] pixel-text-shadow">
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-400/20 border border-emerald-300/50 font-pixel-display text-[9px] text-[#78F0A8]">
                       x{hud.combo}
                     </span>
                   )}
                 </div>
               </div>
 
+              <span className="h-7 w-[1px] bg-white/15" aria-hidden="true" />
+
               {/* Primary Score readout */}
               <div className="flex flex-col items-end shrink-0">
-                <div className="flex items-center gap-3 font-pixel-ui text-[10px] sm:text-[11px] text-[#E6EEFF] pixel-text-shadow tracking-wider whitespace-nowrap">
+                <div className="flex items-center gap-2.5 font-pixel-ui text-[9px] text-slate-300 tracking-widest whitespace-nowrap">
                   <span>SCORE</span>
                   <span className="hidden lg:inline text-[#FFE89C]">
                     HI {hud.bestScore.toString().padStart(6, '0')}
                   </span>
                 </div>
                 <span
-                  className="font-pixel-display text-base sm:text-lg md:text-2xl text-[#FFFFFF] pixel-text-shadow-lg leading-tight mt-0.5 whitespace-nowrap"
+                  className="font-pixel-display text-sm sm:text-lg text-white leading-tight mt-0.5 whitespace-nowrap"
                   data-testid="hud-score"
                 >
                   {hud.score.toString().padStart(6, '0')}
@@ -340,7 +401,7 @@ export const GameHud = memo(function GameHud({
                 }}
                 aria-label={muted ? 'Unmute audio (M)' : 'Mute audio (M)'}
                 title="Audio (M)"
-                className="pixel-icon-btn w-10 h-10 flex items-center justify-center cursor-pointer"
+                className="v8-pill w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer"
               >
                 <SoundIcon muted={muted} />
               </button>
@@ -353,7 +414,7 @@ export const GameHud = memo(function GameHud({
                 }}
                 aria-label="Pause game (P)"
                 title="Pause (P)"
-                className="pixel-icon-btn w-10 h-10 flex items-center justify-center cursor-pointer"
+                className="v8-pill w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer"
               >
                 <PauseIcon />
               </button>
@@ -366,7 +427,7 @@ export const GameHud = memo(function GameHud({
                 }}
                 aria-label="Restart run (R)"
                 title="Restart (R)"
-                className="pixel-icon-btn hidden md:flex w-10 h-10 items-center justify-center cursor-pointer"
+                className="v8-pill hidden md:flex w-10 h-10 rounded-xl items-center justify-center cursor-pointer"
               >
                 <RestartIcon />
               </button>
@@ -374,11 +435,11 @@ export const GameHud = memo(function GameHud({
           </div>
         </div>
 
-        {/* Active Mini-Boss HP Bar OR transient level/biome banner */}
+        {/* Active Mini-Boss HP Bar OR Cinematic Sliding Biome / Level Title Card */}
         {hud.bossName ? (
           <div
-            className={`self-center mt-2 flex flex-col items-center gap-1 px-3 py-1.5 bg-[#141224]/85 border-2 ${
-              hud.omegaPhase > 0 ? 'border-[#FF88F4]' : 'border-[#FF5874]'
+            className={`v8-glass v8-slide-down self-center mt-2 flex flex-col items-center gap-1.5 px-4 py-2 rounded-xl border ${
+              hud.omegaPhase > 0 ? 'border-[#FF88F4]/80' : 'border-[#FF5874]/80'
             }`}
             data-testid="boss-hp-bar"
           >
@@ -392,33 +453,38 @@ export const GameHud = memo(function GameHud({
               {Array.from({ length: hud.bossMaxHp }, (_, idx) => (
                 <span
                   key={idx}
-                  className={`h-2.5 ${
+                  className={`h-2.5 rounded-sm ${
                     hud.bossMaxHp > 6 ? 'w-4 sm:w-6' : 'w-6 sm:w-8'
-                  } border border-[#121324] ${
+                  } border border-black/60 ${
                     idx < hud.bossHp
                       ? hud.omegaPhase === 3
                         ? 'bg-[#FFE858]'
                         : hud.omegaPhase > 0
                           ? 'bg-[#D858F8]'
                           : 'bg-[#FF4858]'
-                      : 'bg-[#2A2238]'
+                      : 'bg-slate-800'
                   }`}
                 />
               ))}
             </div>
           </div>
         ) : hud.levelBannerTimer > 0 ? (
-          <div className="self-center mt-2 text-center px-2">
-            <p className="font-pixel-display text-xs sm:text-sm text-[#78F0A8] pixel-text-shadow tracking-widest">
-              LEVEL {hud.level} — {LEVEL_NAMES[Math.max(0, hud.level - 1) % LEVEL_NAMES.length]}
+          <div className="v8-slide-down self-center mt-3 flex flex-col items-center gap-1 px-5 py-2 rounded-2xl bg-slate-950/65 backdrop-blur-md border border-emerald-300/35">
+            <span className="font-pixel-ui text-[9px] text-emerald-300 tracking-[0.22em]">
+              LEVEL {hud.level}
+            </span>
+            <p className="font-pixel-display text-xs sm:text-sm text-white pixel-text-shadow tracking-widest">
+              {LEVEL_NAMES[Math.max(0, hud.level - 1) % LEVEL_NAMES.length]}
             </p>
           </div>
         ) : (
           hud.zoneBannerTimer > 0 && (
-            <div className="self-center mt-2 text-center px-2">
-              <p className="font-pixel-display text-xs sm:text-sm text-[#FFF4A8] pixel-text-shadow tracking-widest">
+            <div className="v8-slide-down self-center mt-3 flex items-center gap-3 px-5 py-1.5 rounded-full bg-slate-950/60 backdrop-blur-md border border-amber-300/30">
+              <span className="w-5 h-[1px] bg-gradient-to-r from-transparent to-[#FFE05C]" />
+              <p className="font-pixel-display text-[10px] sm:text-xs text-[#FFF4A8] pixel-text-shadow tracking-[0.18em]">
                 {hud.zoneName}
               </p>
+              <span className="w-5 h-[1px] bg-gradient-to-l from-transparent to-[#FFE05C]" />
             </div>
           )
         )}
@@ -426,10 +492,10 @@ export const GameHud = memo(function GameHud({
         {/* Challenge Target Progress Bar */}
         {hud.activeChallenge && (
           <div
-            className={`self-center mt-1.5 flex items-center gap-2 px-2.5 py-1 border-2 ${
+            className={`v8-pill self-center mt-1.5 flex items-center gap-2 px-3 py-1 rounded-full ${
               hud.challengeBeaten
-                ? 'bg-[#122C20]/90 border-[#78F0A8] text-[#78F0A8]'
-                : 'bg-[#141830]/85 border-[#58E8FF] text-[#E8FCFF]'
+                ? 'border-[#78F0A8]/80 text-[#78F0A8]'
+                : 'border-[#58E8FF]/60 text-[#E8FCFF]'
             }`}
             data-testid="challenge-target-bar"
           >
@@ -439,7 +505,7 @@ export const GameHud = memo(function GameHud({
                 : `🎯 TARGET ${challengeTarget.toLocaleString()}`}
             </span>
             {!hud.challengeBeaten && (
-              <span className="w-16 sm:w-24 h-2 bg-[#0B0E1D] border border-[#304274] overflow-hidden inline-block">
+              <span className="w-16 sm:w-24 h-2 rounded-full bg-slate-900 border border-white/15 overflow-hidden inline-block">
                 <span
                   className="block h-full bg-[#58E8FF] transition-[width] duration-100"
                   style={{ width: `${challengePct}%` }}
@@ -451,7 +517,7 @@ export const GameHud = memo(function GameHud({
 
         {hud.gameMode !== 'endless' && !hud.bossName && !hud.activeChallenge && (
           <div className="self-center mt-1.5">
-            <span className="font-pixel-display text-[8px] px-2 py-0.5 bg-[#141224]/75 border border-[#FFE05C] text-[#FFE05C] tracking-wider">
+            <span className="font-pixel-display text-[8px] px-2.5 py-0.5 rounded-full bg-slate-950/65 backdrop-blur-sm border border-[#FFE05C]/50 text-[#FFE05C] tracking-wider">
               {hud.gameMode === 'hardcore'
                 ? 'HARDCORE 2X'
                 : hud.gameMode === 'bossRush'
@@ -495,8 +561,8 @@ export const GameHud = memo(function GameHud({
             e.stopPropagation();
             onTouchDuckEnd(e.pointerId);
           }}
-          aria-label="Duck or Ground Slam"
-          className={`pixel-btn-secondary font-pixel-display text-xs cursor-pointer touch-none select-none ${
+          aria-label="Duck, Slide, Drop, or Ground Slam"
+          className={`pixel-btn-secondary rounded-2xl font-pixel-display text-xs cursor-pointer touch-none select-none ${
             isPortrait
               ? 'flex-1 max-w-[130px] py-4 min-h-[58px]'
               : 'px-4 py-3 min-w-[84px] min-h-[46px] opacity-85'
@@ -515,10 +581,10 @@ export const GameHud = memo(function GameHud({
             onTouchDash();
           }}
           aria-label={hud.dashReady ? 'Air Dash' : `Air Dash recharging ${hud.dashCooldown.toFixed(1)}s`}
-          className={`font-pixel-display text-[10px] sm:text-xs border-2 cursor-pointer touch-none select-none flex items-center justify-center gap-1 transition-opacity ${
+          className={`rounded-2xl font-pixel-display text-[10px] sm:text-xs border-2 cursor-pointer touch-none select-none flex items-center justify-center gap-1 transition-opacity ${
             hud.dashReady
-              ? 'bg-[#123456]/80 border-[#78F0FF] text-[#E8FCFF] shadow-[0_3px_0_#0A0C18] opacity-90 active:translate-y-0.5'
-              : 'bg-[#141830]/65 border-[#3A4A78] text-[#8EA2CC] opacity-60'
+              ? 'bg-sky-900/80 border-[#78F0FF] text-[#E8FCFF] shadow-[0_3px_0_#0A0C18] opacity-90 active:translate-y-0.5'
+              : 'bg-slate-900/65 border-slate-600 text-slate-400 opacity-60'
           } ${
             isPortrait
               ? 'px-3.5 py-4 min-h-[58px] min-w-[82px]'
@@ -550,11 +616,11 @@ export const GameHud = memo(function GameHud({
             e.stopPropagation();
             onTouchJumpEnd(e.pointerId);
           }}
-          aria-label="Jump"
-          className={`pixel-btn-primary font-pixel-display text-xs cursor-pointer touch-none select-none ${
+          aria-label="Jump or Slide-Vault"
+          className={`v8-btn-play rounded-2xl font-pixel-display text-xs cursor-pointer touch-none select-none ${
             isPortrait
               ? 'flex-1 max-w-[130px] py-4 min-h-[58px]'
-              : 'px-5 py-3 min-w-[92px] min-h-[46px] opacity-85'
+              : 'px-5 py-3 min-w-[92px] min-h-[46px] opacity-90'
           }`}
         >
           JUMP

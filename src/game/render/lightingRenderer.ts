@@ -55,8 +55,8 @@ export function drawWetGroundReflections(
   const wetness = state.weather.wetness;
   if (wetness <= 0.12) return;
 
-  const left = view.cameraX - 8;
-  const width = view.width + 16;
+  const left = view.cameraX - 64;
+  const width = view.width + 128;
 
   ctx.save();
   const reflGrad = ctx.createLinearGradient(0, GROUND_Y, 0, GROUND_Y + 14);
@@ -98,23 +98,32 @@ export function drawUnderSpriteGlows(
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
 
-  // 1. Subtle Hero Lantern / Aura (stronger in Fog, Night, Neon, or Turbo Dash)
+  // 1. Subtle Hero Lantern / Aura (stronger in Fog, Night, Neon, Flow Overdrive, or Turbo Dash)
+  const flowGlow = state.flowOverdriveTimer > 0 ? 0.44 : 0;
   const haloStrength = Math.max(
     neonTheme ? 0.26 : 0.08,
     nightFactor * 0.28,
     w.fogDensity * 0.48,
-    p.turboDashTimer > 0 ? 0.4 : 0,
+    p.turboDashTimer > 0 ? 0.42 : 0,
+    flowGlow,
+    p.vaultBoostTimer > 0 ? 0.34 : 0,
   );
   if (haloStrength > 0.1) {
-    const haloRadius = 32 + w.fogDensity * 30 + (p.turboDashTimer > 0 ? 14 : 0);
+    const haloRadius =
+      32 +
+      w.fogDensity * 30 +
+      (p.turboDashTimer > 0 || state.flowOverdriveTimer > 0 ? 15 : 0);
     const heroHalo = ctx.createRadialGradient(px, py, 2, px, py, haloRadius);
-    const haloColor = p.shieldActive
-      ? '110, 235, 255'
-      : p.turboDashTimer > 0
+    const haloColor =
+      state.flowOverdriveTimer > 0 || p.turboDashTimer > 0
         ? '255, 224, 92'
-        : neonTheme
-          ? '0, 245, 255'
-          : '255, 240, 196';
+        : p.vaultBoostTimer > 0
+          ? '120, 240, 255'
+          : p.shieldActive
+            ? '110, 235, 255'
+            : neonTheme
+              ? '0, 245, 255'
+              : '255, 240, 196';
     heroHalo.addColorStop(0, `rgba(${haloColor}, ${(haloStrength * 0.55).toFixed(3)})`);
     heroHalo.addColorStop(0.55, `rgba(${haloColor}, ${(haloStrength * 0.16).toFixed(3)})`);
     heroHalo.addColorStop(1, `rgba(${haloColor}, 0)`);
@@ -174,7 +183,7 @@ export function drawLightningFlashOverlay(
   const flash = state.weather.lightningFlash;
   if (flash > 0.02) {
     ctx.fillStyle = `rgba(232, 246, 255, ${(flash * 0.42).toFixed(3)})`;
-    ctx.fillRect(view.cameraX - 12, -view.worldOffsetY - 12, view.width + 24, view.height + 24);
+    ctx.fillRect(view.cameraX - 64, -view.worldOffsetY - 48, view.width + 128, view.height + 96);
   }
 }
 

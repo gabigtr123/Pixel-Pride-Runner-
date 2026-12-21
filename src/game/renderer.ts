@@ -23,6 +23,11 @@ import {
   drawWeatherSurfacePatches,
 } from './render/hd2dWorldRenderer';
 import {
+  drawBiomeAmbientMotes,
+  drawImpactRings,
+  drawSpeedLinesAndPostJuice,
+} from './render/juiceRenderer';
+import {
   drawLightningFlashOverlay,
   drawScreenPostEffects,
   drawSunbeamsAndAtmosphere,
@@ -130,9 +135,11 @@ function getBlendedBiome(state: GameState): BiomePalette {
 }
 
 /**
- * True HD-2D Hybrid Render Pipeline (v7.0.2 — Web + Android Visual Parity):
- * - Smooth high-DPI painted WebP backdrops, volumetric weather & modern 2D lighting
+ * True HD-2D Cinema Render Pipeline (v8.0 "Apex Overdrive"):
+ * - Dynamic camera (speed look-ahead, altitude soft-follow, micro-zoom punch, Title diorama sweep)
+ * - Smooth 2.4s cross-fading high-DPI painted WebP backdrops, volumetric weather & 2D lighting
  * - Razor-sharp 16-bit pixel-art sprites, masonry ground tiles, platforms, enemies & 8 bosses
+ * - Biome-tailored ambient life motes, expanding shockwave rings & peripheral velocity speed lines
  */
 export function renderGameWorld(
   ctx: CanvasRenderingContext2D,
@@ -167,9 +174,23 @@ export function renderGameWorld(
   ctx.save();
   ctx.scale(scaleX, scaleY);
 
-  // Camera framing + trauma^2 camera shake
+  // Dynamic v8 Camera framing: subtle Title diorama zoom -> Playing action sweep + look-ahead + micro-zoom + trauma^2 shake
   ctx.save();
-  ctx.translate(-view.cameraX, view.worldOffsetY);
+  const cam = state.camera;
+  const titleBlend = 1 - Math.max(0, Math.min(1, cam.launchProgress));
+  const dioramaZoom = 1 + titleBlend * 0.035;
+  const effectiveZoom = Math.max(0.95, Math.min(1.07, cam.zoom * dioramaZoom));
+  if (Math.abs(effectiveZoom - 1) > 0.001) {
+    const pivotX = view.width * 0.36;
+    const pivotY = view.height * 0.56;
+    ctx.translate(pivotX, pivotY);
+    ctx.scale(effectiveZoom, effectiveZoom);
+    ctx.translate(-pivotX, -pivotY);
+  }
+  const camShiftX = -view.cameraX - cam.lookAheadX;
+  const camShiftY = view.worldOffsetY + cam.offsetY - titleBlend * 4;
+  ctx.translate(camShiftX, camShiftY);
+
   if (state.shakeTrauma > 0.01) {
     const mag = state.shakeTrauma * state.shakeTrauma * 6;
     const ox = Math.round(Math.sin(state.elapsed * 67) * mag);
@@ -177,7 +198,7 @@ export function renderGameWorld(
     ctx.translate(ox, oy);
   }
 
-  // 1. High-DPI Smooth Painted HD-2D Backdrop + Sunny God-Rays
+  // 1. High-DPI Smooth Painted HD-2D Backdrop (2.4s cross-fade + twinkling stars + sky birds) + God-Rays
   drawIllustratedBackdrop(ctx, state, biome, view, nightFactor, winterTheme, christmasTheme, neonTheme);
   drawSunbeamsAndAtmosphere(ctx, state, biome, view, nightFactor);
 
@@ -205,14 +226,19 @@ export function renderGameWorld(
   drawParticlesAndPopups(ctx, state, view);
   drawPixelDebris(ctx, state);
 
-  // 5. High-DPI Smooth Weather Engine (3-Plane Rain/Splashes, Jagged Lightning, Snow, Fog, Thermals, Wind)
+  // 5. v8 Biome Ambient Life Motes & Expanding Radial Impact Shockwave Rings
   ctx.imageSmoothingEnabled = true;
+  drawBiomeAmbientMotes(ctx, state, biome, view, winterTheme, christmasTheme, neonTheme);
+  drawImpactRings(ctx, state);
+
+  // 6. High-DPI Smooth Weather Engine (3-Plane Rain/Splashes, Jagged Lightning, Snow, Fog, Thermals, Wind)
   drawWeatherEffects(ctx, state, view);
   drawLightningFlashOverlay(ctx, state, view);
 
   ctx.restore();
 
-  // 6. Screen-Space Vignette, Frost Rim, Heat Glow & Low-HP Pulse
+  // 7. Screen-Space Vignette, Frost Rim, Heat Glow, Low-HP Pulse & v8 Speed Lines / Apex Flow Rim
   drawScreenPostEffects(ctx, state, view, neonTheme);
+  drawSpeedLinesAndPostJuice(ctx, state, view);
   ctx.restore();
 }

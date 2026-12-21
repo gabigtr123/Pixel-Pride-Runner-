@@ -16,10 +16,10 @@ export function drawWeatherEffects(
   view: RenderViewport,
 ): void {
   const w = state.weather;
-  const top = -view.worldOffsetY - 12;
+  const top = -view.worldOffsetY - 48;
   const spanY = GROUND_Y - top;
-  const left = view.cameraX - 12;
-  const width = view.width + 24;
+  const left = view.cameraX - 64;
+  const width = view.width + 128;
 
   // 1. Heat Thermal Updrafts (drawn behind foreground precipitation)
   if (w.thermals.length > 0) {

@@ -16,6 +16,7 @@ import {
 import type {
   CapeId,
   CharacterId,
+  CustomCharacterConfig,
   GameMode,
   GadgetId,
   HatId,
@@ -23,6 +24,8 @@ import type {
   PetId,
   TrailId,
 } from '../game/types';
+import { buildCustomSpriteSet } from '../game/creator';
+import { CHARACTER_SPRITES } from '../game/sprites';
 import {
   detectDeviceLocation,
   fetchLiveWeather,
@@ -33,6 +36,7 @@ import {
   type WeatherCondition,
   type WeatherSettings,
 } from '../game/weather';
+import { CharacterPreviewIcon, CoinIcon } from './PixelIcons';
 
 export type CommandHubTab = 'play' | 'heroes' | 'weather';
 
@@ -53,8 +57,10 @@ interface CommandHubModalProps {
   // Heroes & Gear tab
   shop: ShopState;
   activeCharacterId: CharacterId;
+  customCharacter?: CustomCharacterConfig;
   onSelectHero: (id: CharacterId) => void;
   onBuyHero: (id: CharacterId) => void;
+  onOpenCreator?: () => void;
   onBuyUpgrade: (key: 'magnetLevel' | 'coinValueLevel' | 'powerupFreqLevel') => void;
   onSelectHat: (id: HatId) => void;
   onSelectCape: (id: CapeId) => void;
@@ -70,14 +76,15 @@ interface CommandHubModalProps {
   onSelectJukeboxTrack: (track: MusicTrackId) => void;
 }
 
-const HERO_META: { id: CharacterId; name: string; perk: string; color: string }[] = [
-  { id: 'stride', name: 'STRIDE', perk: 'Balanced Runner', color: '#3B82F6' },
-  { id: 'lily', name: 'LILY', perk: 'High Double Jump', color: '#EC4899' },
-  { id: 'knight', name: 'KNIGHT', perk: '4 Max Hearts', color: '#94A3B8' },
-  { id: 'ninja', name: 'NINJA', perk: 'Smoke Dash I-Frames', color: '#A855F7' },
-  { id: 'astro', name: 'ASTRO', perk: 'Low-G Air Glide', color: '#06B6D4' },
-  { id: 'volt', name: 'VOLT', perk: 'Shock Chain Dash', color: '#FACC15' },
-  { id: 'golem', name: 'GOLEM', perk: 'Heavy Slam & Wind Immunity', color: '#34D399' },
+const HERO_IDS: CharacterId[] = [
+  'stride',
+  'lily',
+  'knight',
+  'ninja',
+  'astro',
+  'volt',
+  'golem',
+  'custom',
 ];
 
 const WEATHER_CONDITIONS: { id: WeatherCondition; label: string; effect: string }[] = [
@@ -112,8 +119,10 @@ export function CommandHubModal({
   onClaimDaily,
   shop,
   activeCharacterId,
+  customCharacter,
   onSelectHero,
   onBuyHero,
+  onOpenCreator,
   onBuyUpgrade,
   onSelectHat,
   onSelectCape,
@@ -194,42 +203,54 @@ export function CommandHubModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-md p-3"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-md modal-safe-area"
       role="dialog"
       aria-modal="true"
       aria-label="Command Hub"
+      data-testid="command-hub-modal"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="w-full max-w-2xl max-h-[90dvh] flex flex-col rounded-2xl border border-white/15 bg-slate-900/95 text-slate-100 shadow-2xl overflow-hidden">
+      <div className="v8-glass v8-pop-in w-full max-w-2xl max-h-[90dvh] flex flex-col rounded-2xl text-slate-100 overflow-hidden">
         {/* Top Header + 3-Tab Switcher */}
-        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-white/10 bg-slate-950/60">
-          <div className="flex items-center gap-1.5">
+        <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-3 border-b border-white/10 bg-slate-950/60">
+          <div className="flex items-center gap-1.5 overflow-x-auto">
             {(
               [
-                { id: 'play', label: 'PLAY' },
-                { id: 'heroes', label: `HEROES & GEAR${unclaimedCount > 0 ? ` (${unclaimedCount})` : ''}` },
-                { id: 'weather', label: 'WORLD & WEATHER' },
+                { id: 'play', label: '🗺️ PLAY' },
+                {
+                  id: 'heroes',
+                  label: `🛡️ HEROES${unclaimedCount > 0 ? ` (${unclaimedCount})` : ''}`,
+                },
+                { id: 'weather', label: '🌦️ WORLD' },
               ] as { id: CommandHubTab; label: string }[]
             ).map((tab) => (
               <button
                 key={tab.id}
                 type="button"
+                data-testid={`hub-tab-${tab.id}`}
                 onClick={() => onTabChange(tab.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold tracking-wide transition ${
+                className={`px-3 py-2 rounded-xl font-pixel-display text-[8px] sm:text-[9px] tracking-wider transition-all whitespace-nowrap cursor-pointer ${
                   activeTab === tab.id
-                    ? 'bg-sky-500 text-slate-950 shadow-md shadow-sky-500/25'
-                    : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                    ? 'bg-sky-400 text-slate-950 shadow-[0_0_16px_rgba(56,189,248,0.4)]'
+                    : 'bg-white/6 text-slate-300 hover:bg-white/12 hover:text-white'
                 }`}
               >
                 {tab.label}
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-3">
-            <span className="text-xs font-bold text-amber-300">🪙 {shop.coinsBank}</span>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-950/70 border border-amber-300/30 font-pixel-display text-[9px] text-[#FFE05C]">
+              <CoinIcon className="w-3.5 h-3.5" />
+              {shop.coinsBank.toLocaleString()}
+            </span>
             <button
               type="button"
               onClick={onClose}
-              className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold"
+              aria-label="Close Command Hub"
+              className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 font-pixel-display text-[10px] cursor-pointer flex items-center justify-center"
             >
               ✕
             </button>
@@ -242,23 +263,25 @@ export function CommandHubModal({
             <>
               {/* Modes */}
               <section>
-                <h3 className="text-[11px] font-bold uppercase tracking-wider text-sky-300 mb-2">
+                <h3 className="font-pixel-display text-[9px] uppercase tracking-widest text-sky-300 mb-2.5">
                   Game Mode
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {GAME_MODES.map((m) => (
+                  {GAME_MODES.map((m, idx) => (
                     <button
                       key={m.id}
                       type="button"
                       onClick={() => onSelectGameMode(m.id)}
-                      className={`text-left p-2.5 rounded-xl border transition ${
+                      className={`v8-card-lift text-left p-3 rounded-xl border cursor-pointer ${
+                        idx === GAME_MODES.length - 1 ? 'sm:col-span-2' : ''
+                      } ${
                         gameMode === m.id
-                          ? 'border-sky-400 bg-sky-500/15'
+                          ? 'border-sky-400 bg-sky-500/20 shadow-[0_0_14px_rgba(56,189,248,0.2)]'
                           : 'border-white/10 bg-white/5 hover:bg-white/10'
                       }`}
                     >
-                      <div className="text-xs font-extrabold">{m.label}</div>
-                      <div className="text-[11px] text-slate-400">{m.desc}</div>
+                      <div className="font-pixel-display text-[10px] text-white">{m.label}</div>
+                      <div className="font-pixel-ui text-[10px] text-slate-300 mt-1">{m.desc}</div>
                     </button>
                   ))}
                 </div>
@@ -266,17 +289,17 @@ export function CommandHubModal({
 
               {/* Odyssey 8-World Campaign Strip */}
               <section>
-                <div className="flex items-center justify-between mb-2">
-                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-                    Odyssey Campaign (8 Worlds)
+                <div className="flex items-center justify-between mb-2.5">
+                  <h3 className="font-pixel-display text-[9px] uppercase tracking-widest text-[#FFE05C]">
+                    Odyssey Campaign · 8 Worlds
                   </h3>
                   <button
                     type="button"
                     onClick={() => onToggleOdysseyRemix(!odysseyRemix)}
-                    className={`px-2.5 py-1 rounded-md text-[10px] font-bold border ${
+                    className={`px-2.5 py-1 rounded-lg font-pixel-display text-[8px] border cursor-pointer ${
                       odysseyRemix
                         ? 'border-fuchsia-400 bg-fuchsia-500/20 text-fuchsia-200'
-                        : 'border-white/10 bg-white/5 text-slate-400'
+                        : 'border-white/15 bg-white/5 text-slate-300 hover:bg-white/10'
                     }`}
                   >
                     {odysseyRemix ? '⚡ REMIX+ ON' : 'REMIX+ OFF'}
@@ -295,17 +318,23 @@ export function CommandHubModal({
                           onSelectOdysseyStage(st.stage);
                           onClose();
                         }}
-                        className={`p-2 rounded-xl border text-left transition ${
+                        className={`v8-card-lift p-2.5 rounded-xl border text-left flex flex-col justify-between min-h-[68px] ${
                           unlocked
-                            ? 'border-white/15 bg-white/5 hover:border-sky-400 hover:bg-sky-500/10'
-                            : 'border-white/5 bg-slate-950/40 opacity-45 cursor-not-allowed'
+                            ? 'border-white/15 bg-white/6 hover:border-sky-400 hover:bg-sky-500/15 cursor-pointer'
+                            : 'border-white/5 bg-slate-950/50 opacity-45 cursor-not-allowed'
                         }`}
                       >
-                        <div className="text-[10px] font-bold text-sky-300">W{st.stage}</div>
-                        <div className="text-xs font-bold truncate">{st.name}</div>
-                        <div className="text-[11px] text-amber-300 mt-0.5">
-                          {'★'.repeat(stars)}
-                          {'☆'.repeat(3 - stars)}
+                        <div className="flex items-center justify-between">
+                          <span className="font-pixel-display text-[8px] text-sky-300">
+                            W{st.stage}
+                          </span>
+                          <span className="text-[11px] text-[#FFE05C]">
+                            {'★'.repeat(stars)}
+                            {'☆'.repeat(3 - stars)}
+                          </span>
+                        </div>
+                        <div className="font-pixel-ui text-[10px] text-white font-bold leading-tight mt-1">
+                          {st.name}
                         </div>
                       </button>
                     );
@@ -313,34 +342,54 @@ export function CommandHubModal({
                 </div>
               </section>
 
-              {/* Daily Missions */}
-              <section className="rounded-xl border border-white/10 bg-white/5 p-3">
-                <div className="flex items-center justify-between mb-2">
-                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+              {/* Daily Missions with Progress Bars */}
+              <section className="rounded-xl border border-white/12 bg-white/5 p-3.5">
+                <div className="flex items-center justify-between mb-2.5 gap-2">
+                  <h3 className="font-pixel-display text-[9px] uppercase tracking-widest text-emerald-300">
                     Daily Missions · {daily.streakDays}d Streak
                   </h3>
                   {!daily.claimedToday && (
                     <button
                       type="button"
                       onClick={onClaimDaily}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-400 text-slate-950 text-[11px] font-extrabold"
+                      className="v8-btn-play px-3 py-1 rounded-lg font-pixel-display text-[8px] cursor-pointer"
                     >
-                      CLAIM DAILY BONUS
+                      CLAIM STREAK
                     </button>
                   )}
                 </div>
-                <div className="space-y-1.5">
-                  {daily.missions.map((m) => (
-                    <div
-                      key={m.id}
-                      className="flex items-center justify-between text-xs bg-slate-950/50 rounded-lg px-2.5 py-1.5"
-                    >
-                      <span>{m.title}</span>
-                      <span className={m.completed ? 'text-emerald-400 font-bold' : 'text-slate-400'}>
-                        {m.completed ? 'DONE ✓' : `${m.progress}/${m.target}`}
-                      </span>
-                    </div>
-                  ))}
+                <div className="space-y-2">
+                  {daily.missions.map((m) => {
+                    const pct = Math.max(0, Math.min(100, Math.round((m.progress / Math.max(1, m.target)) * 100)));
+                    return (
+                      <div
+                        key={m.id}
+                        className="bg-slate-950/55 border border-white/8 rounded-xl px-3 py-2 flex flex-col gap-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-pixel-ui text-[11px] text-slate-100">{m.title}</span>
+                          <span
+                            className={`font-pixel-display text-[8px] shrink-0 ${
+                              m.completed ? 'text-emerald-400' : 'text-slate-300'
+                            }`}
+                          >
+                            {m.completed ? 'DONE ✓' : `${m.progress}/${m.target}`}
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-slate-900 overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-[width] duration-200"
+                            style={{
+                              width: `${pct}%`,
+                              background: m.completed
+                                ? '#34D399'
+                                : 'linear-gradient(90deg, #38BDF8 0%, #FFE05C 100%)',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
             </>
@@ -348,57 +397,100 @@ export function CommandHubModal({
 
           {activeTab === 'heroes' && (
             <>
-              {/* Heroes Roster */}
+              {/* Heroes Roster with Crisp Pixel Sprites — single source of truth from CHARACTER_SPRITES */}
               <section>
-                <h3 className="text-[11px] font-bold uppercase tracking-wider text-sky-300 mb-2">
-                  Heroes
-                </h3>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {HERO_META.map((h) => {
-                    const unlocked = shop.unlockedCharacters.includes(h.id);
-                    const equipped = activeCharacterId === h.id;
-                    const price = getHeroPrice(h.id);
+                <div className="flex items-center justify-between mb-2.5">
+                  <h3 className="font-pixel-display text-[9px] uppercase tracking-widest text-sky-300">
+                    Heroes Roster
+                  </h3>
+                  {onOpenCreator && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenCreator();
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/50 font-pixel-display text-[8px] text-[#FFE05C] cursor-pointer"
+                    >
+                      🎨 HERO CREATOR
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {HERO_IDS.map((heroId) => {
+                    const price = getHeroPrice(heroId);
+                    const unlocked =
+                      heroId === 'custom' || price === 0 || shop.unlockedCharacters.includes(heroId);
+                    const equipped = activeCharacterId === heroId;
+                    const spriteInfo =
+                      heroId === 'custom' && customCharacter
+                        ? buildCustomSpriteSet(customCharacter)
+                        : heroId === 'custom'
+                          ? { name: 'CUSTOM', perk: 'CUSTOM HERO CREATOR' }
+                          : (CHARACTER_SPRITES[heroId] ?? CHARACTER_SPRITES.stride);
                     return (
                       <button
-                        key={h.id}
+                        key={heroId}
                         type="button"
-                        onClick={() => (unlocked ? onSelectHero(h.id) : onBuyHero(h.id))}
-                        className={`p-2.5 rounded-xl border text-left transition ${
+                        onClick={() => {
+                          if (heroId === 'custom' && equipped && onOpenCreator) {
+                            onClose();
+                            onOpenCreator();
+                          } else if (unlocked) {
+                            onSelectHero(heroId);
+                          } else {
+                            onBuyHero(heroId);
+                          }
+                        }}
+                        className={`v8-card-lift p-2.5 rounded-xl border text-left flex flex-col gap-1.5 cursor-pointer ${
                           equipped
-                            ? 'border-sky-400 bg-sky-500/20'
-                            : 'border-white/10 bg-white/5 hover:bg-white/10'
+                            ? 'border-[#FFE05C] bg-amber-400/15 shadow-[0_0_14px_rgba(255,224,92,0.2)]'
+                            : 'border-white/12 bg-white/5 hover:bg-white/10'
                         }`}
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-extrabold flex items-center gap-1.5">
-                            <span
-                              className="inline-block w-2.5 h-2.5 rounded-full"
-                              style={{ backgroundColor: h.color }}
+                        <div className="flex items-center justify-between gap-1">
+                          <div className="w-9 h-9 rounded-lg bg-slate-950/75 border border-white/10 flex items-center justify-center shrink-0">
+                            <CharacterPreviewIcon
+                              characterId={heroId}
+                              customCharacter={heroId === 'custom' ? customCharacter : undefined}
+                              className={`w-6 h-7 ${unlocked ? '' : 'opacity-60'}`}
                             />
-                            {h.name}
-                          </span>
-                          <span className="text-[10px] font-bold text-amber-300">
-                            {equipped ? 'EQUIPPED' : unlocked ? 'SELECT' : `🪙 ${price}`}
+                          </div>
+                          <span
+                            className={`font-pixel-display text-[7px] px-1.5 py-0.5 rounded ${
+                              equipped
+                                ? 'bg-[#FFE05C] text-slate-950'
+                                : unlocked
+                                  ? 'bg-white/10 text-sky-200'
+                                  : 'bg-amber-500/20 text-[#FFE05C]'
+                            }`}
+                          >
+                            {equipped ? 'ACTIVE' : unlocked ? 'EQUIP' : `${price}C`}
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-400 mt-0.5">{h.perk}</div>
+                        <div className="font-pixel-display text-[9px] text-white">
+                          {spriteInfo.name}
+                        </div>
+                        <div className="font-pixel-ui text-[9px] text-slate-300 leading-tight">
+                          {spriteInfo.perk}
+                        </div>
                       </button>
                     );
                   })}
                 </div>
               </section>
 
-              {/* Core Upgrades */}
+              {/* Core Upgrades & Gadgets */}
               <section>
-                <h3 className="text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-2">
+                <h3 className="font-pixel-display text-[9px] uppercase tracking-widest text-[#FFE05C] mb-2.5">
                   Upgrades &amp; Gadgets
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {(
                     [
-                      { key: 'magnetLevel', name: 'Magnet Duration' },
-                      { key: 'coinValueLevel', name: 'Coin Value' },
-                      { key: 'powerupFreqLevel', name: 'Power-Up Frequency' },
+                      { key: 'magnetLevel', name: 'MAGNET DURATION' },
+                      { key: 'coinValueLevel', name: 'COIN VALUE' },
+                      { key: 'powerupFreqLevel', name: 'POWER-UP FREQUENCY' },
                     ] as const
                   ).map((u) => {
                     const level = shop.upgrades[u.key] ?? 0;
@@ -411,16 +503,16 @@ export function CommandHubModal({
                         type="button"
                         disabled={maxed}
                         onClick={() => onBuyUpgrade(u.key)}
-                        className="flex items-center justify-between p-2.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-left disabled:opacity-50"
+                        className="v8-card-lift flex items-center justify-between p-2.5 rounded-xl border border-white/12 bg-white/5 hover:bg-white/10 text-left disabled:opacity-50 cursor-pointer"
                       >
                         <div>
-                          <div className="text-xs font-bold">{u.name}</div>
-                          <div className="text-[10px] text-slate-400">
+                          <div className="font-pixel-display text-[9px] text-white">{u.name}</div>
+                          <div className="font-pixel-ui text-[10px] text-slate-400 mt-0.5">
                             Lv {level}/{costs.length}
                           </div>
                         </div>
-                        <span className="text-xs font-extrabold text-amber-300">
-                          {maxed ? 'MAX' : `🪙 ${cost}`}
+                        <span className="font-pixel-display text-[9px] text-[#FFE05C]">
+                          {maxed ? 'MAX' : `${cost}C`}
                         </span>
                       </button>
                     );
@@ -433,18 +525,20 @@ export function CommandHubModal({
                         key={g.id}
                         type="button"
                         onClick={() => onBuyOrToggleGadget(g.id)}
-                        className={`flex items-center justify-between p-2.5 rounded-xl border text-left ${
+                        className={`v8-card-lift flex items-center justify-between p-2.5 rounded-xl border text-left cursor-pointer ${
                           equipped
                             ? 'border-emerald-400 bg-emerald-500/15'
-                            : 'border-white/10 bg-white/5 hover:bg-white/10'
+                            : 'border-white/12 bg-white/5 hover:bg-white/10'
                         }`}
                       >
                         <div>
-                          <div className="text-xs font-bold">{g.name}</div>
-                          <div className="text-[10px] text-slate-400">{g.desc}</div>
+                          <div className="font-pixel-display text-[9px] text-white">{g.name}</div>
+                          <div className="font-pixel-ui text-[10px] text-slate-300 mt-0.5">
+                            {g.desc}
+                          </div>
                         </div>
-                        <span className="text-[11px] font-bold text-amber-300">
-                          {equipped ? 'ON' : owned ? 'EQUIP' : `🪙 ${g.price}`}
+                        <span className="font-pixel-display text-[8px] text-[#FFE05C] shrink-0 ml-2">
+                          {equipped ? 'ON' : owned ? 'EQUIP' : `${g.price}C`}
                         </span>
                       </button>
                     );
@@ -454,18 +548,20 @@ export function CommandHubModal({
 
               {/* Quick Style & Pets */}
               <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="rounded-xl border border-white/10 bg-white/5 p-2.5">
-                  <div className="text-[10px] font-bold uppercase text-slate-400 mb-1.5">Hats &amp; Capes</div>
+                <div className="rounded-xl border border-white/12 bg-white/5 p-3">
+                  <div className="font-pixel-display text-[8px] uppercase text-slate-300 mb-2">
+                    Hats &amp; Capes
+                  </div>
                   <div className="flex flex-wrap gap-1.5">
                     {HAT_CATALOG.map((hat) => (
                       <button
                         key={hat.id}
                         type="button"
                         onClick={() => onSelectHat(hat.id)}
-                        className={`px-2 py-1 rounded-md text-[10px] font-bold ${
+                        className={`px-2 py-1 rounded-lg font-pixel-ui text-[10px] cursor-pointer ${
                           shop.activeHat === hat.id
-                            ? 'bg-sky-400 text-slate-950'
-                            : 'bg-white/10 text-slate-200'
+                            ? 'bg-sky-400 text-slate-950 font-bold'
+                            : 'bg-white/10 text-slate-200 hover:bg-white/18'
                         }`}
                       >
                         {hat.name}
@@ -476,10 +572,10 @@ export function CommandHubModal({
                         key={cape.id}
                         type="button"
                         onClick={() => onSelectCape(cape.id)}
-                        className={`px-2 py-1 rounded-md text-[10px] font-bold ${
+                        className={`px-2 py-1 rounded-lg font-pixel-ui text-[10px] cursor-pointer ${
                           shop.activeCape === cape.id
-                            ? 'bg-fuchsia-400 text-slate-950'
-                            : 'bg-white/10 text-slate-200'
+                            ? 'bg-fuchsia-400 text-slate-950 font-bold'
+                            : 'bg-white/10 text-slate-200 hover:bg-white/18'
                         }`}
                       >
                         {cape.name}
@@ -487,18 +583,20 @@ export function CommandHubModal({
                     ))}
                   </div>
                 </div>
-                <div className="rounded-xl border border-white/10 bg-white/5 p-2.5">
-                  <div className="text-[10px] font-bold uppercase text-slate-400 mb-1.5">Pets &amp; Trails</div>
+                <div className="rounded-xl border border-white/12 bg-white/5 p-3">
+                  <div className="font-pixel-display text-[8px] uppercase text-slate-300 mb-2">
+                    Pets &amp; Trails
+                  </div>
                   <div className="flex flex-wrap gap-1.5">
                     {PET_CATALOG.map((pet) => (
                       <button
                         key={pet.id}
                         type="button"
                         onClick={() => onSelectPet(pet.id)}
-                        className={`px-2 py-1 rounded-md text-[10px] font-bold ${
+                        className={`px-2 py-1 rounded-lg font-pixel-ui text-[10px] cursor-pointer ${
                           shop.activePet === pet.id
-                            ? 'bg-emerald-400 text-slate-950'
-                            : 'bg-white/10 text-slate-200'
+                            ? 'bg-emerald-400 text-slate-950 font-bold'
+                            : 'bg-white/10 text-slate-200 hover:bg-white/18'
                         }`}
                       >
                         {pet.name}
@@ -509,10 +607,10 @@ export function CommandHubModal({
                         key={tr.id}
                         type="button"
                         onClick={() => onSelectTrail(tr.id)}
-                        className={`px-2 py-1 rounded-md text-[10px] font-bold ${
+                        className={`px-2 py-1 rounded-lg font-pixel-ui text-[10px] cursor-pointer ${
                           shop.activeTrail === tr.id
-                            ? 'bg-amber-400 text-slate-950'
-                            : 'bg-white/10 text-slate-200'
+                            ? 'bg-amber-400 text-slate-950 font-bold'
+                            : 'bg-white/10 text-slate-200 hover:bg-white/18'
                         }`}
                       >
                         {tr.name}
@@ -524,7 +622,7 @@ export function CommandHubModal({
 
               {/* Trophies */}
               <section>
-                <h3 className="text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-2">
+                <h3 className="font-pixel-display text-[9px] uppercase tracking-widest text-[#FFE05C] mb-2">
                   Trophies ({achievements.unlockedIds.length}/{ACHIEVEMENTS_CATALOG.length})
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto pr-1">
@@ -534,26 +632,28 @@ export function CommandHubModal({
                     return (
                       <div
                         key={ach.id}
-                        className={`flex items-center justify-between p-2 rounded-lg border text-xs ${
+                        className={`flex items-center justify-between p-2.5 rounded-xl border text-xs ${
                           unlocked
-                            ? 'border-amber-400/40 bg-amber-500/10'
-                            : 'border-white/5 bg-slate-950/40 opacity-60'
+                            ? 'border-amber-400/45 bg-amber-500/12'
+                            : 'border-white/8 bg-slate-950/45 opacity-60'
                         }`}
                       >
                         <div>
-                          <div className="font-bold">{ach.title}</div>
-                          <div className="text-[10px] text-slate-400">{ach.desc}</div>
+                          <div className="font-pixel-display text-[8px] text-white">{ach.title}</div>
+                          <div className="font-pixel-ui text-[10px] text-slate-300 mt-0.5">
+                            {ach.desc}
+                          </div>
                         </div>
                         {unlocked && !claimed ? (
                           <button
                             type="button"
                             onClick={() => onClaimAchievement(ach.id)}
-                            className="px-2 py-1 rounded bg-amber-400 text-slate-950 text-[10px] font-extrabold"
+                            className="px-2.5 py-1 rounded-lg bg-[#FFE05C] text-slate-950 font-pixel-display text-[8px] cursor-pointer shrink-0"
                           >
-                            +{ach.rewardCoins}
+                            +{ach.rewardCoins}C
                           </button>
                         ) : (
-                          <span className="text-[10px] text-slate-400">
+                          <span className="font-pixel-display text-[8px] text-slate-400 shrink-0 ml-2">
                             {claimed ? '✓' : 'LOCKED'}
                           </span>
                         )}
@@ -568,12 +668,12 @@ export function CommandHubModal({
           {activeTab === 'weather' && (
             <>
               {/* Weather Physics Gameplay Toggle */}
-              <section className="flex items-center justify-between p-3 rounded-xl border border-sky-400/30 bg-sky-500/10">
+              <section className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-sky-400/35 bg-sky-500/12">
                 <div>
-                  <div className="text-xs font-extrabold text-sky-200">
+                  <div className="font-pixel-display text-[10px] text-sky-200">
                     Interactive Weather Physics
                   </div>
-                  <div className="text-[11px] text-slate-300">
+                  <div className="font-pixel-ui text-[10px] text-slate-300 mt-0.5">
                     Rain puddles hydroplane, storm wind &amp; lightning, snow ice glides, heat updrafts
                   </div>
                 </div>
@@ -585,7 +685,7 @@ export function CommandHubModal({
                       weatherPhysicsEnabled: !weather.weatherPhysicsEnabled,
                     })
                   }
-                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition ${
+                  className={`px-3 py-2 rounded-xl font-pixel-display text-[8px] transition cursor-pointer shrink-0 ${
                     weather.weatherPhysicsEnabled
                       ? 'bg-emerald-400 text-slate-950'
                       : 'bg-slate-700 text-slate-200'
@@ -597,7 +697,7 @@ export function CommandHubModal({
 
               {/* Weather Source + Manual Sandbox */}
               <section>
-                <h3 className="text-[11px] font-bold uppercase tracking-wider text-sky-300 mb-2">
+                <h3 className="font-pixel-display text-[9px] uppercase tracking-widest text-sky-300 mb-2">
                   Weather Engine Mode
                 </h3>
                 <div className="flex gap-2 mb-3">
@@ -605,14 +705,15 @@ export function CommandHubModal({
                     <button
                       key={src}
                       type="button"
+                      data-testid={`weather-source-${src}`}
                       onClick={() => onWeatherChange({ ...weather, source: src })}
-                      className={`flex-1 py-1.5 rounded-lg text-xs font-bold uppercase ${
+                      className={`flex-1 py-2 rounded-xl font-pixel-display text-[8px] uppercase cursor-pointer transition-all ${
                         weather.source === src
-                          ? 'bg-sky-500 text-slate-950'
-                          : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                          ? 'bg-sky-400 text-slate-950 shadow-[0_0_12px_rgba(56,189,248,0.35)]'
+                          : 'bg-white/6 text-slate-300 hover:bg-white/12'
                       }`}
                     >
-                      {src === 'biome' ? 'Auto Biome' : src === 'manual' ? 'Manual Sandbox' : 'Live Weather'}
+                      {src === 'biome' ? 'Auto Biome' : src === 'manual' ? 'Sandbox' : 'Live Sync'}
                     </button>
                   ))}
                 </div>
@@ -623,50 +724,78 @@ export function CommandHubModal({
                       <button
                         key={c.id}
                         type="button"
+                        data-testid={`sandbox-weather-${c.id}`}
                         onClick={() => onWeatherChange({ ...weather, manualWeather: c.id })}
-                        className={`p-2.5 rounded-xl border text-left transition ${
+                        className={`v8-card-lift p-2.5 rounded-xl border text-left cursor-pointer ${
                           weather.manualWeather === c.id
-                            ? 'border-sky-400 bg-sky-500/20'
+                            ? 'border-sky-400 bg-sky-500/20 shadow-[0_0_12px_rgba(56,189,248,0.22)]'
                             : 'border-white/10 bg-white/5 hover:bg-white/10'
                         }`}
                       >
-                        <div className="text-xs font-extrabold">
+                        <div className="font-pixel-display text-[9px] text-white">
                           {getWeatherEmoji(c.id)} {c.label}
                         </div>
-                        <div className="text-[10px] text-slate-400 mt-0.5">{c.effect}</div>
+                        <div className="font-pixel-ui text-[10px] text-slate-300 mt-1 leading-tight">
+                          {c.effect}
+                        </div>
                       </button>
                     ))}
                   </div>
                 )}
 
                 {weather.source === 'live' && (
-                  <div className="space-y-2.5 rounded-xl border border-white/10 bg-white/5 p-3">
+                  <div className="space-y-3 rounded-xl border border-white/12 bg-white/5 p-3.5">
+                    {weather.locationName && weather.liveWeather && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-950/70 border border-sky-400/25">
+                        <div className="flex items-center gap-2">
+                          <span className="text-lg">{getWeatherEmoji(weather.liveWeather)}</span>
+                          <div>
+                            <div className="font-pixel-display text-[9px] text-white">
+                              {weather.locationName}
+                            </div>
+                            <div className="font-pixel-ui text-[10px] text-sky-300">
+                              {weather.liveWeather.toUpperCase()} · {weather.liveIsDay ? 'DAY' : 'NIGHT'}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-3 font-pixel-ui text-[11px] text-slate-200">
+                          {weather.temperatureC !== null && <span>🌡️ {weather.temperatureC}°C</span>}
+                          {weather.windSpeedKmh !== null && <span>💨 {weather.windSpeedKmh} km/h</span>}
+                          {weather.precipitationMm !== null && <span>💧 {weather.precipitationMm} mm</span>}
+                        </div>
+                      </div>
+                    )}
                     <div className="flex gap-2">
                       <button
                         type="button"
                         disabled={busyWeather}
                         onClick={handleGpsSync}
-                        className="px-3 py-1.5 rounded-lg bg-sky-500 text-slate-950 text-xs font-extrabold disabled:opacity-50"
+                        className="px-3 py-2 rounded-xl bg-sky-400 text-slate-950 font-pixel-display text-[8px] disabled:opacity-50 cursor-pointer shrink-0"
                       >
-                        📍 Use My GPS
+                        📍 GPS
                       </button>
                       <input
                         type="text"
                         value={cityQuery}
                         onChange={(e) => setCityQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') void handleCitySearch();
+                        }}
                         placeholder="Search city..."
-                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-white/15 text-xs"
+                        className="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-slate-950 border border-white/15 font-pixel-ui text-xs text-white"
                       />
                       <button
                         type="button"
                         disabled={busyWeather}
                         onClick={handleCitySearch}
-                        className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold"
+                        className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 font-pixel-display text-[8px] cursor-pointer"
                       >
-                        Find
+                        FIND
                       </button>
                     </div>
-                    {weatherStatus && <div className="text-[11px] text-sky-300">{weatherStatus}</div>}
+                    {weatherStatus && (
+                      <div className="font-pixel-ui text-[11px] text-sky-300">{weatherStatus}</div>
+                    )}
                     {cityResults.length > 0 && (
                       <div className="flex flex-wrap gap-1.5">
                         {cityResults.map((c) => (
@@ -674,7 +803,7 @@ export function CommandHubModal({
                             key={`${c.name}-${c.latitude}`}
                             type="button"
                             onClick={() => syncCity(c.name, c.latitude, c.longitude)}
-                            className="px-2.5 py-1 rounded-md bg-sky-500/20 border border-sky-400/40 text-xs"
+                            className="px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 font-pixel-ui text-[11px] cursor-pointer"
                           >
                             {c.name}, {c.country}
                           </button>
@@ -687,7 +816,7 @@ export function CommandHubModal({
                           key={c.name}
                           type="button"
                           onClick={() => syncCity(c.name, c.latitude, c.longitude)}
-                          className="px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 text-[11px]"
+                          className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 font-pixel-ui text-[11px] cursor-pointer"
                         >
                           {c.name}
                         </button>
@@ -699,23 +828,28 @@ export function CommandHubModal({
 
               {/* Theme, Time of Day & Jukebox */}
               <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="rounded-xl border border-white/10 bg-white/5 p-3">
-                  <div className="text-[10px] font-bold uppercase text-slate-400 mb-2">Visual Theme</div>
-                  <div className="flex flex-wrap gap-1.5">
+                <div className="rounded-xl border border-white/12 bg-white/5 p-3">
+                  <div className="font-pixel-display text-[8px] uppercase text-slate-300 mb-2">
+                    Visual Theme
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
                     {(['classic', 'winter', 'christmas', 'neon'] as const).map((th) => (
                       <button
                         key={th}
                         type="button"
+                        data-testid={`theme-btn-${th}`}
                         onClick={() => onWeatherChange({ ...weather, theme: th })}
-                        className={`px-2.5 py-1 rounded-md text-xs font-bold uppercase ${
-                          weather.theme === th ? 'bg-sky-400 text-slate-950' : 'bg-white/10 text-slate-300'
+                        className={`px-2.5 py-2 rounded-lg font-pixel-display text-[8px] uppercase cursor-pointer ${
+                          weather.theme === th
+                            ? 'bg-sky-400 text-slate-950'
+                            : 'bg-white/10 text-slate-200 hover:bg-white/18'
                         }`}
                       >
                         {th}
                       </button>
                     ))}
                   </div>
-                  <div className="text-[10px] font-bold uppercase text-slate-400 mt-3 mb-1.5">
+                  <div className="font-pixel-display text-[8px] uppercase text-slate-300 mt-3 mb-2">
                     Time of Day
                   </div>
                   <div className="flex gap-1.5">
@@ -724,8 +858,10 @@ export function CommandHubModal({
                         key={tod}
                         type="button"
                         onClick={() => onWeatherChange({ ...weather, timeOfDay: tod })}
-                        className={`flex-1 py-1 rounded-md text-xs font-bold uppercase ${
-                          weather.timeOfDay === tod ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-slate-300'
+                        className={`flex-1 py-1.5 rounded-lg font-pixel-display text-[8px] uppercase cursor-pointer ${
+                          weather.timeOfDay === tod
+                            ? 'bg-[#FFE05C] text-slate-950'
+                            : 'bg-white/10 text-slate-200 hover:bg-white/18'
                         }`}
                       >
                         {tod}
@@ -733,18 +869,20 @@ export function CommandHubModal({
                     ))}
                   </div>
                 </div>
-                <div className="rounded-xl border border-white/10 bg-white/5 p-3">
-                  <div className="text-[10px] font-bold uppercase text-slate-400 mb-2">Jukebox Track</div>
-                  <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                <div className="rounded-xl border border-white/12 bg-white/5 p-3">
+                  <div className="font-pixel-display text-[8px] uppercase text-slate-300 mb-2">
+                    Jukebox Track
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto pr-1">
                     {JUKEBOX_TRACKS.map((tr) => (
                       <button
                         key={tr.id}
                         type="button"
                         onClick={() => onSelectJukeboxTrack(tr.id)}
-                        className={`px-2 py-1 rounded-md text-[10px] font-bold ${
+                        className={`px-2.5 py-1 rounded-lg font-pixel-ui text-[10px] cursor-pointer ${
                           jukeboxTrack === tr.id
-                            ? 'bg-fuchsia-400 text-slate-950'
-                            : 'bg-white/10 text-slate-300'
+                            ? 'bg-fuchsia-400 text-slate-950 font-bold'
+                            : 'bg-white/10 text-slate-200 hover:bg-white/18'
                         }`}
                       >
                         {tr.label}

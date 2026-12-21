@@ -238,9 +238,9 @@ function drawGround(
 ): void {
   const tileSize = 16;
   const scrollOffset = -Math.floor(((state.worldScroll % tileSize) + tileSize) % tileSize);
-  const left = view.cameraX - 8;
-  const width = view.width + 16;
-  const groundBottom = view.height - view.worldOffsetY + 12;
+  const left = view.cameraX - 64;
+  const width = view.width + 128;
+  const groundBottom = view.height - view.worldOffsetY + 64;
   const isWet = activeWeather === 'rain' || activeWeather === 'storm';
   const isSnow = activeWeather === 'snow';
   const { isAtlantis } = getWorldThemeFlags(state, christmasTheme, neonTheme);
@@ -274,10 +274,10 @@ function drawGround(
     }
   }
 
-  const maxX = view.cameraX + view.width + tileSize;
+  const maxX = view.cameraX + view.width + 64 + tileSize;
   const baseTileIndex = Math.floor(state.worldScroll / tileSize);
   const bioPulse = Math.floor(state.elapsed * 5) % 2 === 0;
-  for (let x = scrollOffset - tileSize, idx = 0; x < maxX; x += tileSize, idx++) {
+  for (let x = scrollOffset - tileSize * 4, idx = -3; x < maxX; x += tileSize, idx++) {
     const worldTile = baseTileIndex + idx;
     // Grass / snow overhang notch
     ctx.fillStyle = isSnow ? '#C4E8FF' : biome.grassTrim;

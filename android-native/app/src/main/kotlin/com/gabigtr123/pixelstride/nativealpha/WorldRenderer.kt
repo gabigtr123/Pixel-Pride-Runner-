@@ -89,18 +89,35 @@ internal class WorldRenderer(
         c.translate(offsetX, offsetY)
         c.scale(scale, scale)
 
+        // v8.0 Dynamic Camera: subtle Title diorama zoom -> Playing sweep + look-ahead + altitude + micro-zoom punch
+        val cam = engine.cameraController
+        val titleBlend = 1f - cam.launchProgress.coerceIn(0f, 1f)
+        val dioramaZoom = 1f + titleBlend * 0.032f
+        val effectiveZoom = (cam.zoom * dioramaZoom).coerceIn(0.95f, 1.07f)
+        if (abs(effectiveZoom - 1f) > 0.001f) {
+            val pivotX = engine.worldWidth * 0.36f
+            val pivotY = engine.worldHeight * 0.56f
+            c.translate(pivotX, pivotY)
+            c.scale(effectiveZoom, effectiveZoom)
+            c.translate(-pivotX, -pivotY)
+        }
+        c.translate(-cam.lookAheadX, cam.offsetY - titleBlend * 3f)
+
         if ((engine.phase == GamePhase.PLAYING || engine.phase == GamePhase.GAME_OVER) && engine.screenShake > 0.2f) {
             val sx = ((engine.shakePhase * 90f).toInt() % 3 - 1) * engine.screenShake * 0.5f
             val sy = ((engine.shakePhase * 70f).toInt() % 3 - 1) * engine.screenShake * 0.4f
             c.translate(sx, sy)
         }
 
-        val worldLeft = -offsetX / scale - 8f
-        val worldTop = -offsetY / scale - 8f
-        val worldRight = worldLeft + visibleWorldW + 16f
-        val worldBottom = worldTop + visibleWorldH + 16f
+        val worldLeft = -offsetX / scale - 56f
+        val worldTop = -offsetY / scale - 44f
+        val worldRight = worldLeft + visibleWorldW + 112f
+        val worldBottom = worldTop + visibleWorldH + 88f
         drawWorld(c, engine, isPortrait, worldLeft, worldTop, worldRight, worldBottom)
         c.restore()
+
+        // Screen-space v8 Speed Lines, Apex Flow Overdrive rim & impact edge pulse
+        illustratedEffects.drawScreenSpeedLinesAndFlowRim(c, vw, vh, engine)
 
         // Exact v3.0.3 screen-edge status borders (Slow-Mo cyan + Low-HP crimson pulse)
         if (engine.phase == GamePhase.PLAYING) {
@@ -155,6 +172,7 @@ internal class WorldRenderer(
         illustratedEffects.drawContactShadowsAndVerletCloth(c, engine)
         drawHero(c, engine)
         drawParticlesAndPopups(c, engine)
+        illustratedEffects.drawAmbientMotesAndImpactRings(c, engine, worldLeft, worldTop, worldRight)
         drawWindGusts(c, engine, worldLeft, worldTop, worldRight)
         drawForegroundWeather(c, engine, wx, isWet, isSnow, isEmbers, isBubbles, worldLeft, worldTop, worldRight)
         illustratedEffects.drawDebrisWeatherAndLighting(c, engine, worldLeft, worldTop, worldRight, worldBottom)

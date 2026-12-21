@@ -1,0 +1,5 @@
+Pixel Stride v8.0.0 — „Apex Overdrive”
+• Meniuri & HUD refăcute complet: design Living Diorama, carusel Hero Spotlight, Command Hub unificat și ranguri S+/S/A/B/C.
+• Fizică & Flow de nivel nou: Slide-Jump Vault Boost, Edge-Catch 5px pe platforme, coborâre prin platforme și Flow Overdrive (1.5x scor!).
+• Cameră dinamică & grafică HD-2D: look-ahead la viteză, micro-zoom, particule ambientale pe biomi, unde de șoc și linii de viteză.
+• Sprite-uri 16-bit clare și paritate completă Web/Android.

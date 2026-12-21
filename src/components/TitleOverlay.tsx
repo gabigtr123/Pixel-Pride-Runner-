@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { JUKEBOX_TRACKS } from '../game/audio';
 import { decodeChallengeCode, type ChallengeSpec } from '../game/challenge';
 import { buildCustomSpriteSet } from '../game/creator';
@@ -25,12 +25,37 @@ const CHARACTER_IDS: CharacterId[] = [
   'custom',
 ];
 
-const GAME_MODES: { id: GameMode; label: string; hint: string }[] = [
-  { id: 'odyssey', label: 'ODYSSEY', hint: '8-World Campaign · 24 Stars & Final Boss Omega Eclipse' },
-  { id: 'endless', label: 'ENDLESS', hint: 'Classic run · Boss & Relic Draft every 90s' },
-  { id: 'daily', label: 'DAILY', hint: 'Same seed for everyone today + PB Ghost' },
-  { id: 'hardcore', label: 'HARDCORE', hint: '1 HP · 1.25× Speed · 2× Coins & Score' },
-  { id: 'bossRush', label: 'BOSS RUSH', hint: 'Back-to-back Mini-Boss & Relic gauntlets!' },
+const GAME_MODES: { id: GameMode; label: string; shortLabel: string; hint: string }[] = [
+  {
+    id: 'odyssey',
+    label: 'ODYSSEY',
+    shortLabel: '🗺️ ODYSSEY',
+    hint: '8-World Campaign · 24 Stars & Omega Boss',
+  },
+  {
+    id: 'endless',
+    label: 'ENDLESS',
+    shortLabel: 'ENDLESS',
+    hint: 'Classic Run · Boss & Relic Draft every 90s',
+  },
+  {
+    id: 'daily',
+    label: 'DAILY',
+    shortLabel: 'DAILY',
+    hint: 'Shared Daily Seed + PB Ghost',
+  },
+  {
+    id: 'hardcore',
+    label: 'HARDCORE',
+    shortLabel: 'HARDCORE',
+    hint: '1 HP · 1.25× Speed · 2× Rewards',
+  },
+  {
+    id: 'bossRush',
+    label: 'BOSS RUSH',
+    shortLabel: 'BOSS RUSH',
+    hint: 'Back-to-Back Boss & Relic Gauntlet',
+  },
 ];
 
 interface TitleOverlayProps {
@@ -105,19 +130,63 @@ export function TitleOverlay({
   const [challengeOpen, setChallengeOpen] = useState(false);
   const [challengeInput, setChallengeInput] = useState('');
   const [challengeError, setChallengeError] = useState<string | null>(null);
+  const [spotlightId, setSpotlightId] = useState<CharacterId>(characterId);
+
+  useEffect(() => {
+    setSpotlightId(characterId);
+  }, [characterId]);
 
   const isPortrait = orientation === 'portrait';
   const customSprite = buildCustomSpriteSet(customCharacter);
-  const activeSprite =
-    characterId === 'custom'
+  const spotlightIdx = Math.max(0, CHARACTER_IDS.indexOf(spotlightId));
+  const spotlightInfo =
+    spotlightId === 'custom'
       ? customSprite
-      : (CHARACTER_SPRITES[characterId] ?? CHARACTER_SPRITES.stride);
+      : (CHARACTER_SPRITES[spotlightId] ?? CHARACTER_SPRITES.stride);
+  const spotlightPrice = getHeroPrice(spotlightId);
+  const spotlightUnlocked =
+    spotlightId === 'custom' ||
+    spotlightPrice === 0 ||
+    unlockedCharacters.includes(spotlightId);
+  const spotlightCanAfford = !spotlightUnlocked && coinsBank >= spotlightPrice;
+
   const activeModeInfo = GAME_MODES.find((m) => m.id === gameMode) ?? GAME_MODES[1];
+  const activeModeBest = modeBestScores?.[gameMode] ?? 0;
 
   const trimmedCode = challengeInput.trim();
   const decodedGhost = trimmedCode ? decodeGhostCode(trimmedCode) : null;
   const decodedChallenge =
     trimmedCode && !decodedGhost ? decodeChallengeCode(trimmedCode) : null;
+
+  const cycleHero = (delta: number) => {
+    const nextIdx = (spotlightIdx + delta + CHARACTER_IDS.length) % CHARACTER_IDS.length;
+    const nextId = CHARACTER_IDS[nextIdx];
+    setSpotlightId(nextId);
+    const nextPrice = getHeroPrice(nextId);
+    const nextUnlocked =
+      nextId === 'custom' || nextPrice === 0 || unlockedCharacters.includes(nextId);
+    if (nextUnlocked) {
+      onSelectCharacter(nextId);
+    }
+  };
+
+  const handleSpotlightAction = () => {
+    if (spotlightId === 'custom') {
+      if (characterId !== 'custom') {
+        onSelectCharacter('custom');
+      } else {
+        onOpenCreator();
+      }
+      return;
+    }
+    if (spotlightUnlocked) {
+      onSelectCharacter(spotlightId);
+    } else if (spotlightCanAfford) {
+      onBuyHero(spotlightId);
+    } else {
+      onOpenShop('gear');
+    }
+  };
 
   const handleLaunchChallenge = () => {
     const ghost = decodeGhostCode(challengeInput);
@@ -142,84 +211,35 @@ export function TitleOverlay({
       className="fixed inset-0 z-20 flex flex-col justify-between pointer-events-none safe-area-hud"
       data-testid="title-screen"
     >
-      {/* Top bar: Daily Quests + Pixel Shop + Trophy + Weather/Theme on left, Sound toggle on right */}
-      <div className="flex flex-col gap-3 sm:gap-4 shrink-0">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pointer-events-auto">
+      {/* 1. Minimal Floating Top Bar + Upper-Sky Emblem (keeps middle HD-2D vista & running hero 100% unobstructed!) */}
+      <div className="flex flex-col items-center gap-2 sm:gap-3 shrink-0">
+        <div className="w-full flex items-center justify-between gap-2">
+          {/* Left Perimeter Pills: Coins + Live Weather/Theme */}
+          <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
             <button
               type="button"
-              data-testid="open-daily-btn"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onOpenDaily();
-              }}
-              aria-label="Open Daily Quests and Streak Bonus"
-              className="relative pixel-icon-btn h-11 px-2.5 sm:px-3 flex items-center gap-1.5 sm:gap-2 cursor-pointer"
-            >
-              <span className="font-pixel-display text-[10px] text-[#FFE05C] tracking-wider whitespace-nowrap">
-                DAY {streakDays}
-              </span>
-              <span className="font-pixel-ui text-[11px] text-[#E4EAF8] whitespace-nowrap">
-                {completedMissions}/{totalMissions}
-              </span>
-              {hasUnclaimedDaily && (
-                <span
-                  className="w-2.5 h-2.5 bg-[#78F0A8] border border-[#111324] animate-pulse"
-                  aria-hidden="true"
-                />
-              )}
-            </button>
-
-            <button
-              type="button"
-              data-testid="open-shop-btn"
               onClick={(e) => {
                 e.currentTarget.blur();
                 onOpenShop();
               }}
-              aria-label="Open Pixel Shop and Leaderboard"
-              className="pixel-icon-btn h-11 px-2.5 sm:px-3 flex items-center gap-1.5 cursor-pointer"
+              aria-label="Open Heroes & Gear Coin Bank"
+              className="v8-pill h-10 px-3 rounded-xl flex items-center gap-1.5 cursor-pointer"
             >
               <CoinIcon className="w-4 h-4 shrink-0" />
-              <span className="font-pixel-display text-[10px] text-[#FFF4A8] whitespace-nowrap">
+              <span className="font-pixel-display text-[10px] sm:text-[11px] text-[#FFF4A8] whitespace-nowrap">
                 {coinsBank.toLocaleString()}
               </span>
-              <span className="hidden sm:inline font-pixel-ui text-[10px] text-[#78E8FF]">
-                SHOP
-              </span>
             </button>
 
             <button
               type="button"
-              data-testid="open-trophy-btn"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onOpenTrophy();
-              }}
-              aria-label="Open Trophy Room and Achievements"
-              className="relative pixel-icon-btn h-11 px-2.5 sm:px-3 flex items-center gap-1 cursor-pointer"
-            >
-              <span className="text-sm leading-none">🏆</span>
-              <span className="hidden sm:inline font-pixel-ui text-[10px] text-[#FFE05C]">
-                TROPHIES
-              </span>
-              {hasUnclaimedTrophy && (
-                <span
-                  className="w-2.5 h-2.5 bg-[#78F0A8] border border-[#111324] animate-pulse"
-                  aria-hidden="true"
-                />
-              )}
-            </button>
-
-            <button
-              type="button"
-              data-testid="open-weather-btn"
+              data-testid="top-weather-pill"
               onClick={(e) => {
                 e.currentTarget.blur();
                 onOpenWeather();
               }}
-              aria-label="Open Winter Theme and Live Weather Sync"
-              className="pixel-icon-btn h-11 px-2.5 sm:px-3 flex items-center gap-1 cursor-pointer"
+              aria-label="Open World and Weather Settings"
+              className="v8-pill h-10 px-3 rounded-xl flex items-center gap-1.5 cursor-pointer"
             >
               <span className="font-pixel-ui text-[11px] text-[#E8FCFF] whitespace-nowrap">
                 {weatherLabel}
@@ -227,13 +247,14 @@ export function TitleOverlay({
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 pointer-events-auto shrink-0">
+          {/* Right Perimeter Pills: Jukebox + Mute */}
+          <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto shrink-0">
             <label
-              className="pixel-icon-btn h-11 px-2 flex items-center gap-1 cursor-pointer"
+              className="v8-pill h-10 px-2.5 rounded-xl flex items-center gap-1.5 cursor-pointer"
               title="Chiptune Jukebox Track"
             >
-              <span className="text-xs leading-none" aria-hidden="true">
-                🎵
+              <span className="font-pixel-display text-xs leading-none text-[#FFE05C]" aria-hidden="true">
+                ♪
               </span>
               <select
                 aria-label="Chiptune Jukebox Track"
@@ -243,10 +264,10 @@ export function TitleOverlay({
                   e.currentTarget.blur();
                   onSelectJukeboxTrack(e.target.value as MusicTrackId);
                 }}
-                className="bg-transparent font-pixel-ui text-[10px] text-[#FFE89C] focus:outline-none cursor-pointer max-w-[92px] sm:max-w-[138px]"
+                className="bg-transparent font-pixel-ui text-[10px] text-[#FFE89C] focus:outline-none cursor-pointer max-w-[112px] sm:max-w-[144px]"
               >
                 {JUKEBOX_TRACKS.map((t) => (
-                  <option key={t.id} value={t.id} className="bg-[#141830] text-[#FFF9E8]">
+                  <option key={t.id} value={t.id} className="bg-[#0E1328] text-[#FFF9E8]">
                     {t.label}
                   </option>
                 ))}
@@ -259,116 +280,272 @@ export function TitleOverlay({
                 onToggleMute();
               }}
               aria-label={muted ? 'Unmute audio (M)' : 'Mute audio (M)'}
-              className="pixel-icon-btn w-11 h-11 flex items-center justify-center cursor-pointer shrink-0"
+              className="v8-pill w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer shrink-0"
             >
               <SoundIcon muted={muted} />
             </button>
           </div>
         </div>
 
-        {/* In Portrait mode, anchor the Title Logo cleanly in the upper sky so the horizon & running hero stay 100% visible */}
-        {isPortrait && (
-          <div className="flex justify-center pt-1">
+        {/* Upper-Sky Emblem Lockup */}
+        <div className="flex flex-col items-center gap-1.5 pt-0.5 sm:pt-1">
+          <div className="v8-float">
             <PixelStrideTitleLogo />
           </div>
-        )}
-      </div>
-
-      {/* Landscape center lockup OR Portrait underground masonry deck */}
-      <div
-        className={`title-center-stack flex flex-col items-center min-h-0 overflow-y-auto px-1 ${
-          isPortrait ? 'gap-2 pb-2' : '-mt-3 md:-mt-6 gap-2 sm:gap-2.5'
-        }`}
-      >
-        {!isPortrait && <PixelStrideTitleLogo />}
-
-        {/* Retro 8-bit character selector (all 8 heroes!) */}
-        <div className="flex flex-col items-center gap-1.5 pointer-events-auto max-w-2xl w-full">
-          <div
-            className="flex flex-wrap items-center justify-center gap-1.5"
-            role="radiogroup"
-            aria-label="Choose character"
-          >
-            {CHARACTER_IDS.map((id) => {
-              const price = getHeroPrice(id);
-              const unlocked =
-                id === 'custom' || price === 0 || unlockedCharacters.includes(id);
-              const selected = characterId === id;
-              const canAfford = !unlocked && coinsBank >= price;
-              const info = id === 'custom' ? customSprite : CHARACTER_SPRITES[id];
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  aria-label={
-                    unlocked
-                      ? `Select ${info.name}`
-                      : canAfford
-                        ? `Buy and select ${info.name} for ${price} coins`
-                        : `Unlock ${info.name} in Shop for ${price} coins`
-                  }
-                  data-testid={`select-char-${id}`}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    if (id === 'custom' && selected) {
-                      onOpenCreator();
-                    } else if (unlocked) {
-                      onSelectCharacter(id);
-                    } else if (canAfford) {
-                      onBuyHero(id);
-                    } else {
-                      onOpenShop('gear');
-                    }
-                  }}
-                  className={`flex items-center gap-1.5 px-2 py-1 cursor-pointer transition-transform duration-75 active:translate-y-0.5 ${
-                    selected
-                      ? 'bg-[#1F2952] border-[3px] border-[#FFE05C] shadow-[0_4px_0_#0A0C18] text-[#FFF4A8]'
-                      : unlocked
-                        ? 'bg-[#141830]/90 border-2 border-[#6B79A8] shadow-[0_3px_0_#0A0C18] text-[#C8D2EE] hover:border-[#F4EFE0]'
-                        : canAfford
-                          ? 'bg-[#1C2446]/90 border-2 border-[#FFE05C] text-[#FFE05C] hover:bg-[#293568]'
-                          : 'bg-[#111428]/85 border-2 border-[#465284] text-[#A2B0D8] hover:border-[#FFE05C]'
-                  }`}
-                >
-                  <CharacterPreviewIcon
-                    characterId={id}
-                    customCharacter={id === 'custom' ? customCharacter : undefined}
-                    className={`w-5 h-6 shrink-0 ${unlocked ? '' : 'opacity-65'}`}
-                  />
-                  <span className="font-pixel-display text-[8px] sm:text-[9px] tracking-wider whitespace-nowrap">
-                    {unlocked ? info.name : `${info.name} 🔒${price}C`}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
-            <span className="font-pixel-ui text-[10px] text-[#78F0A8] bg-[#111324]/75 px-2.5 py-0.5 tracking-wider">
-              PERK: {activeSprite.perk}
+          <div className="v8-pill px-3 py-1 rounded-full flex items-center gap-2 text-[10px]">
+            <span className="font-pixel-display text-[8px] sm:text-[9px] text-[#FFE05C] tracking-widest">
+              APEX v8
             </span>
-            <button
-              type="button"
-              data-testid="open-creator-btn"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onOpenCreator();
-              }}
-              className="font-pixel-display text-[9px] text-[#FFE05C] bg-[#1A2246] border border-[#FFE05C] px-2 py-0.5 cursor-pointer hover:bg-[#293568]"
-            >
-              {characterId === 'custom' ? 'EDIT HERO' : 'CUSTOMIZE'}
-            </button>
+            <span className="text-white/25" aria-hidden="true">
+              •
+            </span>
+            {gameMode === 'odyssey' ? (
+              <span className="font-pixel-ui text-[10px] sm:text-[11px] text-[#E6F4FF] tracking-wide">
+                ODYSSEY ★ {odysseyTotalStars}/24
+              </span>
+            ) : bestScore > 0 ? (
+              <span className="font-pixel-ui text-[10px] sm:text-[11px] text-[#FFF4A8] tracking-wide">
+                {activeModeBest > 0 && gameMode !== 'endless'
+                  ? `${activeModeInfo.label} ${activeModeBest.toLocaleString()} · TOP ${bestScore.toLocaleString()}`
+                  : `BEST ${bestScore.toLocaleString()}`}
+              </span>
+            ) : (
+              <span className="font-pixel-ui text-[10px] sm:text-[11px] text-[#A8D8FF] tracking-wide">
+                {activeModeInfo.hint}
+              </span>
+            )}
           </div>
         </div>
+      </div>
 
-        {/* 5-Mode Selector Pills (Odyssey + Endless + Daily + Hardcore + Boss Rush) */}
-        <div className="flex flex-col items-center gap-1 pointer-events-auto max-w-full">
-          <div className="flex flex-wrap items-center justify-center gap-1">
+      {/* 2. Open Living-Diorama Vista — intentionally empty so mountains, sky birds, pollen & running hero shine! */}
+      <div className="flex-1 min-h-[24px]" aria-hidden="true" />
+
+      {/* 3. Sleek Floating Bottom Command Dock */}
+      <div className="w-full flex flex-col items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* Pop-up Challenge / Ghost Code Drawer (only visible when toggled) */}
+        {challengeOpen && (
+          <div
+            className="v8-glass v8-pop-in pointer-events-auto w-full max-w-lg rounded-2xl p-3 flex flex-col gap-2 text-left"
+            data-testid="challenge-code-panel"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-pixel-display text-[9px] text-[#78F0FF] tracking-wider">
+                🎯 PASTE CHALLENGE OR GHOST CODE
+              </span>
+              <button
+                type="button"
+                onClick={() => setChallengeOpen(false)}
+                aria-label="Close Code panel"
+                className="font-pixel-display text-[9px] text-slate-300 hover:text-white cursor-pointer px-1.5 py-0.5 rounded bg-white/10"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={challengeInput}
+                data-testid="challenge-code-input"
+                onChange={(e) => {
+                  setChallengeInput(e.target.value);
+                  setChallengeError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleLaunchChallenge();
+                  }
+                }}
+                placeholder="PS5C-... or PS6G-..."
+                aria-label="Challenge or Ghost Code"
+                className="flex-1 min-w-0 rounded-xl bg-slate-950/90 border border-sky-400/35 px-3 py-2 font-pixel-ui text-xs text-white focus:border-[#78F0FF] focus:outline-none"
+              />
+              <button
+                type="button"
+                data-testid="launch-challenge-btn"
+                onClick={handleLaunchChallenge}
+                className="v8-btn-play rounded-xl px-4 py-2 font-pixel-display text-[10px] cursor-pointer whitespace-nowrap"
+              >
+                {decodedGhost ? 'RACE' : 'PLAY'}
+              </button>
+            </div>
+            {decodedGhost ? (
+              <p className="font-pixel-ui text-[10px] text-[#78FFF0]">
+                👻 GHOST · {decodedGhost.hero.toUpperCase()} · {decodedGhost.mode.toUpperCase()} ·{' '}
+                {decodedGhost.mode === 'odyssey'
+                  ? `STAGE ${decodedGhost.stageOrLevel}`
+                  : `LV ${decodedGhost.stageOrLevel}`}{' '}
+                · {decodedGhost.finalDistance}M
+              </p>
+            ) : decodedChallenge ? (
+              <p className="font-pixel-ui text-[10px] text-[#78F0A8]">
+                ✓ {decodedChallenge.hero.toUpperCase()} · {decodedChallenge.mode.toUpperCase()} · LV{' '}
+                {decodedChallenge.startLevel} · TARGET{' '}
+                {decodedChallenge.targetScore.toLocaleString()}
+              </p>
+            ) : challengeError ? (
+              <p className="font-pixel-ui text-[10px] text-[#FF6878]">{challengeError}</p>
+            ) : (
+              <p className="font-pixel-ui text-[9px] text-slate-300">
+                Works offline across Android &amp; Web (PS5C- Challenge or PS6G- Ghost Replay)
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Main Frosted Glass Command Dock */}
+        <div className="v8-dock v8-pop-in pointer-events-auto w-full max-w-[740px] rounded-2xl p-2.5 sm:p-3.5 flex flex-col gap-2 sm:gap-2.5">
+          {/* Top Row: Hero Spotlight Carousel + Primary PLAY CTA */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 sm:gap-3">
+            {/* Compact Hero Spotlight Carousel */}
+            <div className="flex items-center gap-1.5 sm:gap-2 bg-slate-950/55 border border-white/12 rounded-xl px-1.5 py-1.5 sm:px-2 flex-1 min-w-0">
+              <button
+                type="button"
+                data-testid="hero-prev-btn"
+                aria-label="Previous Hero"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  cycleHero(-1);
+                }}
+                className="w-8 h-9 rounded-lg bg-white/8 hover:bg-white/16 border border-white/10 text-slate-200 hover:text-[#FFE05C] font-pixel-display text-[10px] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              >
+                ◀
+              </button>
+
+              <button
+                type="button"
+                data-testid={`select-char-${spotlightId}`}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  handleSpotlightAction();
+                }}
+                className="flex items-center gap-2.5 flex-1 min-w-0 px-1.5 py-0.5 rounded-lg hover:bg-white/5 text-left cursor-pointer transition-colors"
+              >
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-b from-sky-500/20 to-indigo-950/80 border border-white/15 flex items-center justify-center shrink-0">
+                  <CharacterPreviewIcon
+                    characterId={spotlightId}
+                    customCharacter={spotlightId === 'custom' ? customCharacter : undefined}
+                    className={`w-7 h-8 ${spotlightUnlocked ? '' : 'opacity-65'}`}
+                  />
+                </div>
+                <div className="flex flex-col min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-pixel-display text-[10px] sm:text-[11px] text-[#FFF8DC] tracking-wide truncate">
+                      {spotlightInfo.name}
+                    </span>
+                    <span className="font-pixel-ui text-[9px] text-slate-400 shrink-0">
+                      {spotlightIdx + 1}/{CHARACTER_IDS.length}
+                    </span>
+                  </div>
+                  {spotlightUnlocked ? (
+                    <span className="font-pixel-ui text-[10px] text-[#78F0A8] truncate">
+                      {spotlightInfo.perk}
+                    </span>
+                  ) : (
+                    <span
+                      className={`font-pixel-display text-[8px] truncate ${
+                        spotlightCanAfford ? 'text-[#FFE05C]' : 'text-slate-400'
+                      }`}
+                    >
+                      {spotlightCanAfford
+                        ? `UNLOCK · ${spotlightPrice}C`
+                        : `🔒 ${spotlightPrice} COINS`}
+                    </span>
+                  )}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                data-testid="hero-next-btn"
+                aria-label="Next Hero"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  cycleHero(1);
+                }}
+                className="w-8 h-9 rounded-lg bg-white/8 hover:bg-white/16 border border-white/10 text-slate-200 hover:text-[#FFE05C] font-pixel-display text-[10px] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              >
+                ▶
+              </button>
+
+              <button
+                type="button"
+                data-testid="open-creator-btn"
+                title="Hero Creator & Colors"
+                aria-label="Open Hero Creator"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenCreator();
+                }}
+                className="w-9 h-9 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/40 text-sm flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              >
+                🎨
+              </button>
+            </div>
+
+            {/* Primary Luminous PLAY CTA + Code Toggle */}
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                data-start="true"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  if (gameMode === 'odyssey') {
+                    onOpenWorldMap();
+                  } else {
+                    onStart();
+                  }
+                }}
+                className={`title-start-btn v8-btn-play rounded-xl font-pixel-display tracking-wider whitespace-nowrap cursor-pointer flex-1 sm:flex-none flex items-center justify-center gap-2 ${
+                  isPortrait ? 'px-6 py-3 text-xs' : 'px-7 py-3.5 text-sm'
+                }`}
+              >
+                <span>▶</span>
+                <span>{gameMode === 'odyssey' ? 'WORLD MAP' : 'PLAY'}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="toggle-challenge-code-btn"
+                aria-expanded={challengeOpen}
+                aria-label="Enter Challenge or Ghost Code"
+                title="Challenge / Ghost Code"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setChallengeOpen((prev) => !prev);
+                  setChallengeError(null);
+                }}
+                className={`h-[44px] sm:h-[48px] px-3 rounded-xl border font-pixel-display text-[9px] cursor-pointer transition-colors flex items-center justify-center gap-1 shrink-0 ${
+                  challengeOpen
+                    ? 'bg-sky-500/25 border-sky-300 text-[#78F0FF]'
+                    : 'bg-white/8 hover:bg-white/15 border-white/15 text-[#A8E6FF]'
+                }`}
+              >
+                <span>🎯</span>
+                <span className="hidden sm:inline">CODE</span>
+              </button>
+
+              {armedBoosterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onOpenShop('gadgets');
+                  }}
+                  title="Armed Boosters"
+                  className="h-[44px] sm:h-[48px] px-2.5 rounded-xl bg-amber-400/20 border border-amber-300/60 font-pixel-display text-[9px] text-[#FFE05C] cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  ⚡{armedBoosterCount}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Middle Strip: Compact Mode Selector Pills (wraps cleanly on narrow mobile, single row on desktop — zero scrollbar!) */}
+          <div className="flex flex-wrap sm:flex-nowrap items-center justify-center gap-1">
             {GAME_MODES.map((m) => {
               const active = gameMode === m.id;
-              const modeBest = modeBestScores?.[m.id] ?? 0;
               const isOdysseyTab = m.id === 'odyssey';
               return (
                 <button
@@ -383,176 +560,105 @@ export function TitleOverlay({
                       onOpenWorldMap();
                     }
                   }}
-                  className={`px-2 py-1 font-pixel-display text-[8px] sm:text-[9px] border-2 cursor-pointer transition-colors flex flex-col items-center leading-tight ${
+                  className={`flex-1 min-w-[30%] sm:min-w-fit px-2 sm:px-2.5 py-1.5 rounded-lg font-pixel-display text-[8px] sm:text-[9px] tracking-wide border cursor-pointer transition-all whitespace-nowrap ${
                     active
                       ? isOdysseyTab
-                        ? 'bg-[#2E184E] border-[#FF88F4] text-[#FFE8FF]'
+                        ? 'bg-fuchsia-500/25 border-fuchsia-300 text-fuchsia-100 shadow-[0_0_12px_rgba(232,121,249,0.28)]'
                         : m.id === 'hardcore'
-                          ? 'bg-[#481626] border-[#FF5874] text-[#FFD0D8]'
+                          ? 'bg-rose-500/25 border-rose-400 text-rose-100 shadow-[0_0_12px_rgba(251,113,133,0.28)]'
                           : m.id === 'bossRush'
-                            ? 'bg-[#3A240C] border-[#FFE05C] text-[#FFF4A8]'
-                            : 'bg-[#1F2952] border-[#78E8FF] text-[#E8FCFF]'
-                      : isOdysseyTab
-                        ? 'bg-[#1C1438]/90 border-[#B878FF] text-[#F0D8FF] hover:border-[#FFE05C]'
-                        : 'bg-[#12162D]/85 border-[#3A467A] text-[#B0BEE6] hover:border-[#C8D4F4]'
+                            ? 'bg-amber-500/25 border-amber-300 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.28)]'
+                            : 'bg-sky-500/25 border-sky-300 text-sky-100 shadow-[0_0_12px_rgba(56,189,248,0.28)]'
+                      : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/12 hover:text-white'
                   }`}
                 >
-                  <span>{isOdysseyTab ? '🗺️ ODYSSEY' : m.label}</span>
-                  {isOdysseyTab ? (
-                    <span className="font-pixel-ui text-[7px] text-[#FFE05C] mt-0.5">
-                      ★ {odysseyTotalStars}/24
-                    </span>
-                  ) : (
-                    modeBest > 0 && (
-                      <span className="font-pixel-ui text-[7px] text-[#FFE05C] mt-0.5">
-                        ★ {modeBest.toLocaleString()}
-                      </span>
-                    )
-                  )}
+                  {isOdysseyTab ? `🗺️ ODYSSEY ★${odysseyTotalStars}` : m.label}
                 </button>
               );
             })}
           </div>
-          <span className="font-pixel-ui text-[9px] text-[#D4E0FF] bg-[#111324]/75 px-2 py-0.5 text-center">
-            {activeModeInfo.hint}
-          </span>
-        </div>
 
-        <div className="flex flex-col items-center gap-1.5 pointer-events-auto max-w-full">
-          <div className="flex flex-wrap items-center justify-center gap-2">
+          {/* Bottom Strip: 3 Unified Command Hub Buttons */}
+          <div className="grid grid-cols-3 gap-1.5 sm:gap-2 pt-1 border-t border-white/10">
             <button
               type="button"
-              data-start="true"
+              data-testid="open-daily-btn"
+              title={`Play Hub & Daily Missions (${completedMissions}/${totalMissions})`}
               onClick={(e) => {
                 e.currentTarget.blur();
-                if (gameMode === 'odyssey') {
-                  onOpenWorldMap();
+                onOpenDaily();
+              }}
+              className="v8-card-lift relative flex items-center justify-center gap-1.5 py-2 px-1.5 sm:px-2 rounded-xl bg-white/6 hover:bg-white/12 border border-white/12 cursor-pointer"
+            >
+              <span className="text-xs leading-none" aria-hidden="true">
+                🗺️
+              </span>
+              <span className="font-pixel-display text-[8px] sm:text-[9px] text-emerald-200 tracking-wide whitespace-nowrap">
+                {isPortrait ? `DAY ${streakDays}` : `PLAY · DAY ${streakDays}`}
+              </span>
+              {hasUnclaimedDaily && (
+                <span
+                  className="w-2 h-2 rounded-full bg-[#78F0A8] shadow-[0_0_8px_#78F0A8] animate-pulse shrink-0"
+                  aria-hidden="true"
+                />
+              )}
+            </button>
+
+            <button
+              type="button"
+              data-testid="open-shop-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                if (hasUnclaimedTrophy) {
+                  onOpenTrophy();
                 } else {
-                  onStart();
+                  onOpenShop();
                 }
               }}
-              className={`title-start-btn pixel-btn-primary font-pixel-display text-sm sm:text-base tracking-wider whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#FFF4A8] ${
-                isPortrait ? 'px-7 py-2.5' : 'px-8 py-3.5'
-              }`}
+              className="v8-card-lift relative flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl bg-white/6 hover:bg-white/12 border border-white/12 cursor-pointer"
             >
-              {gameMode === 'odyssey' ? 'WORLD MAP' : 'START RUN'}
+              <span className="text-xs leading-none" aria-hidden="true">
+                🛡️
+              </span>
+              <span className="font-pixel-display text-[8px] sm:text-[9px] text-amber-200 tracking-wide truncate">
+                {isPortrait ? 'HEROES' : 'HEROES & GEAR'}
+              </span>
+              {hasUnclaimedTrophy && (
+                <span
+                  className="w-2 h-2 rounded-full bg-[#FFE05C] shadow-[0_0_8px_#FFE05C] animate-pulse shrink-0"
+                  aria-hidden="true"
+                />
+              )}
             </button>
+
             <button
               type="button"
-              data-testid="toggle-challenge-code-btn"
-              aria-expanded={challengeOpen}
+              data-testid="open-weather-btn"
               onClick={(e) => {
                 e.currentTarget.blur();
-                setChallengeOpen((prev) => !prev);
-                setChallengeError(null);
+                onOpenWeather();
               }}
-              className="pixel-btn-secondary px-3 py-2.5 sm:py-3 font-pixel-display text-[9px] sm:text-[10px] text-[#78F0FF] cursor-pointer whitespace-nowrap"
+              className="v8-card-lift flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl bg-white/6 hover:bg-white/12 border border-white/12 cursor-pointer"
             >
-              🎯 CODE / GHOST
+              <span className="text-xs leading-none" aria-hidden="true">
+                🌦️
+              </span>
+              <span className="font-pixel-display text-[8px] sm:text-[9px] text-sky-200 tracking-wide truncate">
+                {isPortrait ? 'WEATHER' : 'WORLD & WEATHER'}
+              </span>
             </button>
-            {armedBoosterCount > 0 && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onOpenShop('gadgets');
-                }}
-                className="px-2 py-1 font-pixel-display text-[8px] bg-[#2A2044] border-2 border-[#FFE05C] text-[#FFE05C] cursor-pointer whitespace-nowrap"
-              >
-                ⚡ {armedBoosterCount} ARMED
-              </button>
-            )}
           </div>
-
-          {/* Inline Offline Challenge / Ghost Code Entry Box */}
-          {challengeOpen && (
-            <div
-              className="pixel-panel w-full max-w-md p-3 flex flex-col gap-2 text-left"
-              data-testid="challenge-code-panel"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-pixel-display text-[9px] text-[#78F0FF] tracking-wider">
-                  PASTE CHALLENGE OR GHOST CODE
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setChallengeOpen(false)}
-                  aria-label="Close Code panel"
-                  className="font-pixel-display text-[9px] text-[#A2B0D8] hover:text-[#FFFFFF] cursor-pointer px-1"
-                >
-                  X
-                </button>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="text"
-                  value={challengeInput}
-                  data-testid="challenge-code-input"
-                  onChange={(e) => {
-                    setChallengeInput(e.target.value);
-                    setChallengeError(null);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleLaunchChallenge();
-                    }
-                  }}
-                  placeholder="PS5C-... or PS6G-..."
-                  aria-label="Challenge or Ghost Code"
-                  className="flex-1 min-w-0 bg-[#0B0E1D] border-2 border-[#4C5C96] px-2 py-1.5 font-pixel-ui text-xs text-[#FFFFFF] focus:border-[#78F0FF] focus:outline-none"
-                />
-                <button
-                  type="button"
-                  data-testid="launch-challenge-btn"
-                  onClick={handleLaunchChallenge}
-                  className="pixel-btn-primary px-3 py-1.5 font-pixel-display text-[9px] cursor-pointer whitespace-nowrap"
-                >
-                  {decodedGhost ? 'RACE' : 'PLAY'}
-                </button>
-              </div>
-              {decodedGhost ? (
-                <p className="font-pixel-ui text-[10px] text-[#78FFF0]">
-                  👻 GHOST · {decodedGhost.hero.toUpperCase()} · {decodedGhost.mode.toUpperCase()} ·{' '}
-                  {decodedGhost.mode === 'odyssey'
-                    ? `STAGE ${decodedGhost.stageOrLevel}`
-                    : `LV ${decodedGhost.stageOrLevel}`}{' '}
-                  · {decodedGhost.finalDistance}M
-                </p>
-              ) : decodedChallenge ? (
-                <p className="font-pixel-ui text-[10px] text-[#78F0A8]">
-                  ✓ {decodedChallenge.hero.toUpperCase()} · {decodedChallenge.mode.toUpperCase()} ·
-                  LV {decodedChallenge.startLevel} · TARGET{' '}
-                  {decodedChallenge.targetScore.toLocaleString()}
-                </p>
-              ) : challengeError ? (
-                <p className="font-pixel-ui text-[10px] text-[#FF6878]">{challengeError}</p>
-              ) : (
-                <p className="font-pixel-ui text-[9px] text-[#A2B0D8]">
-                  Paste a PS5C- Challenge Code or PS6G- Ghost Replay Code (Android &amp; Web)!
-                </p>
-              )}
-            </div>
-          )}
-
-          {bestScore > 0 && (
-            <div className="font-pixel-ui text-xs sm:text-sm text-[#FFF4A8] pixel-text-shadow tracking-wider">
-              {((modeBestScores?.[gameMode] ?? 0) > 0 && gameMode !== 'endless')
-                ? `${activeModeInfo.label} BEST ${(modeBestScores?.[gameMode] ?? 0).toString().padStart(6, '0')} · TOP ${bestScore.toString().padStart(6, '0')}`
-                : `HIGH SCORE ${bestScore.toString().padStart(6, '0')}`}
-            </div>
-          )}
         </div>
+
+        {/* Subtle single-line desktop control bar */}
+        {!isPortrait && (
+          <div className="desktop-control-hint flex justify-center">
+            <p className="font-pixel-ui text-[10px] text-slate-200/90 bg-slate-950/60 backdrop-blur-md border border-white/10 rounded-full px-4 py-1 text-center tracking-wide">
+              SPACE Jump · DOWN Slide / Vault / Drop · SHIFT Dash · P Pause · M Audio
+            </p>
+          </div>
+        )}
       </div>
-
-      {/* Flat, borderless single-line control hint in bottom safe margin (desktop only) */}
-      {!isPortrait && (
-        <div className="desktop-control-hint flex justify-center pb-1 shrink-0">
-          <p className="font-pixel-ui text-xs text-[#FFF9E8] bg-[#111324]/80 px-4 py-1.5 text-center tracking-wide">
-            SPACE / UP Jump · SHIFT / X Air Dash · DOWN Duck / Ground Slam · P Pause · M Audio
-          </p>
-        </div>
-      )}
     </div>
   );
 }

@@ -1,3 +1,9 @@
+import {
+  createInitialCameraState,
+  spawnImpactRing,
+  stepCamera,
+  triggerCameraPunch,
+} from './camera';
 import { encodeChallengeCode } from './challenge';
 import {
   applyPlayerSpringImpulse,
@@ -42,9 +48,15 @@ import {
   DAY_NIGHT_CYCLE_SECONDS,
   DISTANCE_PER_ZONE,
   DOUBLE_JUMP_VELOCITY,
+  DROP_THROUGH_DURATION,
+  EDGE_CATCH_MARGIN_PX,
   FALL_GRAVITY,
   FAST_FALL_GRAVITY,
   FAST_FALL_MIN_VY,
+  FLOW_DECAY_PER_SEC,
+  FLOW_MAX,
+  FLOW_OVERDRIVE_DURATION,
+  FLOW_OVERDRIVE_SCORE_MULT,
   GEYSER_LIFT_ACCEL,
   GEYSER_MAX_UP_VY,
   GHOST_MAX_FRAMES,
@@ -78,6 +90,8 @@ import {
   SPRING_LAUNCH_VELOCITY,
   STOMP_BOUNCE_VELOCITY,
   STOMP_HIGH_BOUNCE_VELOCITY,
+  VAULT_BOOST_DURATION,
+  VAULT_JUMP_IMPULSE,
   VIRTUAL_HEIGHT,
   VIRTUAL_WIDTH,
   WIND_ACTIVE_SECONDS,
@@ -131,7 +145,8 @@ function getScoreMult(state: GameState): number {
   const owlMult =
     state.petId === 'owl' ? (hasRelic(state, 'petOverclock') ? 1.23 : 1.1) : 1;
   const glassMult = hasRelic(state, 'glassCannon') ? 1.5 : 1;
-  return doubleMult * hardcoreMult * owlMult * glassMult;
+  const flowMult = state.flowOverdriveTimer > 0 ? FLOW_OVERDRIVE_SCORE_MULT : 1;
+  return doubleMult * hardcoreMult * owlMult * glassMult * flowMult;
 }
 
 function getComboDuration(state: GameState): number {
@@ -293,6 +308,9 @@ export function createInitialPlayer(
     cloth: createInitialCloth(PLAYER_X + 4, GROUND_Y - PLAYER_STAND_HEIGHT + 8),
     runCycleDist: 0,
     slideDustTimer: 0,
+    footstepDustTimer: 0,
+    dropThroughTimer: 0,
+    vaultBoostTimer: 0,
     koActive: false,
     koVy: 0,
     koRot: 0,
@@ -309,6 +327,40 @@ export function createInitialPlayer(
     activeEmote: null,
     grinding: false,
   };
+}
+
+export function addFlow(state: GameState, amount: number): void {
+  if (state.phase !== 'playing' || state.player.koActive || amount <= 0) return;
+  if (state.flowOverdriveTimer > 0) {
+    state.flowOverdriveTimer = Math.min(
+      FLOW_OVERDRIVE_DURATION,
+      state.flowOverdriveTimer + amount * 0.03,
+    );
+    return;
+  }
+  state.flowMeter = Math.min(FLOW_MAX, state.flowMeter + amount);
+  if (state.flowMeter >= FLOW_MAX) {
+    state.flowMeter = FLOW_MAX;
+    state.flowOverdriveTimer = FLOW_OVERDRIVE_DURATION;
+    triggerCameraPunch(state, 0.032, 0.24, 0.22);
+    spawnImpactRing(
+      state,
+      state.player.x + state.player.width * 0.5,
+      state.player.y - state.player.height * 0.5,
+      42,
+      '#FFE05C',
+      2.6,
+      0.42,
+    );
+    spawnFloatingText(
+      state,
+      state.player.x + 14,
+      state.player.y - state.player.height - 16,
+      'APEX FLOW 1.5X!',
+      '#FFE05C',
+    );
+    state.audioQueue.push({ type: 'flowStart' });
+  }
 }
 
 export function createInitialState(
@@ -355,6 +407,8 @@ export function createInitialState(
     closeCalls: 0,
     combo: 1,
     comboTimer: 0,
+    flowMeter: 0,
+    flowOverdriveTimer: 0,
     zoneIndex: 0,
     zoneBannerTimer: phase === 'playing' ? 2.2 : 0,
     level: 1,
@@ -414,6 +468,7 @@ export function createInitialState(
     platformCooldown: 3.6,
     coinArcCooldown: 1.1,
     powerupCooldown: 11.5,
+    camera: createInitialCameraState(phase === 'title'),
     player: createInitialPlayer(characterId),
     weather: createInitialWeatherState('clear', true),
     platforms: [],
@@ -503,6 +558,10 @@ export function startNewRun(
   };
   next.bestDistance = bestDist;
   next.runStartBestDistance = bestDist;
+  if (state.phase === 'title') {
+    next.camera.launchProgress = state.camera.launchProgress;
+    next.camera.zoomVelocity = -0.04;
+  }
   next.customCharacter = state.customCharacter;
   next.player = createInitialPlayer(runCharacterId, next.customCharacter);
   next.hatId = state.hatId;
@@ -821,6 +880,17 @@ export function tryAirDash(
     0,
   );
   spawnFloatingText(state, p.x + 8, p.y - p.height - 8, 'DASH!', '#78F0FF');
+  triggerCameraPunch(state, -0.025, 0.16);
+  spawnImpactRing(
+    state,
+    p.x + p.width * 0.5,
+    p.y - p.height * 0.5,
+    24,
+    effectivePerk === 'volt' ? '#FFE848' : '#78F0FF',
+    2.1,
+    0.26,
+  );
+  addFlow(state, 8);
   state.audioQueue.push({ type: 'dash' });
 
   // Volt Spark perk: Shock Dash zaps 1 nearest visible hazard ahead for +75 ZAP!
@@ -1140,6 +1210,7 @@ export function executeJump(state: GameState, rng: () => number = Math.random): 
 
   const canGroundJump = p.onGround || p.coyoteTimer > 0;
   if (canGroundJump) {
+    const wasSlidingOrHydro = p.isDucking || state.weather.hydroplaneTimer > 0;
     p.vy = JUMP_VELOCITY * jumpMult;
     p.onGround = false;
     p.onPlatform = false;
@@ -1153,9 +1224,22 @@ export function executeJump(state: GameState, rng: () => number = Math.random): 
     p.slamFallStartY = p.y;
     p.scaleX = 0.84;
     p.scaleY = 1.18;
-    applyPlayerSpringImpulse(p, -1.6, 2.2, -0.4);
-    spawnParticles(state, p.x + p.width * 0.5, p.y - 1, 5, ['#F4EFE0', '#C8D0E4'], 22, 65, 220, rng, -25);
-    state.audioQueue.push({ type: 'jump', pitchScale: 0.92 + rng() * 0.16 });
+    if (wasSlidingOrHydro) {
+      // v8.0 Slide-Jump Vault Boost (Celeste wavedash feel!)
+      p.vxImpulse = Math.max(p.vxImpulse, VAULT_JUMP_IMPULSE);
+      p.vaultBoostTimer = VAULT_BOOST_DURATION;
+      applyPlayerSpringImpulse(p, -2.0, 2.6, 0.7);
+      triggerCameraPunch(state, -0.02, 0.14);
+      spawnImpactRing(state, p.x + p.width * 0.5, p.y - 2, 22, '#78F0FF', 2.0, 0.28);
+      spawnParticles(state, p.x + p.width * 0.5, p.y - 2, 10, ['#78F0FF', '#FFE05C', '#FFFFFF'], 40, 115, 160, rng, -35);
+      spawnFloatingText(state, p.x + 12, p.y - p.height - 10, 'VAULT!', '#78F0FF');
+      addFlow(state, 14);
+      state.audioQueue.push({ type: 'vault' });
+    } else {
+      applyPlayerSpringImpulse(p, -1.6, 2.2, -0.4);
+      spawnParticles(state, p.x + p.width * 0.5, p.y - 1, 5, ['#F4EFE0', '#C8D0E4'], 22, 65, 220, rng, -25);
+      state.audioQueue.push({ type: 'jump', pitchScale: 0.92 + rng() * 0.16 });
+    }
     return true;
   }
 
@@ -1170,6 +1254,8 @@ export function executeJump(state: GameState, rng: () => number = Math.random): 
     p.slamFallStartY = p.y;
     p.scaleX = 0.82;
     p.scaleY = 1.22;
+    applyPlayerSpringImpulse(p, -1.4, 2.0, 0.25);
+    spawnImpactRing(state, p.x + p.width * 0.5, p.y - 2, 16, '#FFF4A8', 1.6, 0.24);
     if (effectivePerk === 'ninja') {
       // Shadow Ninja perk: Smoke Dash grants 0.45s invulnerability + purple shadow smoke burst
       p.invulnTimer = Math.max(p.invulnTimer, NINJA_SMOKE_DASH_DURATION);
@@ -1211,7 +1297,8 @@ export function applyDamageToPlayer(state: GameState, rng: () => number = Math.r
     p.invulnTimer = 1.0;
     p.hitFlashTimer = 0.06;
     state.hitstopTimer = 0.045;
-    state.shakeTrauma = Math.min(1, state.shakeTrauma + 0.5);
+    triggerCameraPunch(state, 0.03, 0.5, 0.35);
+    spawnImpactRing(state, p.x + p.width * 0.5, p.y - p.height * 0.5, 34, '#78E8FF', 2.4, 0.34);
     const hasChrono = hasRelic(state, 'chronoShield');
     if (hasChrono) {
       p.slowMoTimer = Math.max(p.slowMoTimer, 3.0);
@@ -1231,11 +1318,15 @@ export function applyDamageToPlayer(state: GameState, rng: () => number = Math.r
 
   p.hp = Math.max(0, p.hp - 1);
   state.odysseyHitsTaken += 1;
+  state.flowMeter = 0;
+  state.flowOverdriveTimer = 0;
   p.grinding = false;
   p.invulnTimer = 1.25;
   p.hitFlashTimer = 0.065;
   p.hurtAnimationTimer = 0.35;
   p.airStompChain = 0;
+  triggerCameraPunch(state, 0.036, 0.45, 0.55);
+  spawnImpactRing(state, p.x + p.width * 0.5, p.y - p.height * 0.5, 30, '#FF5874', 2.5, 0.32);
   if (hasRelic(state, 'comboKeeper')) {
     state.combo = Math.max(1, Math.floor(state.combo / 2));
     state.comboTimer = state.combo > 1 ? getComboDuration(state) : 0;
@@ -1560,6 +1651,8 @@ function updateVisualTimers(state: GameState, dt: number): void {
   // v7.0 Spring-damper squash/stretch, tilt, and 5-node Verlet cloth simulation
   stepPlayerBodyDynamics(state, dt);
   stepDebrisPhysics(state, dt);
+  // v8.0 Dynamic Camera look-ahead, altitude soft-follow, micro-zoom punch & pooled impact rings
+  stepCamera(state, dt);
 
   for (let i = 0; i < MAX_PARTICLES; i++) {
     const p = state.particles[i];
@@ -1769,6 +1862,7 @@ function stepSimulationSubstep(
       : 1;
   const scoreMult = getScoreMult(state);
   p.surface = resolvePlayerSurface(state);
+  const prevHydroplane = state.weather.hydroplaneTimer > 0;
   const targetRegime = weatherCtx?.targetRegime ?? resolveBiomeWeatherRegime(state);
   const weatherStep = stepWeatherEngine(
     state,
@@ -1807,6 +1901,11 @@ function stepSimulationSubstep(
     },
     rng,
   );
+  if (!prevHydroplane && state.weather.hydroplaneTimer > 0) {
+    triggerCameraPunch(state, -0.022, 0.14);
+    spawnImpactRing(state, p.x + p.width * 0.5, p.y - 2, 24, '#68F0FF', 2.0, 0.28);
+    addFlow(state, 16);
+  }
   const targetSpeed =
     diff.speed *
     slowMult *
@@ -1824,11 +1923,28 @@ function stepSimulationSubstep(
   state.distance += distDelta;
   if (p.grinding) {
     state.runGrindMeters += distDelta;
+    addFlow(state, 8 * dt);
     p.slideDustTimer -= dt;
     if (p.slideDustTimer <= 0) {
       p.slideDustTimer = 0.06;
       spawnParticles(state, p.x + 4, p.y - 1, 2, ['#FFE05C', '#78F0FF', '#FFFFFF'], 24, 70, 90, rng, -22);
     }
+  }
+  if (p.dropThroughTimer > 0) {
+    p.dropThroughTimer = Math.max(0, p.dropThroughTimer - dt);
+  }
+  if (p.vaultBoostTimer > 0) {
+    p.vaultBoostTimer = Math.max(0, p.vaultBoostTimer - dt);
+  }
+  if (state.flowOverdriveTimer > 0) {
+    state.flowOverdriveTimer = Math.max(0, state.flowOverdriveTimer - dt);
+    state.bonusScore += distDelta * 5;
+    state.flowMeter =
+      state.flowOverdriveTimer > 0
+        ? (state.flowOverdriveTimer / FLOW_OVERDRIVE_DURATION) * FLOW_MAX
+        : 0;
+  } else if (state.flowMeter > 0) {
+    state.flowMeter = Math.max(0, state.flowMeter - FLOW_DECAY_PER_SEC * dt);
   }
   const distFloor = Math.floor(state.distance);
   if (distFloor > state.bestDistance) {
@@ -2081,8 +2197,20 @@ function stepSimulationSubstep(
     p.grinding = false;
     p.onGround = false;
     p.onPlatform = false;
+    p.dropThroughTimer = DROP_THROUGH_DURATION;
     p.y += 6;
     p.vy = Math.max(p.vy, 60);
+  } else if (p.onGround && p.onPlatform && !p.grinding && input.duckJustPressed) {
+    // v8.0 Drop-Through One-Way Platforms: tap Down on any elevated platform to drop smoothly
+    p.onGround = false;
+    p.onPlatform = false;
+    p.coyoteTimer = 0;
+    p.dropThroughTimer = DROP_THROUGH_DURATION;
+    p.y += 4;
+    p.vy = Math.max(p.vy, 55);
+    p.scaleX = 0.88;
+    p.scaleY = 1.14;
+    state.audioQueue.push({ type: 'slide' });
   }
 
   // Ducking on ground / Fast-fall & Ground Slam arming in air
@@ -2102,6 +2230,19 @@ function stepSimulationSubstep(
       if (p.slideDustTimer <= 0) {
         p.slideDustTimer = 0.08;
         spawnParticles(state, p.x + 2, p.y - 1, 2, ['#F4EFE0', '#D0C8B8'], 15, 45, 90, rng, -18);
+      }
+    } else {
+      // Subtle stride-synced footstep dust puffs tuned to surface traction
+      p.footstepDustTimer -= dt;
+      if (p.footstepDustTimer <= 0) {
+        p.footstepDustTimer = Math.max(0.16, 0.30 - (state.speed - BASE_SPEED) * 0.0005);
+        const stepColors =
+          p.surface === 'snow' || p.surface === 'ice'
+            ? ['#E8F6FF', '#C4E4F8']
+            : p.surface === 'wet'
+              ? ['#8CE8FF', '#D8F8FF']
+              : ['#E8E0D0', '#B8AA92'];
+        spawnParticles(state, p.x + 4, p.y - 1, 1, stepColors, 8, 24, 95, rng, -12);
       }
     }
   } else if (p.grinding) {
@@ -2288,11 +2429,16 @@ function stepSimulationSubstep(
 
   // Check one-way elevated platforms (solid, spring, crumbling, moving, zipRail)
   if (p.vy >= 0 && !isDashing) {
+    const edgeCatch = !wasOnGround ? EDGE_CATCH_MARGIN_PX : 0;
     for (let i = 0; i < state.platforms.length; i++) {
       const plat = state.platforms[i];
       if (plat.collapsed) continue;
-      const horizontalOverlap = p.x + p.width - 3 > plat.x && p.x + 3 < plat.x + plat.width;
-      const snapMargin = plat.kind === 'zipRail' ? 6 : 4;
+      if (p.dropThroughTimer > 0 && !(p.slamArmed && plat.kind === 'crumbling')) {
+        continue;
+      }
+      const horizontalOverlap =
+        p.x + p.width - 3 + edgeCatch > plat.x && p.x + 3 - edgeCatch < plat.x + plat.width;
+      const snapMargin = (plat.kind === 'zipRail' ? 6 : 4) + (edgeCatch > 0 ? 3 : 0);
       if (horizontalOverlap && prevY <= plat.y + snapMargin && p.y >= plat.y) {
         // Ground Slam shatters crumbling platforms immediately even while holding Duck!
         if (input.duckHeld) {
@@ -2301,7 +2447,8 @@ function stepSimulationSubstep(
             plat.crumbleTimer = 0;
             plat.collapsed = true;
             plat.fallVy = 40;
-            state.shakeTrauma = Math.min(1, state.shakeTrauma + 0.3);
+            triggerCameraPunch(state, 0.025, 0.3, 0.16);
+            spawnImpactRing(state, plat.x + plat.width * 0.5, plat.y + 4, 28, '#FFE05C', 2.2, 0.28);
             spawnParticles(
               state,
               plat.x + plat.width * 0.5,
@@ -2419,7 +2566,17 @@ function stepSimulationSubstep(
       p.slamFallStartY = p.y;
       p.scaleX = 1.38;
       p.scaleY = 0.65;
-      state.shakeTrauma = Math.min(1, state.shakeTrauma + 0.55);
+      triggerCameraPunch(state, 0.04, 0.55, 0.34);
+      spawnImpactRing(
+        state,
+        p.x + p.width * 0.5,
+        p.y - 2,
+        Math.min(72, slamRadius * 0.9),
+        '#FF9838',
+        2.6,
+        0.36,
+      );
+      addFlow(state, 16);
       spawnParticles(
         state,
         p.x + p.width * 0.5,
@@ -2969,7 +3126,22 @@ function stepSimulationSubstep(
           state.audioQueue.push({ type: 'stomp' });
         }
         state.hitstopTimer = 0.05;
-        state.shakeTrauma = Math.min(1, state.shakeTrauma + (isSlamHit ? 0.65 : 0.45));
+        triggerCameraPunch(
+          state,
+          boss.hp <= 0 ? 0.052 : isSlamHit ? 0.045 : 0.032,
+          isSlamHit ? 0.65 : 0.45,
+          boss.hp <= 0 ? 0.48 : 0.3,
+        );
+        spawnImpactRing(
+          state,
+          boss.x + boss.width * 0.5,
+          boss.y + boss.height * 0.5,
+          boss.hp <= 0 ? 58 : 34,
+          boss.hp <= 0 ? '#FFE05C' : '#FF7858',
+          boss.hp <= 0 ? 3.0 : 2.4,
+          boss.hp <= 0 ? 0.44 : 0.32,
+        );
+        addFlow(state, 20);
         spawnParticles(
           state,
           boss.x + boss.width * 0.5,
@@ -3277,8 +3449,18 @@ function stepSimulationSubstep(
         const pts = Math.round(stompBase * state.combo * scoreMult * chainMult);
         state.bonusScore += pts;
         state.hitstopTimer = 0.04;
-        state.shakeTrauma = Math.min(1, state.shakeTrauma + 0.35);
         const isChain = p.airStompChain >= 2;
+        triggerCameraPunch(state, isChain ? 0.032 : 0.025, 0.35, 0.16);
+        spawnImpactRing(
+          state,
+          h.x + h.width * 0.5,
+          h.y + h.height * 0.5,
+          isChain ? 30 : 22,
+          isChain ? '#78F0FF' : '#FFF4A8',
+          2.0,
+          0.28,
+        );
+        addFlow(state, 15);
         spawnParticles(
           state,
           h.x + h.width * 0.5,
@@ -3331,6 +3513,16 @@ function stepSimulationSubstep(
           const ccMult = hasRelic(state, 'closeCallKing') ? 2 : 1;
           const pts = Math.round(CLOSE_CALL_BONUS_POINTS * scoreMult * ccMult);
           state.bonusScore += pts;
+          spawnImpactRing(
+            state,
+            p.x + p.width * 0.5,
+            closeDuck ? playerBox.y : playerBottom,
+            18,
+            '#58F0FF',
+            1.6,
+            0.24,
+          );
+          addFlow(state, 12);
           spawnParticles(
             state,
             p.x + p.width * 0.5,
@@ -3417,6 +3609,7 @@ function stepSimulationSubstep(
             (50 + state.coinBonusPoints) * state.combo * scoreMult * customMult * midasCoinMult,
           ) + gemBonus;
         state.bonusScore += pts;
+        addFlow(state, 2);
         spawnParticles(
           state,
           item.x + 5,
@@ -3447,6 +3640,7 @@ function stepSimulationSubstep(
           (75 + state.coinBonusPoints) * state.combo * scoreMult * customMult * midasCoinMult,
         );
         state.bonusScore += pts;
+        addFlow(state, 6);
         spawnParticles(
           state,
           item.x + 6,
@@ -3468,6 +3662,8 @@ function stepSimulationSubstep(
         state.comboTimer = getComboDuration(state);
         const pts = Math.round(250 * scoreMult);
         state.bonusScore += pts;
+        addFlow(state, 15);
+        spawnImpactRing(state, item.x + 7, item.y + 7, 26, '#FFE05C', 2.2, 0.3);
         spawnParticles(
           state,
           item.x + 7,
@@ -3663,6 +3859,10 @@ export function extractHudSnapshot(state: GameState): HudSnapshot {
     weatherIntensity: state.weather.intensity,
     playerSurface: state.player.surface,
     hydroplaneActive: state.weather.hydroplaneTimer > 0,
+    flowMeter: Math.round(state.flowMeter),
+    flowOverdriveActive: state.flowOverdriveTimer > 0,
+    flowOverdriveSeconds: Math.ceil(state.flowOverdriveTimer),
+    vaultActive: state.player.vaultBoostTimer > 0,
     finalRun: state.finalRun,
   };
 }
