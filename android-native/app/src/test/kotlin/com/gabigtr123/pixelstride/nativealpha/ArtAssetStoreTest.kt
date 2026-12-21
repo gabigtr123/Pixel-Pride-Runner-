@@ -15,6 +15,7 @@ class ArtAssetStoreTest {
 
         assertEquals("winter", ArtAssetStore.resolveBackdropId(level = 1, zoneIndex = 0, winterTheme = true))
         assertEquals("winter", ArtAssetStore.resolveBackdropId(level = 1, zoneIndex = 0, christmasTheme = true))
+        assertEquals("neon", ArtAssetStore.resolveBackdropId(level = 1, zoneIndex = 0, neonTheme = true))
         assertEquals("highlands", ArtAssetStore.resolveBackdropId(level = 1, zoneIndex = 0))
         assertEquals("canyon", ArtAssetStore.resolveBackdropId(level = 2, zoneIndex = 1))
         assertEquals("starlight", ArtAssetStore.resolveBackdropId(level = 3, zoneIndex = 2))

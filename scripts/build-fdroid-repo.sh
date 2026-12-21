@@ -116,8 +116,9 @@ config = {
     "repo_name": "Pixel Stride F-Droid Repo",
     "repo_icon": "repo-icon.png",
     "repo_description": (
-        "Official F-Droid repository for Pixel Stride — a lightweight, open-source "
-        "8-bit endless runner for Android with zero ads and zero trackers."
+        "Official F-Droid repository for Pixel Stride — an ultra-lightweight (~960 KB), open-source "
+        "16-bit parallax endless runner for Android 15–18 with Neon Overdrive mode, Material You Home Screen "
+        "Widgets, zero ads, and zero trackers."
     ),
     "archive_older": 0,
     "keystore": keystore_file,

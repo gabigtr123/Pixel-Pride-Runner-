@@ -172,7 +172,7 @@ internal class ParallaxRenderer(
     fun resolveBiome(engine: GameEngine): MutableBiomePalette {
         val biome = scratchBiome
         populateBlendedBiome(engine, biome)
-        if (!engine.christmasTheme) {
+        if (!engine.christmasTheme && !engine.neonTheme) {
             applyDayNightCycleInPlace(biome, engine.nightFactor())
         }
         return biome
@@ -647,6 +647,7 @@ internal class ParallaxRenderer(
             winterTheme = winterTheme,
             christmasTheme = christmasTheme,
             odysseyStage = engine.odysseyStage,
+            neonTheme = engine.neonTheme,
         )
         val farBmp = artAssets?.getParallaxLayer(backdropKey, "far")
         val midBmp = artAssets?.getParallaxLayer(backdropKey, "mid")
@@ -1551,6 +1552,10 @@ internal class ParallaxRenderer(
         }
         if (engine.winterTheme) {
             out.copyFrom(WINTER_BIOME_PALETTE)
+            return
+        }
+        if (engine.neonTheme) {
+            out.copyFrom(BIOMES[6])
             return
         }
         val currIdx = engine.zoneIndex % BIOMES.size

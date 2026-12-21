@@ -6,7 +6,7 @@
     <title>Pixel Stride — F-Droid Repository</title>
     <meta
       name="description"
-      content="Official F-Droid repository for Pixel Stride — an open-source, lightweight 8-bit endless runner for Android."
+      content="Official F-Droid repository for Pixel Stride — an ultra-lightweight (~960 KB) open-source 16-bit parallax endless runner for Android 15–18 with Neon Overdrive mode and Material You Home Screen Widgets."
     />
     <link rel="icon" href="../icon-192.png" type="image/png" />
     <style>
@@ -53,7 +53,38 @@
         display: flex;
         align-items: center;
         gap: 16px;
-        margin-bottom: 18px;
+        margin-bottom: 14px;
+      }
+
+      .badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 0 0 18px;
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 0.76rem;
+        font-weight: 700;
+        background: #1d2346;
+        border: 1px solid #333d72;
+        color: #d7e2ff;
+      }
+
+      .badge-neon {
+        background: #23113c;
+        border-color: #6a2fb8;
+        color: #78f8ff;
+      }
+
+      .badge-green {
+        background: #102a20;
+        border-color: #256e4b;
+        color: #78f0a8;
       }
 
       .icon {
@@ -247,9 +278,17 @@
         <div>
           <h1>Pixel Stride — F-Droid Repo</h1>
           <p class="subtitle">
-            Official F-Droid repository for Android updates · MIT License · Zero Ads · Zero Trackers
+            Official F-Droid repository for Android 15–18 · MIT License · Zero Ads · Zero Trackers
           </p>
         </div>
+      </div>
+
+      <div class="badges" aria-label="Highlights">
+        <span class="badge badge-green">Android 15–18 Ready</span>
+        <span class="badge badge-neon">Neon Overdrive Mode</span>
+        <span class="badge">4-Plane 16-Bit Parallax</span>
+        <span class="badge">2 Material You Home Widgets</span>
+        <span class="badge">~960 KB Native Kotlin APK</span>
       </div>
 
       <div class="actions">

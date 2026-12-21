@@ -1,10 +1,20 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CommandHubModal, type CommandHubTab } from './components/CommandHubModal';
-import { CreatorModal } from './components/CreatorModal';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import type { CommandHubTab } from './components/CommandHubModal';
 import { GameHud } from './components/GameHud';
-import { PerkDraftModal } from './components/PerkDraftModal';
-import { StatusModal } from './components/StatusModal';
 import { TitleOverlay } from './components/TitleOverlay';
+
+const CommandHubModal = lazy(() =>
+  import('./components/CommandHubModal').then((m) => ({ default: m.CommandHubModal })),
+);
+const CreatorModal = lazy(() =>
+  import('./components/CreatorModal').then((m) => ({ default: m.CreatorModal })),
+);
+const PerkDraftModal = lazy(() =>
+  import('./components/PerkDraftModal').then((m) => ({ default: m.PerkDraftModal })),
+);
+const StatusModal = lazy(() =>
+  import('./components/StatusModal').then((m) => ({ default: m.StatusModal })),
+);
 import {
   claimAchievementReward,
   createDefaultAchievementsState,
@@ -1734,85 +1744,93 @@ export default function App() {
         />
       )}
 
-      {hud.phase === 'perkDraft' && (
-        <PerkDraftModal
-          choices={hud.pendingRelicChoices}
-          activeRelics={hud.activeRelics}
-          onSelect={handleSelectRelic}
-        />
-      )}
+      <Suspense fallback={null}>
+        {hud.phase === 'perkDraft' && (
+          <PerkDraftModal
+            choices={hud.pendingRelicChoices}
+            activeRelics={hud.activeRelics}
+            onSelect={handleSelectRelic}
+          />
+        )}
 
-      <StatusModal
-        hud={hud}
-        challengeSeed={stateRef.current?.challengeSeed ?? null}
-        recordedGhostCode={recordedGhostCode}
-        jukeboxTrack={jukeboxTrack}
-        customCharacter={creator.config}
-        hatId={shop.activeHat}
-        capeId={shop.activeCape}
-        petId={shop.activePet}
-        hasGoldenTouch={shop.equippedGadgets.includes('goldenTouch')}
-        showTouchControls={showTouchControls}
-        onToggleTouchControls={handleToggleTouchControls}
-        onSelectJukeboxTrack={handleSelectJukeboxTrack}
-        newlyCompletedMissions={newlyCompletedMissions}
-        newlyUnlockedCosmetics={newlyUnlockedCosmetics}
-        newlyUnlockedTrophies={newlyUnlockedTrophies}
-        completedMissions={completedMissions}
-        totalMissions={daily.missions.length}
-        runCardOpen={runCardOpen}
-        onRunCardOpenChange={setRunCardOpen}
-        onOpenDaily={() => openHub('play')}
-        onOpenTrophy={() => openHub('heroes')}
-        onOpenWorldMap={() => openHub('play')}
-        onNextOdysseyStage={handleNextOdysseyStage}
-        onResume={handleTogglePause}
-        onRestart={handleStartOrRestart}
-        onTitle={handleReturnToTitle}
-      />
+        {(hud.phase === 'paused' || hud.phase === 'gameover') && (
+          <StatusModal
+            hud={hud}
+            challengeSeed={stateRef.current?.challengeSeed ?? null}
+            recordedGhostCode={recordedGhostCode}
+            jukeboxTrack={jukeboxTrack}
+            customCharacter={creator.config}
+            hatId={shop.activeHat}
+            capeId={shop.activeCape}
+            petId={shop.activePet}
+            hasGoldenTouch={shop.equippedGadgets.includes('goldenTouch')}
+            showTouchControls={showTouchControls}
+            onToggleTouchControls={handleToggleTouchControls}
+            onSelectJukeboxTrack={handleSelectJukeboxTrack}
+            newlyCompletedMissions={newlyCompletedMissions}
+            newlyUnlockedCosmetics={newlyUnlockedCosmetics}
+            newlyUnlockedTrophies={newlyUnlockedTrophies}
+            completedMissions={completedMissions}
+            totalMissions={daily.missions.length}
+            runCardOpen={runCardOpen}
+            onRunCardOpenChange={setRunCardOpen}
+            onOpenDaily={() => openHub('play')}
+            onOpenTrophy={() => openHub('heroes')}
+            onOpenWorldMap={() => openHub('play')}
+            onNextOdysseyStage={handleNextOdysseyStage}
+            onResume={handleTogglePause}
+            onRestart={handleStartOrRestart}
+            onTitle={handleReturnToTitle}
+          />
+        )}
 
-      <CommandHubModal
-        open={hubOpen}
-        activeTab={hubTab}
-        onTabChange={setHubTab}
-        onClose={() => setHubOpen(false)}
-        gameMode={gameMode}
-        onSelectGameMode={handleSelectGameMode}
-        odysseyProgress={odysseyProgress}
-        odysseyRemix={odysseyRemix}
-        onToggleOdysseyRemix={setOdysseyRemix}
-        onSelectOdysseyStage={(stage) => handleStartOdysseyStage(stage, odysseyRemix)}
-        daily={daily}
-        onClaimDaily={handleClaimDaily}
-        shop={shop}
-        activeCharacterId={hud.characterId}
-        customCharacter={creator.config}
-        onSelectHero={handleSelectCharacter}
-        onBuyHero={handleBuyHero}
-        onOpenCreator={() => setCreatorOpen(true)}
-        onBuyUpgrade={handleBuyUpgrade}
-        onSelectHat={handleSelectHat}
-        onSelectCape={handleSelectCape}
-        onSelectPet={handleSelectPet}
-        onSelectTrail={handleSelectTrail}
-        onBuyOrToggleGadget={handleBuyOrToggleGadget}
-        achievements={achievements}
-        onClaimAchievement={handleClaimAchievement}
-        weather={weather}
-        onWeatherChange={handleWeatherChange}
-        jukeboxTrack={jukeboxTrack}
-        onSelectJukeboxTrack={handleSelectJukeboxTrack}
-      />
+        {hubOpen && (
+          <CommandHubModal
+            open={hubOpen}
+            activeTab={hubTab}
+            onTabChange={setHubTab}
+            onClose={() => setHubOpen(false)}
+            gameMode={gameMode}
+            onSelectGameMode={handleSelectGameMode}
+            odysseyProgress={odysseyProgress}
+            odysseyRemix={odysseyRemix}
+            onToggleOdysseyRemix={setOdysseyRemix}
+            onSelectOdysseyStage={(stage) => handleStartOdysseyStage(stage, odysseyRemix)}
+            daily={daily}
+            onClaimDaily={handleClaimDaily}
+            shop={shop}
+            activeCharacterId={hud.characterId}
+            customCharacter={creator.config}
+            onSelectHero={handleSelectCharacter}
+            onBuyHero={handleBuyHero}
+            onOpenCreator={() => setCreatorOpen(true)}
+            onBuyUpgrade={handleBuyUpgrade}
+            onSelectHat={handleSelectHat}
+            onSelectCape={handleSelectCape}
+            onSelectPet={handleSelectPet}
+            onSelectTrail={handleSelectTrail}
+            onBuyOrToggleGadget={handleBuyOrToggleGadget}
+            achievements={achievements}
+            onClaimAchievement={handleClaimAchievement}
+            weather={weather}
+            onWeatherChange={handleWeatherChange}
+            jukeboxTrack={jukeboxTrack}
+            onSelectJukeboxTrack={handleSelectJukeboxTrack}
+          />
+        )}
 
-      <CreatorModal
-        open={creatorOpen}
-        config={creator.config}
-        stats={creator.stats}
-        shop={shop}
-        onChange={handleCreatorChange}
-        onSaveAndUse={handleSaveCustomHero}
-        onClose={() => setCreatorOpen(false)}
-      />
+        {creatorOpen && (
+          <CreatorModal
+            open={creatorOpen}
+            config={creator.config}
+            stats={creator.stats}
+            shop={shop}
+            onChange={handleCreatorChange}
+            onSaveAndUse={handleSaveCustomHero}
+            onClose={() => setCreatorOpen(false)}
+          />
+        )}
+      </Suspense>
     </main>
   );
 }

@@ -29,6 +29,12 @@ internal class IllustratedEffectsRenderer {
     }
     private val path = Path()
     private val rect = RectF()
+    private var cachedWetShader: LinearGradient? = null
+    private var cachedWetGroundY = Float.NaN
+    private var cachedWetAlpha = -1
+    private var cachedThermalShader: LinearGradient? = null
+    private var cachedThermalGroundY = Float.NaN
+    private var cachedThermalHeight = Float.NaN
 
     fun drawSurfacePatchesAndWetReflection(
         c: Canvas,
@@ -39,14 +45,20 @@ internal class IllustratedEffectsRenderer {
         val w = engine.weatherEngine
         val groundY = engine.groundY
 
-        // 1. Crisp wet ground top-lip reflection sheen
+        // 1. Crisp wet ground top-lip reflection sheen (cached shader — 0 per-frame allocations)
         if (w.wetness > 0.12f) {
-            smoothPaint.shader = LinearGradient(
-                0f, groundY, 0f, groundY + 7f,
-                Color.argb((64 * w.wetness).toInt().coerceIn(0, 255), 140, 220, 255),
-                Color.TRANSPARENT,
-                Shader.TileMode.CLAMP,
-            )
+            val wetAlpha = ((64f * w.wetness).toInt().coerceIn(0, 255) / 4) * 4
+            if (cachedWetShader == null || cachedWetGroundY != groundY || cachedWetAlpha != wetAlpha) {
+                cachedWetGroundY = groundY
+                cachedWetAlpha = wetAlpha
+                cachedWetShader = LinearGradient(
+                    0f, groundY, 0f, groundY + 7f,
+                    Color.argb(wetAlpha, 140, 220, 255),
+                    Color.TRANSPARENT,
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            smoothPaint.shader = cachedWetShader
             c.drawRect(worldLeft, groundY, worldRight, groundY + 7f, smoothPaint)
             smoothPaint.shader = null
         }
@@ -208,14 +220,19 @@ internal class IllustratedEffectsRenderer {
             c.restore()
         }
 
-        // 2. Heat Thermal Updrafts
+        // 2. Heat Thermal Updrafts (cached shader — 0 per-frame allocations)
         for (t in w.thermals) {
-            smoothPaint.shader = LinearGradient(
-                0f, groundY, 0f, groundY - t.height,
-                Color.argb(82, 255, 132, 48),
-                Color.TRANSPARENT,
-                Shader.TileMode.CLAMP,
-            )
+            if (cachedThermalShader == null || cachedThermalGroundY != groundY || cachedThermalHeight != t.height) {
+                cachedThermalGroundY = groundY
+                cachedThermalHeight = t.height
+                cachedThermalShader = LinearGradient(
+                    0f, groundY, 0f, groundY - t.height,
+                    Color.argb(82, 255, 132, 48),
+                    Color.TRANSPARENT,
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            smoothPaint.shader = cachedThermalShader
             c.drawRect(t.x, groundY - t.height, t.x + t.width, groundY, smoothPaint)
             smoothPaint.shader = null
         }

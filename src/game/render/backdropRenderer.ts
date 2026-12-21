@@ -169,6 +169,33 @@ function drawSmoothPixelLayer(
   ctx.restore();
 }
 
+let cachedGradCtx: CanvasRenderingContext2D | null = null;
+const cachedGradients = new Map<string, CanvasGradient>();
+
+function getCachedLinearGradient(
+  ctx: CanvasRenderingContext2D,
+  key: string,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  stops: ReadonlyArray<readonly [number, string]>,
+): CanvasGradient {
+  if (cachedGradCtx !== ctx) {
+    cachedGradCtx = ctx;
+    cachedGradients.clear();
+  }
+  const existing = cachedGradients.get(key);
+  if (existing) return existing;
+  if (cachedGradients.size > 48) cachedGradients.clear();
+  const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+  for (let i = 0; i < stops.length; i++) {
+    grad.addColorStop(stops[i][0], stops[i][1]);
+  }
+  cachedGradients.set(key, grad);
+  return grad;
+}
+
 function drawBiomeLayerStack(
   ctx: CanvasRenderingContext2D,
   smoothScroll: number,
@@ -191,11 +218,19 @@ function drawBiomeLayerStack(
   if (alpha > 0.25) {
     ctx.save();
     ctx.globalAlpha = alpha * (id === 'neon' || id === 'volcanic' ? 0.14 : 0.24);
-    const mist = ctx.createLinearGradient(0, GROUND_Y - 108, 0, GROUND_Y - 18);
-    mist.addColorStop(0, 'rgba(0,0,0,0)');
-    mist.addColorStop(0.6, skyHorCol);
-    mist.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = mist;
+    ctx.fillStyle = getCachedLinearGradient(
+      ctx,
+      `mist|${skyHorCol}`,
+      0,
+      GROUND_Y - 108,
+      0,
+      GROUND_Y - 18,
+      [
+        [0, 'rgba(0,0,0,0)'],
+        [0.6, skyHorCol],
+        [1, 'rgba(0,0,0,0)'],
+      ],
+    );
     ctx.fillRect(left, GROUND_Y - 108, right - left, 90);
     ctx.restore();
   }
@@ -280,13 +315,23 @@ export function drawIllustratedBackdrop(
       : effectiveNight > 0.04
         ? mixHex(biome.skyHorizon, '#263668', effectiveNight * 0.7)
         : biome.skyHorizon;
+  const skyBotCol = mixHex(skyHorCol, '#FFF4DC', effectiveNight > 0.45 ? 0.04 : 0.16);
+  const qTop = Math.round(top);
 
-  const skyGrad = ctx.createLinearGradient(0, top, 0, GROUND_Y);
-  skyGrad.addColorStop(0, skyTopCol);
-  skyGrad.addColorStop(0.52, skyMidCol);
-  skyGrad.addColorStop(0.88, skyHorCol);
-  skyGrad.addColorStop(1, mixHex(skyHorCol, '#FFF4DC', effectiveNight > 0.45 ? 0.04 : 0.16));
-  ctx.fillStyle = skyGrad;
+  ctx.fillStyle = getCachedLinearGradient(
+    ctx,
+    `sky|${qTop}|${skyTopCol}|${skyMidCol}|${skyHorCol}|${skyBotCol}`,
+    0,
+    qTop,
+    0,
+    GROUND_Y,
+    [
+      [0, skyTopCol],
+      [0.52, skyMidCol],
+      [0.88, skyHorCol],
+      [1, skyBotCol],
+    ],
+  );
   ctx.fillRect(left, top, width, spanH);
 
   // Soft natural horizon light glow
@@ -301,11 +346,19 @@ export function drawIllustratedBackdrop(
             : backdropId === 'astral'
               ? '184, 112, 255'
               : '255, 246, 212';
-    const horizGlow = ctx.createLinearGradient(0, GROUND_Y - 118, 0, GROUND_Y);
-    horizGlow.addColorStop(0, `rgba(${glowRgb}, 0)`);
-    horizGlow.addColorStop(0.68, `rgba(${glowRgb}, 0.22)`);
-    horizGlow.addColorStop(1, `rgba(${glowRgb}, 0)`);
-    ctx.fillStyle = horizGlow;
+    ctx.fillStyle = getCachedLinearGradient(
+      ctx,
+      `hglow|${glowRgb}`,
+      0,
+      GROUND_Y - 118,
+      0,
+      GROUND_Y,
+      [
+        [0, `rgba(${glowRgb}, 0)`],
+        [0.68, `rgba(${glowRgb}, 0.22)`],
+        [1, `rgba(${glowRgb}, 0)`],
+      ],
+    );
     ctx.fillRect(left, GROUND_Y - 118, width, 118);
   }
 
@@ -389,27 +442,43 @@ export function drawIllustratedBackdrop(
 
   // Smooth Day/Night atmospheric wash feathered cleanly from upper sky down over the 16-bit layers
   if (!christmasTheme && !neonTheme && effectiveNight > 0.04) {
-    const washTop = Math.min(top, GROUND_Y - 190);
-    const washGrad = ctx.createLinearGradient(0, washTop, 0, GROUND_Y);
-    washGrad.addColorStop(0, 'rgba(8, 14, 38, 0)');
-    washGrad.addColorStop(0.45, `rgba(8, 14, 38, ${(effectiveNight * 0.36).toFixed(3)})`);
-    washGrad.addColorStop(1, `rgba(8, 14, 38, ${(effectiveNight * 0.44).toFixed(3)})`);
-    ctx.fillStyle = washGrad;
+    const washTop = Math.round(Math.min(top, GROUND_Y - 190));
+    const qNight = Math.round(effectiveNight * 50) / 50;
+    ctx.fillStyle = getCachedLinearGradient(
+      ctx,
+      `wash|${washTop}|${qNight}`,
+      0,
+      washTop,
+      0,
+      GROUND_Y,
+      [
+        [0, 'rgba(8, 14, 38, 0)'],
+        [0.45, `rgba(8, 14, 38, ${(qNight * 0.36).toFixed(3)})`],
+        [1, `rgba(8, 14, 38, ${(qNight * 0.44).toFixed(3)})`],
+      ],
+    );
     ctx.fillRect(left, washTop, width, GROUND_Y - washTop);
   }
 
   // Subtle footing contrast scrim right above GROUND_Y so the hero, coins & hazards pop cleanly
-  const hazeGrad = ctx.createLinearGradient(0, GROUND_Y - 26, 0, GROUND_Y);
-  hazeGrad.addColorStop(0, 'rgba(8, 12, 26, 0)');
-  hazeGrad.addColorStop(
-    1,
-    neonTheme
-      ? 'rgba(18, 6, 44, 0.36)'
-      : state.weather.fogDensity > 0.25
-        ? `rgba(205, 224, 240, ${(0.18 + state.weather.fogDensity * 0.22).toFixed(3)})`
-        : 'rgba(8, 12, 26, 0.24)',
+  const fogBucket = state.weather.fogDensity > 0.25 ? Math.round(state.weather.fogDensity * 20) / 20 : 0;
+  const hazeBot = neonTheme
+    ? 'rgba(18, 6, 44, 0.36)'
+    : fogBucket > 0
+      ? `rgba(205, 224, 240, ${(0.18 + fogBucket * 0.22).toFixed(3)})`
+      : 'rgba(8, 12, 26, 0.24)';
+  ctx.fillStyle = getCachedLinearGradient(
+    ctx,
+    `haze|${hazeBot}`,
+    0,
+    GROUND_Y - 26,
+    0,
+    GROUND_Y,
+    [
+      [0, 'rgba(8, 12, 26, 0)'],
+      [1, hazeBot],
+    ],
   );
-  ctx.fillStyle = hazeGrad;
   ctx.fillRect(left, GROUND_Y - 26, width, 26);
 
   ctx.restore();
@@ -459,17 +528,33 @@ function drawAuroraRibbons(
   const step = 12;
   const startX = Math.floor(left / step) * step;
   const y0 = Math.max(top + 26, baseY - 18);
+  const qStrength = Math.round(strength * 20) / 20;
+  // Single cached unit-height vertical gradient reused across all columns (0 per-frame allocations!)
+  const unitGrad = getCachedLinearGradient(
+    ctx,
+    `aurora|${qStrength}`,
+    0,
+    0,
+    0,
+    1,
+    [
+      [0, 'rgba(64, 242, 184, 0)'],
+      [0.42, `rgba(64, 242, 184, ${(0.18 * qStrength).toFixed(3)})`],
+      [0.75, `rgba(116, 168, 255, ${(0.13 * qStrength).toFixed(3)})`],
+      [1, 'rgba(170, 92, 255, 0)'],
+    ],
+  );
+  ctx.fillStyle = unitGrad;
   for (let x = startX; x < left + width + step; x += step) {
     const wave = Math.sin(state.elapsed * 1.1 + x * 0.018) * 10 + Math.cos(state.elapsed * 0.65 + x * 0.009) * 5;
     const h = 24 + Math.sin(state.elapsed * 1.5 + x * 0.024) * 9;
-    const bandY = y0 + wave;
-    const grad = ctx.createLinearGradient(0, bandY - 10, 0, bandY + h);
-    grad.addColorStop(0, 'rgba(64, 242, 184, 0)');
-    grad.addColorStop(0.42, `rgba(64, 242, 184, ${(0.18 * strength).toFixed(3)})`);
-    grad.addColorStop(0.75, `rgba(116, 168, 255, ${(0.13 * strength).toFixed(3)})`);
-    grad.addColorStop(1, 'rgba(170, 92, 255, 0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(x, bandY - 10, step + 1, h + 10);
+    const bandTop = y0 + wave - 10;
+    const bandH = h + 10;
+    ctx.save();
+    ctx.translate(x, bandTop);
+    ctx.scale(1, bandH);
+    ctx.fillRect(0, 0, step + 1, 1);
+    ctx.restore();
   }
   ctx.restore();
 }
@@ -485,12 +570,23 @@ function drawAstralNebulaBands(
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   const y0 = Math.max(top + 28, baseY - 26);
-  const neb = ctx.createLinearGradient(left, y0, left + width, y0 + 52);
-  neb.addColorStop(0, 'rgba(180, 72, 255, 0.09)');
-  neb.addColorStop(0.35, 'rgba(92, 212, 255, 0.15)');
-  neb.addColorStop(0.7, 'rgba(255, 88, 196, 0.13)');
-  neb.addColorStop(1, 'rgba(180, 72, 255, 0.07)');
-  ctx.fillStyle = neb;
+  const qLeft = Math.round(left);
+  const qWidth = Math.round(width);
+  const qY0 = Math.round(y0);
+  ctx.fillStyle = getCachedLinearGradient(
+    ctx,
+    `neb|${qLeft}|${qWidth}|${qY0}`,
+    qLeft,
+    qY0,
+    qLeft + qWidth,
+    qY0 + 52,
+    [
+      [0, 'rgba(180, 72, 255, 0.09)'],
+      [0.35, 'rgba(92, 212, 255, 0.15)'],
+      [0.7, 'rgba(255, 88, 196, 0.13)'],
+      [1, 'rgba(180, 72, 255, 0.07)'],
+    ],
+  );
   ctx.beginPath();
   ctx.moveTo(left, y0 + 22);
   for (let x = left; x <= left + width + 24; x += 24) {

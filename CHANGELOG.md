@@ -2,7 +2,20 @@
 
 All notable milestones and updates for **Pixel Stride** are documented here.
 
-## [v8.3.0] — Current Stable Release (Android 18 Ready + Native Home Screen Widgets)
+## [v8.4.0] — Current Stable Release (Android Neon Overdrive Mode, Deep Optimization & Docs Refresh)
+- **Neon Overdrive Mode Parity on Native Android (`GameEngine.kt`, `ArtAssetStore.kt`, `ParallaxRenderer.kt`, `WorldRenderer.kt`, `ChiptuneSynth.kt`, `RunCardExporter.kt`, `OverlayHudRenderer.kt`, `GameView.kt`, `PixelUiToolkit.kt`):**
+  - Added full **Neon Overdrive (`ThemeMode.NEON`)** support on Android with a dedicated 4-column Theme selector (`CLASSIC`, `WINTER`, `XMAS`, `NEON`) and cyan accent styling in the Weather & Theme modal.
+  - Renders the 4-plane synthwave skyline parallax (`neon-far/mid/near.webp`), electric cyan specular ground rail, Cyber Skyway synthwave soundtrack in `MusicTrack.AUTO`, and Neon Run Cards (backed by `ArtAssetStoreTest.kt` coverage).
+- **Deep Web Bundle & Canvas Optimization (`src/App.tsx`, `src/game/render/backdropRenderer.ts`, `src/game/render/hd2dWorldRenderer.ts`):**
+  - Code-split `CommandHubModal`, `CreatorModal`, `StatusModal` (including `runCard.ts`), and `PerkDraftModal` via `React.lazy` + `<Suspense>` and conditional mounting — dropping the initial main JS chunk from `557.7 kB` (`164.6 kB` gzip) to **`498.6 kB`** (`151.4 kB` gzip) with zero Vite chunk-size warnings.
+  - Eliminated ~50 per-frame `createLinearGradient` allocations in `backdropRenderer.ts` (including reusing a single cached unit-height gradient across all Aurora Borealis columns) and cached `earthDepth` in `hd2dWorldRenderer.ts`.
+- **Deep Android 120Hz Zero-GC Optimization (`PhysicsEngine.kt`, `IllustratedEffectsRenderer.kt`, `OverlayHudRenderer.kt`):**
+  - Pre-allocated fixed-step `FloatArray` slices in `PhysicsEngine.consumeSubsteps` (eliminating per-frame `FloatArray` + `copyOf` allocations at 120Hz).
+  - Cached wet ground reflection and heat thermal `LinearGradient` shaders in `IllustratedEffectsRenderer.kt`, and reused pre-allocated `RectF` scratch rectangles throughout `OverlayHudRenderer.drawPlayingHud`.
+- **README, Screenshots, F-Droid & GitHub Pages Refresh (`README.md`, `assets/screenshots/`, `index.html`, `fdroid/index.html`, `scripts/build-fdroid-repo.sh`, Fastlane metadata):**
+  - Refreshed README with live v8.4 screenshots (Highland Meadows 4-plane parallax, Storm gameplay, Neon Overdrive, Winter Aurora, Command Hub), updated Android 15–18 Ready & Home Screen Widgets docs, updated GitHub Pages PWA metadata (`index.html`), and added highlight badges to the F-Droid portal (`fdroid/index.html`).
+
+## [v8.3.0] — Android 18 Ready + Native Home Screen Widgets
 - **Android 18 (API 38) Readiness (`Android18Compat.kt`, `MainActivity.kt`, `GameView.kt`, `ParallaxRenderer.kt`, `ArtAssetStore.kt`, `build.gradle.kts`):**
   - **Soft Memory Limits & Cache Reclamation:** Releases 3× upscaled parallax shaders and decoded WebP layers cleanly in `Activity.onStop()` and `onTrimMemory(level)` with explicit level matching (`TRIM_MEMORY_RUNNING_LOW`, `TRIM_MEMORY_RUNNING_CRITICAL`, `TRIM_MEMORY_UI_HIDDEN`, `TRIM_MEMORY_BACKGROUND`, `TRIM_MEMORY_MODERATE`, `TRIM_MEMORY_COMPLETE` — avoiding the `>= TRIM_MEMORY_UI_HIDDEN` trap).
   - **Global Keyboard Navigation & Desktop Windowing:** Passes Meta-chord window focus cycling shortcuts (`Meta+Back`, `Meta+F1`, `Meta+Shift+Back`, `Meta+Shift+F1`) straight through to the OS in `GameView.onKeyDown/Up` and exposes native keyboard controls via `MainActivity.onProvideKeyboardShortcuts(...)`.

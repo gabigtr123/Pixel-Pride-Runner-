@@ -1,0 +1,3 @@
+- Mod Neon Overdrive pe Android: Alege NEON în meniul Vreme & Temă pentru parallax synthwave pe 4 planuri, șină cyan electric, muzică Cyber Skyway și Run Cards Neon.
+- Optimizare Zero-GC la 120Hz: Eliminate alocările per-cadru din PhysicsEngine, shader-ele IllustratedEffectsRenderer și HUD-ul OverlayHudRenderer pentru fluiditate maximă la 120Hz.
+- Actualizate README, GitHub Pages și descrierile F-Droid pentru v8.4.0.

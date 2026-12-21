@@ -240,7 +240,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         set(value) {
             field = value
             if (phase != GamePhase.PLAYING) {
-                zoneIndex = if (value != ThemeMode.CLASSIC) 4 else 0
+                zoneIndex = themeDefaultZoneIndex(value)
             }
         }
     var winterTheme: Boolean
@@ -254,6 +254,14 @@ class GameEngine(private val feedback: EngineFeedback) {
         }
     val christmasTheme: Boolean
         get() = themeMode == ThemeMode.CHRISTMAS
+    val neonTheme: Boolean
+        get() = themeMode == ThemeMode.NEON
+
+    private fun themeDefaultZoneIndex(mode: ThemeMode): Int = when (mode) {
+        ThemeMode.NEON -> 6
+        ThemeMode.WINTER, ThemeMode.CHRISTMAS -> 4
+        ThemeMode.CLASSIC -> 0
+    }
     var krampusDefeatedThisRun: Boolean = false
     var reindeerGiftTimer: Float = 10f
     var onPlatform: Boolean = false
@@ -578,7 +586,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         level = 1 + startLevelOffset
         zoneIndex = when {
             odysseySpec != null -> odysseySpec.biomeIndex
-            themeMode != ThemeMode.CLASSIC -> 4
+            themeMode != ThemeMode.CLASSIC -> themeDefaultZoneIndex(themeMode)
             else -> startLevelOffset % BIOMES.size
         }
         val levelSpeedBonus = startLevelOffset * 20f
@@ -1024,7 +1032,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         level = 1
         distance = 0f
         scrollX = 0f
-        zoneIndex = if (themeMode != ThemeMode.CLASSIC) 4 else 0
+        zoneIndex = themeDefaultZoneIndex(themeMode)
         playerY = groundY - playerStandHeight
         resetJumpCancelState()
     }

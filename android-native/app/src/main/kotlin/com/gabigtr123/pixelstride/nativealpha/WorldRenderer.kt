@@ -192,13 +192,18 @@ internal class WorldRenderer(
         val paint = ui.paint
         val groundY = engine.groundY
 
+        val neonTheme = engine.neonTheme
         // 7. Rich 32x32 Shaded Stratified Masonry Ground + Swaying Grass Blades + Under-Lip AO Shadow
-        paint.color = 0xFF101424.toInt()
+        paint.color = if (neonTheme) 0xFF090418.toInt() else 0xFF101424.toInt()
         c.drawRect(worldLeft, groundY - 1f, worldRight, groundY + 1f, paint)
         paint.color = if (isSnow) 0xFFF4FAFF.toInt() else biome.grassTop
         c.drawRect(worldLeft, groundY + 1f, worldRight, groundY + 6f, paint)
-        // Sunlit specular top rim
-        paint.color = if (isSnow) 0xFFFFFFFF.toInt() else Color.argb(86, 255, 255, 225)
+        // Sunlit specular top rim (electric cyan in Neon mode)
+        paint.color = when {
+            neonTheme -> 0xFFC8FFFF.toInt()
+            isSnow -> 0xFFFFFFFF.toInt()
+            else -> Color.argb(86, 255, 255, 225)
+        }
         c.drawRect(worldLeft, groundY + 1f, worldRight, groundY + 2f, paint)
         paint.color = if (isSnow) 0xFF9AD4F6.toInt() else biome.grassTrim
         c.drawRect(worldLeft, groundY + 6f, worldRight, groundY + 9f, paint)

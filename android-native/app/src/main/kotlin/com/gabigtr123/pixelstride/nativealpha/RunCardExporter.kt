@@ -65,6 +65,7 @@ object RunCardExporter {
         val biome = when {
             snapshot.themeMode == ThemeMode.CHRISTMAS -> CHRISTMAS_BIOME_PALETTE
             snapshot.winterTheme || snapshot.themeMode == ThemeMode.WINTER -> WINTER_BIOME_PALETTE
+            snapshot.themeMode == ThemeMode.NEON -> BIOMES[6]
             else -> BIOMES[kotlin.math.abs(snapshot.zoneIndex) % BIOMES.size]
         }
         val nf = NumberFormat.getIntegerInstance(Locale.US)

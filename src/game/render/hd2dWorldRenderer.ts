@@ -189,6 +189,24 @@ function drawSteppedBrassGear(
 }
 
 const groundBrickPatternCache = new Map<string, CanvasPattern>();
+let cachedEarthDepthCtx: CanvasRenderingContext2D | null = null;
+let cachedEarthDepthEndY = -1;
+let cachedEarthDepthGrad: CanvasGradient | null = null;
+
+function getEarthDepthGradient(ctx: CanvasRenderingContext2D, endY: number): CanvasGradient {
+  const qEndY = Math.round(endY);
+  if (cachedEarthDepthGrad && cachedEarthDepthCtx === ctx && cachedEarthDepthEndY === qEndY) {
+    return cachedEarthDepthGrad;
+  }
+  const grad = ctx.createLinearGradient(0, GROUND_Y + 10, 0, qEndY);
+  grad.addColorStop(0, 'rgba(6, 10, 22, 0.36)');
+  grad.addColorStop(0.22, 'rgba(6, 10, 22, 0)');
+  grad.addColorStop(1, 'rgba(6, 10, 22, 0.44)');
+  cachedEarthDepthCtx = ctx;
+  cachedEarthDepthEndY = qEndY;
+  cachedEarthDepthGrad = grad;
+  return grad;
+}
 
 function getGroundBrickPattern(
   ctx: CanvasRenderingContext2D,
@@ -293,11 +311,7 @@ function drawGround(
       ctx.restore();
     }
     // Natural underground depth gradient so lower earth feels rich & grounded (great behind Title dock too!)
-    const earthDepth = ctx.createLinearGradient(0, GROUND_Y + 10, 0, Math.min(groundBottom, GROUND_Y + 96));
-    earthDepth.addColorStop(0, 'rgba(6, 10, 22, 0.36)');
-    earthDepth.addColorStop(0.22, 'rgba(6, 10, 22, 0)');
-    earthDepth.addColorStop(1, 'rgba(6, 10, 22, 0.44)');
-    ctx.fillStyle = earthDepth;
+    ctx.fillStyle = getEarthDepthGradient(ctx, Math.min(groundBottom, GROUND_Y + 96));
     ctx.fillRect(left, GROUND_Y + 10, width, groundBottom - (GROUND_Y + 10));
   }
 

@@ -477,8 +477,15 @@ class ChiptuneSynth(context: Context? = null) {
         if (!active) isOmegaBossActive = false
     }
 
+    @Volatile
+    private var neonMode: Boolean = false
+
     fun setChristmasMode(active: Boolean) {
         christmasMode = active
+    }
+
+    fun setNeonMode(active: Boolean) {
+        neonMode = active
     }
 
     private fun resolveActiveTheme(): Theme = when (jukeboxOverride) {
@@ -486,6 +493,7 @@ class ChiptuneSynth(context: Context? = null) {
             isOmegaBossActive -> omegaBossTheme
             bossMode -> bossTheme
             christmasMode -> christmasTheme
+            neonMode -> biomeThemes[6]
             else -> biomeThemes[biomeIndex]
         }
         MusicTrack.HIGHLANDS -> biomeThemes[0]

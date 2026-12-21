@@ -1,11 +1,12 @@
-Pixel Stride este un runner 8-bit rapid și ușor, construit nativ în Kotlin, fără reclame, fără trackere și cu muzică chiptune retro generată procedural. 100% offline.
+Pixel Stride este un runner 16-bit parallax rapid și ultra-ușor (~960 KB), construit nativ în Kotlin pentru Android 15–18, fără reclame, fără trackere și cu muzică chiptune retro generată procedural. 100% offline.
 
 Funcționalități:
-- Campania Odyssey: Călătorește pe o hartă prin 8 lumi (de la Highland Meadows la Astral Citadel), adună 3 Star Coins pe etapă, deblochează Odyssey+ Remix și înfruntă boss-ul final în 3 faze Omega Eclipse.
+- Parallax 16-Bit pe 4 Planuri (Sharp-Bilinear): Derulare ultra-fluidă sub-pixel prin 8 lumi artizanale cu ciclu Zi/Noapte, Auroră Boreală, nori pixel și fizică tactilă la 120Hz.
+- Mod Neon Overdrive și Teme Sezoniere: Comută instant între Classic, Winter, Christmas și Neon Overdrive (orizont synthwave, șină cyan electric, coloană sonoră Cyber Skyway și Run Cards Neon).
+- 2 Widgeturi Native Material You pe Ecranul Principal: Card Erou & Record (4x2) randat live și Misiuni Zilnice & Serie (2x2) cu lansare dintr-o atingere.
+- Campania Odyssey: Călătorește prin 8 lumi (de la Highland Meadows la Astral Citadel), adună 3 Star Coins pe etapă, deblochează Odyssey+ Remix și înfruntă 8 boși, inclusiv Omega Eclipse în 3 faze.
 - 8 eroi jucabili și Hero Creator v2: Stride, Lily, Pixel Knight, Shadow Ninja, Astro Bot, Volt Spark, Terra Golem sau propriul erou cu perk-uri pasive și emote-uri.
-- Relic Rush și mișcări noi: Alege 1 din 3 Relicve după fiecare boss învins, folosește Air Dash și Ground Slam pe platforme mobile, zip-rails, gheizere și rafale de vânt.
+- Relic Rush, Flow Overdrive și mișcări avansate: Alege 1 din 3 Relicve după fiecare boss, înlănțuie Slide-Jump Vault, Air Dash, Ground Slam și Apex Flow Overdrive (1.5x scor).
 - Pixel Shop și 6 animăluțe: Pălării, pelerine, aripi, urme, upgrade-uri, gadgeturi și companioni precum Cyber Cat și Solar Phoenix.
-- 5 moduri de joc: Odyssey, Endless, Daily Seed, Hardcore și Boss Rush, cu 8 boși.
-- Partajare offline: Coduri Challenge (PS5C-) și Ghost Replays (PS6G-) cross-platform — întrece fantoma unui prieten fără server.
-- Trofee, Jukebox și Run Cards: 24 de realizări, Jukebox chiptune, misiuni zilnice, teme sezoniere, vreme live opțională (Open-Meteo) și carduri PNG 640x900.
-- Control flexibil și localizare: Gesturi touch, butoane pe ecran, mod stângaci, gamepad/tastatură, cod de salvare, engleză / română.
+- 5 moduri de joc și partajare offline: Odyssey, Endless, Daily Seed, Hardcore și Boss Rush, coduri Challenge (PS5C-) și Ghost Replays (PS6G-), 24 de trofee, Jukebox chiptune și carduri PNG 640x900.
+- Control flexibil și localizare: Gesturi touch, butoane pe ecran, mod stângaci, tastatură desktop Android 18 și gamepad, cod de salvare, engleză / română.

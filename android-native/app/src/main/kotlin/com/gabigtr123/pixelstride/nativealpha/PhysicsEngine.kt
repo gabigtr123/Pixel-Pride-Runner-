@@ -28,6 +28,10 @@ class PhysicsEngine {
         const val CLOTH_NODES = 5
         const val CLOTH_SEGMENT_LEN = 3.8f
         const val MAX_DEBRIS = 48
+
+        private val FIXED_STEP_ARRAYS = Array(MAX_PHYSICS_SUBSTEPS + 1) { count ->
+            FloatArray(count) { FIXED_PHYSICS_DT }
+        }
     }
 
     var accumulator: Float = 0f
@@ -72,17 +76,16 @@ class PhysicsEngine {
     fun consumeSubsteps(rawDt: Float): FloatArray {
         val clamped = rawDt.coerceIn(0f, 0.05f)
         accumulator += clamped
-        val tmp = FloatArray(MAX_PHYSICS_SUBSTEPS)
         var count = 0
         while (accumulator >= FIXED_PHYSICS_DT && count < MAX_PHYSICS_SUBSTEPS) {
-            tmp[count++] = FIXED_PHYSICS_DT
+            count++
             accumulator -= FIXED_PHYSICS_DT
         }
         if (count == 0 && clamped > 0f) {
             accumulator = 0f
             return floatArrayOf(clamped)
         }
-        return tmp.copyOf(count)
+        return FIXED_STEP_ARRAYS[count]
     }
 
     fun applySpringImpulse(sx: Float, sy: Float, tilt: Float = 0f) {

@@ -19,6 +19,12 @@ internal class OverlayHudRenderer(
     private val activePillsBuilder = StringBuilder(48)
     private val hudScoreBuilder = StringBuilder(16)
     private val hudStatsBuilder = StringBuilder(40)
+    private val hudRect = RectF()
+    private val hudPauseRect = RectF()
+    private val hudMuteRect = RectF()
+    private val hudLeftPadRect = RectF()
+    private val hudRightPadRect = RectF()
+    private val hudDashPadRect = RectF()
 
     companion object {
         private val HERO_ACTIONS = arrayOf(
@@ -41,6 +47,7 @@ internal class OverlayHudRenderer(
             Triple(ThemeMode.CLASSIC, "CLASSIC", UiAction.SET_THEME_CLASSIC),
             Triple(ThemeMode.WINTER, "WINTER", UiAction.SET_THEME_WINTER),
             Triple(ThemeMode.CHRISTMAS, "XMAS", UiAction.SET_THEME_CHRISTMAS),
+            Triple(ThemeMode.NEON, "NEON", UiAction.SET_THEME_NEON),
         )
         private val TOD_OPTIONS = arrayOf(
             TimeOfDayMode.AUTO to UiAction.SET_TOD_AUTO,
@@ -544,24 +551,31 @@ internal class OverlayHudRenderer(
         val leftX = frame.leftX
         val displayPaint = ui.displayPaint
 
-        // Section 0: Seasonal Theme (CLASSIC / WINTER / XMAS)
+        // Section 0: World Theme (CLASSIC / WINTER / XMAS / NEON)
         var curY = topY + 56f * dp
         displayPaint.textAlign = Paint.Align.LEFT
         displayPaint.textSize = 8.2f * dp
         displayPaint.color = 0xFFFFE05C.toInt()
-        c.drawText(if (lang == AppLang.RO) "TEMA SEZONIERA" else "SEASONAL THEME", leftX, curY, displayPaint)
+        c.drawText(if (lang == AppLang.RO) "TEMA LUME" else "WORLD THEME", leftX, curY, displayPaint)
         curY += 7f * dp
-        val themeW = (innerW - 12f * dp) / 3f
+        val themeGap = 5f * dp
+        val themeCount = THEME_OPTIONS.size
+        val themeW = (innerW - themeGap * (themeCount - 1)) / themeCount.toFloat()
         for (i in THEME_OPTIONS.indices) {
             val (mode, label, act) = THEME_OPTIONS[i]
-            val r = RectF(leftX + i * (themeW + 6f * dp), curY, leftX + i * (themeW + 6f * dp) + themeW, curY + 30f * dp)
+            val rx = leftX + i * (themeW + themeGap)
+            val r = RectF(rx, curY, rx + themeW, curY + 30f * dp)
             val icon = when (mode) {
                 ThemeMode.CLASSIC -> PixelSprites.UiIcon.SUN
                 ThemeMode.WINTER -> PixelSprites.UiIcon.SNOW
                 ThemeMode.CHRISTMAS -> PixelSprites.UiIcon.TREE
                 ThemeMode.NEON -> PixelSprites.UiIcon.STORM
             }
-            val accent = if (mode == ThemeMode.CHRISTMAS) 0xFF78F0A8.toInt() else 0xFFFFE05C.toInt()
+            val accent = when (mode) {
+                ThemeMode.CHRISTMAS -> 0xFF78F0A8.toInt()
+                ThemeMode.NEON -> 0xFF58F8FF.toInt()
+                else -> 0xFFFFE05C.toInt()
+            }
             val selected = engine.themeMode == mode
             ui.drawModePill(c, r, label, selected, dp, icon = icon, accentColor = accent)
             ui.buttons.add(
@@ -793,7 +807,7 @@ internal class OverlayHudRenderer(
         } else {
             (1f - engine.dashCooldown / engine.dashMaxCooldown.coerceAtLeast(0.1f)).coerceIn(0f, 1f)
         }
-        val dashRect = RectF(hudLeft, dashRowY, hudLeft + dashPipW, dashRowY + dashPipH)
+        val dashRect = hudRect.apply { set(hudLeft, dashRowY, hudLeft + dashPipW, dashRowY + dashPipH) }
         ui.drawBorderedRect(
             c,
             dashRect,
@@ -837,7 +851,7 @@ internal class OverlayHudRenderer(
 
         // v8.0 Compact Flow Overdrive Gauge right beside Dash pip
         val flowW = 62f * dp
-        val flowRect = RectF(afterDashX, dashRowY, afterDashX + flowW, dashRowY + dashPipH)
+        val flowRect = hudRect.apply { set(afterDashX, dashRowY, afterDashX + flowW, dashRowY + dashPipH) }
         val flowActive = engine.flowOverdriveTimer > 0f
         val flowFrac = (engine.flowMeter / GameEngine.FLOW_MAX).coerceIn(0f, 1f)
         ui.drawBorderedRect(
@@ -874,7 +888,7 @@ internal class OverlayHudRenderer(
 
         if (engine.mode == GameMode.ODYSSEY && engine.odysseyStage > 0) {
             val stgW = 74f * dp
-            val stgRect = RectF(afterDashX, dashRowY, afterDashX + stgW, dashRowY + dashPipH)
+            val stgRect = hudRect.apply { set(afterDashX, dashRowY, afterDashX + stgW, dashRowY + dashPipH) }
             val stgBorder = if (engine.odysseyRemix) 0xFFFF68D8.toInt() else 0xFFFFE05C.toInt()
             ui.drawBorderedRect(c, stgRect, 0xD8141830.toInt(), stgBorder, 1.5f * dp)
             val remixTag = if (engine.odysseyRemix) "+" else ""
@@ -921,7 +935,7 @@ internal class OverlayHudRenderer(
                 val tag = relicShortTag(relic)
                 val pw = 38f * dp
                 if (rx + pw > maxTrayRight && i > 0) break
-                val rRect = RectF(rx, hudBottomLeftY, rx + pw, hudBottomLeftY + pillH)
+                val rRect = hudRect.apply { set(rx, hudBottomLeftY, rx + pw, hudBottomLeftY + pillH) }
                 ui.drawBorderedRect(c, rRect, 0xD812162A.toInt(), relic.accentColor, 1.3f * dp)
                 paint.color = relic.accentColor
                 c.drawRect(rRect.left + 3f * dp, rRect.top + 4f * dp, rRect.left + 7f * dp, rRect.bottom - 4f * dp, paint)
@@ -942,7 +956,7 @@ internal class OverlayHudRenderer(
             }
             if (totalRelics > maxShown) {
                 val extraW = 24f * dp
-                val extraRect = RectF(rx, hudBottomLeftY, rx + extraW, hudBottomLeftY + pillH)
+                val extraRect = hudRect.apply { set(rx, hudBottomLeftY, rx + extraW, hudBottomLeftY + pillH) }
                 ui.drawBorderedRect(c, extraRect, 0xD812162A.toInt(), 0xFFFFE05C.toInt(), 1.3f * dp)
                 ui.drawFittedText(
                     c = c,
@@ -969,7 +983,8 @@ internal class OverlayHudRenderer(
             val cbH = 26f * dp
             val cbX = hudRight - cbW
             val cbY = hudRightNextY
-            ui.drawBorderedRect(c, RectF(cbX, cbY, cbX + cbW, cbY + cbH), 0xE0141830.toInt(), 0xFFFFE05C.toInt(), 2f * dp)
+            hudRect.set(cbX, cbY, cbX + cbW, cbY + cbH)
+            ui.drawBorderedRect(c, hudRect, 0xE0141830.toInt(), 0xFFFFE05C.toInt(), 2f * dp)
             val fillFrac = (engine.comboTimer / 3.2f).coerceIn(0f, 1f)
             paint.color = 0xFF0A0C18.toInt()
             c.drawRect(cbX + 3f * dp, cbY + cbH - 6f * dp, cbX + cbW - 3f * dp, cbY + cbH - 2.5f * dp, paint)
@@ -1001,7 +1016,8 @@ internal class OverlayHudRenderer(
             val gY = hudRightNextY
             val gBg = if (ahead) 0xE0102A20.toInt() else 0xE02A121C.toInt()
             val gCol = if (ahead) 0xFF78F0A8.toInt() else 0xFFFF6878.toInt()
-            ui.drawBorderedRect(c, RectF(gX, gY, gX + gW, gY + gH), gBg, gCol, 1.6f * dp)
+            hudRect.set(gX, gY, gX + gW, gY + gH)
+            ui.drawBorderedRect(c, hudRect, gBg, gCol, 1.6f * dp)
             ui.drawFittedText(
                 c = c,
                 text = splitText,
@@ -1028,7 +1044,8 @@ internal class OverlayHudRenderer(
             val beaten = engine.challengeBeaten
             val chBorder = if (beaten) 0xFF78F0A8.toInt() else 0xFFFFE05C.toInt()
             val chBg = if (beaten) 0xE6102A20.toInt() else 0xE6141830.toInt()
-            ui.drawBorderedRect(c, RectF(chX, chY, chX + chW, chY + chH), chBg, chBorder, 1.8f * dp)
+            hudRect.set(chX, chY, chX + chW, chY + chH)
+            ui.drawBorderedRect(c, hudRect, chBg, chBorder, 1.8f * dp)
             if (!beaten) {
                 val prog = (engine.score / ch.targetScore.coerceAtLeast(1)).coerceIn(0f, 1f)
                 paint.color = 0xFF0A0C18.toInt()
@@ -1068,9 +1085,10 @@ internal class OverlayHudRenderer(
             val bossH = 26f * dp
             val bossX = hudCx - bossW / 2f
             val bossY = if (bossInlineTop) topSafe + 4f * dp else bannerTopY
+            hudRect.set(bossX, bossY, bossX + bossW, bossY + bossH)
             ui.drawBorderedRect(
                 c,
-                RectF(bossX, bossY, bossX + bossW, bossY + bossH),
+                hudRect,
                 0xE6121526.toInt(),
                 if (boss.enraged || boss.kind == BossKind.OMEGA_ECLIPSE) 0xFFFF38C8.toInt() else 0xFFFF5068.toInt(),
                 2f * dp,
@@ -1132,7 +1150,8 @@ internal class OverlayHudRenderer(
             val wY = bannerTopY
             val wCol = if (isTailwind) 0xFF58F0FF.toInt() else 0xFFFF9848.toInt()
             val wBg = if (isTailwind) 0xE2102438.toInt() else 0xE22E1810.toInt()
-            ui.drawBorderedRect(c, RectF(wX, wY, wX + wW, wY + wH), wBg, wCol, 1.8f * dp)
+            hudRect.set(wX, wY, wX + wW, wY + wH)
+            ui.drawBorderedRect(c, hudRect, wBg, wCol, 1.8f * dp)
             ui.drawFittedText(
                 c = c,
                 text = windLabel,
@@ -1156,7 +1175,8 @@ internal class OverlayHudRenderer(
                 val bH = 28f * dp
                 val bX = hudCx - bW / 2f
                 val bY = bannerTopY
-                ui.drawBorderedRect(c, RectF(bX, bY, bX + bW, bY + bH), 0xE6121526.toInt(), engine.bannerColor, 2f * dp)
+                hudRect.set(bX, bY, bX + bW, bY + bH)
+                ui.drawBorderedRect(c, hudRect, 0xE6121526.toInt(), engine.bannerColor, 2f * dp)
                 ui.drawFittedText(
                     c = c,
                     text = bTxt,
@@ -1174,8 +1194,8 @@ internal class OverlayHudRenderer(
         }
 
         // Top-right Pause & Audio buttons with crisp 8-bit pixel icons!
-        val pauseRect = RectF(hudRight - 40f * dp, topSafe, hudRight, topSafe + 38f * dp)
-        val muteRect = RectF(hudRight - 86f * dp, topSafe, hudRight - 46f * dp, topSafe + 38f * dp)
+        val pauseRect = hudPauseRect.apply { set(hudRight - 40f * dp, topSafe, hudRight, topSafe + 38f * dp) }
+        val muteRect = hudMuteRect.apply { set(hudRight - 86f * dp, topSafe, hudRight - 46f * dp, topSafe + 38f * dp) }
         ui.drawPixelButtonSecondary(c, pauseRect, "", 11f * dp, dp, icon = PixelSprites.UiIcon.PAUSE)
         ui.drawPixelButtonSecondary(
             c,
@@ -1207,8 +1227,8 @@ internal class OverlayHudRenderer(
             val padY = vh - bottomSafe - padH
             val leftPadX = leftSafe + 6f * dp
             val rightPadX = vw - rightSafe - 6f * dp - padW
-            val leftRect = RectF(leftPadX, padY, leftPadX + padW, padY + padH)
-            val rightRect = RectF(rightPadX, padY, rightPadX + padW, padY + padH)
+            val leftRect = hudLeftPadRect.apply { set(leftPadX, padY, leftPadX + padW, padY + padH) }
+            val rightRect = hudRightPadRect.apply { set(rightPadX, padY, rightPadX + padW, padY + padH) }
             val duckRect = if (leftHanded) rightRect else leftRect
             val jumpRect = if (leftHanded) leftRect else rightRect
 
@@ -1227,7 +1247,7 @@ internal class OverlayHudRenderer(
             val dashBtnX = if (leftHanded) jumpRect.left else jumpRect.right - dashBtnW
             val dashBtnY = (jumpRect.top - dashBtnH - (if (isLandscape) 8f else 10f) * dp)
                 .coerceAtLeast(topSafe + 48f * dp)
-            val dashBtnRect = RectF(dashBtnX, dashBtnY, dashBtnX + dashBtnW, dashBtnY + dashBtnH)
+            val dashBtnRect = hudDashPadRect.apply { set(dashBtnX, dashBtnY, dashBtnX + dashBtnW, dashBtnY + dashBtnH) }
             val dashBtnAlpha = if (dashReady) (if (isLandscape) 185 else 230) else (if (isLandscape) 125 else 155)
             val dashBtnLabel = Strings.dashBtn(lang)
             ui.drawPixelButtonSecondary(

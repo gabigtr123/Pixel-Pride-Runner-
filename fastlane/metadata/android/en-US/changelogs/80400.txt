@@ -1,0 +1,3 @@
+- Neon Overdrive Mode on Android: Switch to NEON in the Weather & Theme modal for synthwave 4-plane parallax, electric cyan ground rail, Cyber Skyway synthwave music & Neon Run Cards.
+- Deep 120Hz Zero-GC Optimization: Eliminated per-frame PhysicsEngine FloatArray, IllustratedEffectsRenderer LinearGradient, and OverlayHudRenderer RectF allocations for even smoother 120Hz gameplay.
+- Refreshed README, GitHub Pages PWA & F-Droid store metadata for v8.4.0.

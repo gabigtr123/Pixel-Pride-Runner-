@@ -96,8 +96,10 @@ internal class ArtAssetStore(
             winterTheme: Boolean = false,
             christmasTheme: Boolean = false,
             odysseyStage: Int = 0,
+            neonTheme: Boolean = false,
         ): String {
             if (christmasTheme || winterTheme) return "winter"
+            if (neonTheme) return "neon"
 
             val worldIdx = if (odysseyStage in 1..8) {
                 odysseyStage - 1

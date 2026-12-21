@@ -1,1 +1,1 @@
-Fast-paced 8-bit endless runner with 6 heroes, Hero Creator, pets & bosses.
+16-bit parallax runner with 8 heroes, 8 bosses, Neon Mode & Home Widgets.
