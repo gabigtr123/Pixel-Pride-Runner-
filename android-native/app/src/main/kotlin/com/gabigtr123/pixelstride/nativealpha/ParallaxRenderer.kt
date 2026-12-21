@@ -144,10 +144,154 @@ internal class ParallaxRenderer(
         return biome
     }
 
+    private fun tileHash(index: Int, salt: Int): Float {
+        var n = (index xor (salt * 374761393)) * 668265263
+        n = n xor (n ushr 13)
+        n *= 1274126177
+        n = n xor (n ushr 16)
+        return (n ushr 1).toFloat() / 2147483648f
+    }
+
+    private fun drawTracksideParallaxProps(
+        c: Canvas,
+        engine: GameEngine,
+        backdropKey: String,
+        worldLeft: Float,
+        worldRight: Float,
+        groundY: Float,
+    ) {
+        val nearScroll = engine.scrollX * 0.52f
+        val cellW = 84f
+        val first = floor((worldLeft + nearScroll) / cellW).toInt() - 1
+        val last = ceil((worldRight + nearScroll) / cellW).toInt() + 1
+        val christmas = engine.christmasTheme
+
+        for (i in first..last) {
+            val r1 = tileHash(i, 701)
+            val r2 = tileHash(i, 709)
+            val x = (i * cellW - nearScroll).roundToInt().toFloat()
+            when {
+                backdropKey == "highlands" || backdropKey == "dawn" -> {
+                    if (r1 < 0.38f) {
+                        paint.color = 0xFF241816.toInt()
+                        c.drawRect(x + 10f, groundY - 10f, x + 12f, groundY, paint)
+                        c.drawRect(x + 28f, groundY - 10f, x + 30f, groundY, paint)
+                        c.drawRect(x + 46f, groundY - 10f, x + 48f, groundY, paint)
+                        paint.color = 0xFF4E3226.toInt()
+                        c.drawRect(x + 8f, groundY - 8f, x + 50f, groundY - 6f, paint)
+                        c.drawRect(x + 8f, groundY - 4f, x + 50f, groundY - 2f, paint)
+                    } else if (r1 < 0.75f) {
+                        val bw = 18f + (r2 * 14f).roundToInt()
+                        paint.color = 0xFF1A3C2C.toInt()
+                        c.drawRect(x + 16f, groundY - 7f, x + 16f + bw, groundY, paint)
+                        c.drawRect(x + 19f, groundY - 10f, x + 13f + bw, groundY - 6f, paint)
+                        paint.color = 0xFF2E6844.toInt()
+                        c.drawRect(x + 19f, groundY - 9f, x + 11f + bw, groundY - 7f, paint)
+                        paint.color = if (backdropKey == "dawn") 0xFFFFB8D8.toInt() else 0xFFFFE868.toInt()
+                        c.drawRect(x + 22f, groundY - 6f, x + 24f, groundY - 5f, paint)
+                        c.drawRect(x + 22f + (bw * 0.42f).roundToInt(), groundY - 8f, x + 24f + (bw * 0.42f).roundToInt(), groundY - 7f, paint)
+                    } else {
+                        paint.color = 0xFF241818.toInt()
+                        c.drawRect(x + 34f, groundY - 18f, x + 36f, groundY, paint)
+                        c.drawRect(x + 34f, groundY - 18f, x + 40f, groundY - 16f, paint)
+                        paint.color = if (engine.nightFactor() > 0.25f) 0xFFFFE478.toInt() else 0xFFD8B464.toInt()
+                        c.drawRect(x + 38f, groundY - 16f, x + 41f, groundY - 13f, paint)
+                    }
+                }
+                backdropKey == "canyon" -> {
+                    paint.color = 0xFF4C221E.toInt()
+                    if (r1 < 0.48f) {
+                        val cx = x + 32f
+                        val ch = 14f + (r2 * 7f).roundToInt()
+                        c.drawRect(cx, groundY - ch, cx + 4f, groundY, paint)
+                        c.drawRect(cx - 4f, groundY - ch + 5f, cx, groundY - ch + 7f, paint)
+                        c.drawRect(cx - 4f, groundY - ch + 2f, cx - 2f, groundY - ch + 6f, paint)
+                        c.drawRect(cx + 4f, groundY - ch + 6f, cx + 8f, groundY - ch + 8f, paint)
+                        c.drawRect(cx + 6f, groundY - ch + 3f, cx + 8f, groundY - ch + 7f, paint)
+                    } else {
+                        c.drawRect(x + 18f, groundY - 7f, x + 38f, groundY, paint)
+                        c.drawRect(x + 22f, groundY - 10f, x + 33f, groundY - 7f, paint)
+                    }
+                }
+                backdropKey == "starlight" -> {
+                    paint.color = 0xFF121830.toInt()
+                    for (p in 0 until 4) {
+                        c.drawRect(x + 10f + p * 10f, groundY - 9f, x + 12f + p * 10f, groundY, paint)
+                    }
+                    c.drawRect(x + 8f, groundY - 7f, x + 44f, groundY - 5f, paint)
+                    if (r1 > 0.48f) {
+                        c.drawRect(x + 56f, groundY - 20f, x + 58f, groundY, paint)
+                        c.drawRect(x + 53f, groundY - 21f, x + 61f, groundY - 19f, paint)
+                        paint.color = 0xFFFFE484.toInt()
+                        c.drawRect(x + 55f, groundY - 19f, x + 59f, groundY - 16f, paint)
+                    }
+                }
+                backdropKey == "winter" || christmas -> {
+                    paint.color = 0xFF8EB8DC.toInt()
+                    c.drawRect(x + 12f, groundY - 5f, x + 38f, groundY, paint)
+                    paint.color = 0xFFE8F6FF.toInt()
+                    c.drawRect(x + 15f, groundY - 7f, x + 35f, groundY - 4f, paint)
+                    if (r1 > 0.5f) {
+                        paint.color = if (christmas) 0xFFD83044.toInt() else 0xFF3C5472.toInt()
+                        c.drawRect(x + 52f, groundY - 16f, x + 54f, groundY, paint)
+                        paint.color = 0xFFFFE878.toInt()
+                        c.drawRect(x + 51f, groundY - 18f, x + 55f, groundY - 15f, paint)
+                    }
+                }
+                backdropKey == "volcanic" -> {
+                    paint.color = 0xFF1E0A12.toInt()
+                    c.drawRect(x + 16f, groundY - 9f, x + 34f, groundY, paint)
+                    c.drawRect(x + 21f, groundY - 13f, x + 30f, groundY - 9f, paint)
+                    if (r1 > 0.52f) {
+                        paint.color = 0xFFFF7828.toInt()
+                        c.drawRect(x + 24f, groundY - 7f, x + 26f, groundY - 2f, paint)
+                    }
+                }
+                backdropKey == "neon" -> {
+                    paint.color = 0xFF180936.toInt()
+                    c.drawRect(x + 8f, groundY - 9f, x + 11f, groundY, paint)
+                    c.drawRect(x + 52f, groundY - 9f, x + 55f, groundY, paint)
+                    c.drawRect(x + 6f, groundY - 7f, x + 58f, groundY - 5f, paint)
+                    val on = ((engine.elapsed * 5f).toInt() + i) % 2 == 0
+                    paint.color = if (on) 0xFF00F5FF.toInt() else 0xFFFF2E97.toInt()
+                    c.drawRect(x + 8f, groundY - 10f, x + 11f, groundY - 8f, paint)
+                    c.drawRect(x + 52f, groundY - 10f, x + 55f, groundY - 8f, paint)
+                }
+                backdropKey == "atlantis" -> {
+                    val sway = (sin((engine.elapsed * 2.4f + i).toDouble()) * 2.0).roundToInt().toFloat()
+                    paint.color = 0xFF0F4A5C.toInt()
+                    c.drawRect(x + 22f, groundY - 7f, x + 25f, groundY, paint)
+                    c.drawRect(x + 22f + sway, groundY - 15f, x + 25f + sway, groundY - 7f, paint)
+                    c.drawRect(x + 22f + sway * 2f, groundY - 21f, x + 24f + sway * 2f, groundY - 15f, paint)
+                    if (r1 > 0.5f) {
+                        paint.color = 0xFF58F8E8.toInt()
+                        c.drawRect(x + 48f, groundY - 4f, x + 54f, groundY - 2f, paint)
+                    }
+                }
+                backdropKey == "clockwork" -> {
+                    paint.color = 0xFF3E2416.toInt()
+                    c.drawRect(x + 10f, groundY - 8f, x + 54f, groundY - 5f, paint)
+                    c.drawRect(x + 14f, groundY - 8f, x + 17f, groundY, paint)
+                    c.drawRect(x + 44f, groundY - 8f, x + 47f, groundY, paint)
+                    paint.color = 0xFFC89242.toInt()
+                    c.drawRect(x + 10f, groundY - 8f, x + 54f, groundY - 7f, paint)
+                }
+                else -> {
+                    val bob = (sin((engine.elapsed * 2.8f + i).toDouble()) * 2.0).roundToInt().toFloat()
+                    paint.color = 0xFF4C2888.toInt()
+                    c.drawRect(x + 26f, groundY - 13f + bob, x + 32f, groundY - 4f + bob, paint)
+                    paint.color = 0xFF78F0FF.toInt()
+                    c.drawRect(x + 28f, groundY - 15f + bob, x + 30f, groundY - 4f + bob, paint)
+                }
+            }
+        }
+    }
+
     private fun drawSeamlessArtBackdrop(
         c: Canvas,
         engine: GameEngine,
         biome: MutableBiomePalette,
+        backdropKey: String,
         bmp: Bitmap,
         worldLeft: Float,
         worldTop: Float,
@@ -167,7 +311,8 @@ internal class ParallaxRenderer(
         val drawH = max(spanH, 232f)
         val drawW = (drawH * aspect).roundToInt().toFloat().coerceAtLeast(1f)
         val drawY = groundY - drawH
-        val scroll = engine.scrollX * 0.14f
+        // True non-mirrored seamless panorama scrolling at 0.10x (zero Rorschach mirror seams!)
+        val scroll = engine.scrollX * 0.10f
         val firstTile = floor((left + scroll) / drawW).toInt() - 1
         val lastTile = ceil((right + scroll) / drawW).toInt() + 1
 
@@ -176,18 +321,8 @@ internal class ParallaxRenderer(
 
         for (t in firstTile..lastTile) {
             val x = (t * drawW - scroll).roundToInt().toFloat()
-            val mirrored = ((t % 2) + 2) % 2 == 1
-            if (mirrored) {
-                c.save()
-                c.translate(x + drawW, drawY)
-                c.scale(-1f, 1f)
-                backdropDst.set(0f, 0f, drawW + 1f, drawH)
-                c.drawBitmap(bmp, null, backdropDst, backdropPaint)
-                c.restore()
-            } else {
-                backdropDst.set(x, drawY, x + drawW + 1f, drawY + drawH)
-                c.drawBitmap(bmp, null, backdropDst, backdropPaint)
-            }
+            backdropDst.set(x, drawY, x + drawW + 1f, drawY + drawH)
+            c.drawBitmap(bmp, null, backdropDst, backdropPaint)
         }
 
         // Smooth Day/Night atmospheric tinting (skip for vivid Christmas theme)
@@ -198,20 +333,23 @@ internal class ParallaxRenderer(
             c.drawRect(left, top, right, groundY, paint)
         }
 
+        // Fast 0.52x trackside silhouette props right behind groundY for true multi-plane parallax depth
+        drawTracksideParallaxProps(c, engine, backdropKey, left, right, groundY)
+
         // Subtle horizon contrast scrim right above groundY so sprites & hazards stay razor-sharp
         if (lastScrimGroundY != groundY) {
             lastScrimGroundY = groundY
             scrimPaint.shader = LinearGradient(
                 0f,
-                groundY - 58f,
+                groundY - 40f,
                 0f,
                 groundY,
                 0x00080C1C,
-                0x61080C1C,
+                0x4A080C1C,
                 Shader.TileMode.CLAMP,
             )
         }
-        c.drawRect(left, groundY - 58f, right, groundY, scrimPaint)
+        c.drawRect(left, groundY - 40f, right, groundY, scrimPaint)
 
         c.restore()
     }
@@ -239,7 +377,7 @@ internal class ParallaxRenderer(
         )
         val backdropBmp = artAssets?.getBackdrop(backdropKey)
         if (backdropBmp != null && !backdropBmp.isRecycled && backdropBmp.width > 0 && backdropBmp.height > 0) {
-            drawSeamlessArtBackdrop(c, engine, biome, backdropBmp, worldLeft, worldTop, worldRight, groundY)
+            drawSeamlessArtBackdrop(c, engine, biome, backdropKey, backdropBmp, worldLeft, worldTop, worldRight, groundY)
             return
         }
 

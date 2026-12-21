@@ -40,7 +40,7 @@ internal class WorldRenderer(
     private val brickCacheShaders = arrayOfNulls<BitmapShader>(BRICK_CACHE_SIZE)
     private var brickCacheCount = 0
     private var brickCacheNextEvict = 0
-    private val brickScratchPixels = IntArray(16 * 26)
+    private val brickScratchPixels = IntArray(32 * 32)
 
     companion object {
         private const val BRICK_CACHE_SIZE = 16
@@ -192,35 +192,63 @@ internal class WorldRenderer(
         val paint = ui.paint
         val groundY = engine.groundY
 
-        // 7. Exact v3.0.3 16px NES Checkerboard/Brick Ground Masonry + Grass Overhang + Weather-Reactive Puddles/Trickles
-        paint.color = 0xFF121526.toInt()
+        // 7. Rich 32x32 Shaded Stratified Masonry Ground + Swaying Grass Blades + Under-Lip AO Shadow
+        paint.color = 0xFF101424.toInt()
         c.drawRect(worldLeft, groundY - 1f, worldRight, groundY + 1f, paint)
         paint.color = if (isSnow) 0xFFF4FAFF.toInt() else biome.grassTop
         c.drawRect(worldLeft, groundY + 1f, worldRight, groundY + 6f, paint)
-        paint.color = if (isSnow) 0xFFA8DCF8.toInt() else biome.grassTrim
+        // Sunlit specular top rim
+        paint.color = if (isSnow) 0xFFFFFFFF.toInt() else Color.argb(86, 255, 255, 225)
+        c.drawRect(worldLeft, groundY + 1f, worldRight, groundY + 2f, paint)
+        paint.color = if (isSnow) 0xFF9AD4F6.toInt() else biome.grassTrim
         c.drawRect(worldLeft, groundY + 6f, worldRight, groundY + 9f, paint)
         paint.color = biome.dirtMain
-        c.drawRect(worldLeft, groundY + 9f, worldRight, groundY + 14f, paint)
+        c.drawRect(worldLeft, groundY + 9f, worldRight, groundY + 13f, paint)
 
         val tileSize = 16f
+        val patternTile = 32f
         val scrollOffset = -floor(((engine.scrollX % tileSize) + tileSize) % tileSize)
+        val patternScrollOffset = -floor(((engine.scrollX % patternTile) + patternTile) % patternTile)
         val startTileX = floor(worldLeft / tileSize) * tileSize + scrollOffset
+        val startPatternX = floor(worldLeft / patternTile) * patternTile + patternScrollOffset
         val baseTileIndex = floor((engine.scrollX + startTileX) / tileSize).toInt()
 
-        // Single BitmapShader drawRect replaces ~880 underground brick JNI drawRect calls/frame!
+        // Single 32x32 shaded stratified masonry BitmapShader drawRect!
         val bShader = ensureBrickShader(biome.dirtMain, biome.dirtDark, biome.dirtAccent)
-        brickMatrix.setTranslate(startTileX, groundY + 14f)
+        brickMatrix.setTranslate(startPatternX, groundY + 12f)
         bShader.setLocalMatrix(brickMatrix)
-        c.drawRect(worldLeft, groundY + 14f, worldRight, worldBottom, brickPaint)
+        c.drawRect(worldLeft, groundY + 12f, worldRight, worldBottom, brickPaint)
 
+        // Under-lip ambient occlusion shadow grounding the turf rim
+        paint.color = Color.argb(122, 8, 10, 22)
+        c.drawRect(worldLeft, groundY + 9f, worldRight, groundY + 12f, paint)
+
+        val windLean = when {
+            engine.windActiveTimer > 0f -> if (engine.windDirection > 0) 1f else -1f
+            sin(engine.elapsed * 3.2f) > 0.2f -> 1f
+            else -> 0f
+        }
         var tx = startTileX - tileSize
         var tIdx = -1
         while (tx < worldRight + tileSize) {
             val worldTile = baseTileIndex + tIdx
-            // Grass / snow overhang notches
+            val hTile = (((worldTile * 37) % 13) + 13) % 13
+            // Animated swaying grass blades / snow tufts
+            if (hTile % 2 == 0) {
+                paint.color = if (isSnow) 0xFFFFFFFF.toInt() else biome.grassTop
+                val bx = tx + 3f + (hTile % 9)
+                c.drawRect(bx, groundY - 2f, bx + 1f, groundY, paint)
+                c.drawRect(bx + windLean, groundY - 3f, bx + windLean + 1f, groundY - 2f, paint)
+                if (hTile % 4 == 0) {
+                    c.drawRect(bx + 3f, groundY - 2f, bx + 4f, groundY, paint)
+                }
+            }
+            // Organic turf overhang notches + shadow
+            paint.color = Color.argb(105, 8, 10, 22)
+            c.drawRect(tx + 3f, groundY + 11f, tx + 8f, groundY + 13f, paint)
             paint.color = if (isSnow) 0xFFC4E8FF.toInt() else biome.grassTrim
-            c.drawRect(tx + 4f, groundY + 9f, tx + 8f, groundY + 11f, paint)
-            c.drawRect(tx + 12f, groundY + 9f, tx + 14f, groundY + 12f, paint)
+            c.drawRect(tx + 3f, groundY + 9f, tx + 8f, groundY + 11f, paint)
+            c.drawRect(tx + 11f, groundY + 9f, tx + 14f, groundY + (if (hTile % 3 == 0) 13f else 11f), paint)
 
             // Rain / Storm: glistening puddles + animated splash crowns + underground water trickles
             if (isWet) {
@@ -1302,27 +1330,29 @@ internal class WorldRenderer(
         val paint = ui.paint
         val groundY = engine.groundY
         val spanW = (worldRight - worldLeft).coerceAtLeast(80f)
-        val spanY = (groundY - worldTop - 14f).coerceAtLeast(60f)
-        val isActive = engine.windActiveTimer > 0f
-        val count = if (isActive) 22 else 9
-        val speed = if (isActive) 340f else 110f
-        val baseAlpha = if (isActive) 165 else 78
-        val streakLen = if (isActive) 26f else 12f
-        for (i in 0 until count) {
-            val rawX = i * 43f + dir * engine.elapsed * (speed + (i % 4) * 32f)
-            val wx = worldLeft + (((rawX % spanW) + spanW) % spanW)
-            val wy = worldTop + 12f + ((i * 31f + (i % 3) * 7f) % spanY)
-            val wxi = wx.roundToInt().toFloat()
-            val wyi = wy.roundToInt().toFloat()
-            val len = streakLen + (i % 3) * 8f
-            val col = when {
-                dir > 0 && i % 2 == 0 -> Color.argb(baseAlpha, 120, 248, 255)
-                dir > 0 -> Color.argb(baseAlpha, 120, 240, 168)
-                i % 2 == 0 -> Color.argb(baseAlpha, 255, 168, 88)
-                else -> Color.argb(baseAlpha, 255, 108, 128)
+        val spanY = (groundY - worldTop - 16f).coerceAtLeast(60f)
+        val strength = if (engine.windActiveTimer > 0f) 1f else 0.45f
+        for (i in 0 until 6) {
+            val cycleSpeed = 0.85f + (i % 3) * 0.25f
+            val phase = (engine.elapsed * cycleSpeed + i * 0.29f) % 1f
+            val env = sin(phase * PI.toFloat())
+            val alpha = (env * 64f * strength).toInt().coerceIn(0, 255)
+            if (alpha <= 6) continue
+
+            val wx = if (dir > 0) {
+                worldLeft - 20f + phase * (spanW + 40f)
+            } else {
+                worldRight + 20f - phase * (spanW + 40f)
             }
-            paint.color = col
-            c.drawRect(wxi, wyi, wxi + len, wyi + (if (isActive && i % 3 == 0) 2f else 1f), paint)
+            val wy = (worldTop + 26f + ((i * 31f) % spanY)).roundToInt().toFloat()
+            val len = 18f + (i % 3) * 10f
+            val x0 = minOf(wx, wx - dir * len).roundToInt().toFloat()
+            val x1 = maxOf(wx, wx - dir * len).roundToInt().toFloat()
+            paint.color = Color.argb(alpha, 232, 246, 255)
+            c.drawRect(x0, wy, x1, wy + 1f, paint)
+            paint.color = Color.argb((alpha * 1.35f).toInt().coerceIn(0, 255), 244, 248, 255)
+            val sx = wx.roundToInt().toFloat()
+            c.drawRect(sx, wy - 1f, sx + 2f, wy, paint)
         }
     }
 
@@ -1436,26 +1466,52 @@ internal class WorldRenderer(
         }
         val pixels = brickScratchPixels
         pixels.fill(dirtMain)
-        for (rowIdx in 0 until 2) {
-            val baseY = rowIdx * 13
-            val stagger = if (rowIdx == 0) 8 else 0
-            val horizOff = baseY * 16
-            // Horizontal mortar line (15px wide)
-            for (x in 0 until 15) pixels[horizOff + x] = dirtDark
-            // Vertical mortar line (13px tall)
-            for (y in baseY until baseY + 13) pixels[y * 16 + stagger] = dirtDark
-            // 4x2 stone highlight
-            val ax = (stagger + 2) % 16
-            val hiOff1 = (baseY + 2) * 16
-            val hiOff2 = (baseY + 3) * 16
-            for (dx in 0 until 4) {
-                val px = (ax + dx) % 16
-                pixels[hiOff1 + px] = dirtAccent
-                pixels[hiOff2 + px] = dirtAccent
+        fun blendDark(col: Int, factor: Float): Int {
+            val r = (Color.red(col) * factor).toInt().coerceIn(0, 255)
+            val g = (Color.green(col) * factor).toInt().coerceIn(0, 255)
+            val b = (Color.blue(col) * factor).toInt().coerceIn(0, 255)
+            return Color.argb(255, r, g, b)
+        }
+        fun fillBlock(x0: Int, y0: Int, w: Int, h: Int, col: Int) {
+            for (y in y0 until (y0 + h).coerceAtMost(32)) {
+                val rowOff = y * 32
+                for (x in x0 until (x0 + w).coerceAtMost(32)) {
+                    pixels[rowOff + x] = col
+                }
             }
         }
-        val bmp = Bitmap.createBitmap(16, 26, Bitmap.Config.ARGB_8888)
-        bmp.setPixels(pixels, 0, 16, 0, 0, 16, 26)
+        val shadedMain = blendDark(dirtMain, 0.88f)
+        val underShadow = blendDark(dirtMain, 0.74f)
+        // Checkerboard subtle tone variation between alternating blocks
+        fillBlock(0, 16, 16, 16, shadedMain)
+        fillBlock(16, 0, 16, 16, shadedMain)
+
+        // Row 0 mortar & bevel highlights (y=0..15)
+        fillBlock(0, 0, 32, 1, dirtDark)
+        fillBlock(15, 0, 1, 16, dirtDark)
+        fillBlock(31, 0, 1, 16, dirtDark)
+        fillBlock(2, 2, 10, 2, dirtAccent)
+        fillBlock(2, 4, 2, 4, dirtAccent)
+        fillBlock(18, 2, 9, 2, dirtAccent)
+        fillBlock(22, 9, 3, 2, dirtAccent)
+        fillBlock(1, 14, 14, 2, underShadow)
+        fillBlock(17, 14, 14, 2, underShadow)
+
+        // Row 1 mortar & bevel highlights (staggered, y=16..31)
+        fillBlock(0, 16, 32, 1, dirtDark)
+        fillBlock(7, 16, 1, 16, dirtDark)
+        fillBlock(23, 16, 1, 16, dirtDark)
+        fillBlock(10, 18, 10, 2, dirtAccent)
+        fillBlock(10, 20, 2, 4, dirtAccent)
+        fillBlock(26, 18, 5, 2, dirtAccent)
+        fillBlock(1, 18, 4, 2, dirtAccent)
+        fillBlock(14, 25, 3, 2, dirtAccent)
+        fillBlock(0, 30, 7, 2, underShadow)
+        fillBlock(9, 30, 14, 2, underShadow)
+        fillBlock(25, 30, 7, 2, underShadow)
+
+        val bmp = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+        bmp.setPixels(pixels, 0, 32, 0, 0, 32, 32)
         val shader = BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
         val slot = if (brickCacheCount < BRICK_CACHE_SIZE) {
             brickCacheCount++

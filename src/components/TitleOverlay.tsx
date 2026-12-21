@@ -249,7 +249,7 @@ export function TitleOverlay({
                   e.currentTarget.blur();
                   onSelectJukeboxTrack(e.target.value as MusicTrackId);
                 }}
-                className="bg-transparent font-pixel-ui text-[10px] text-[#FFE89C] focus:outline-none cursor-pointer max-w-[108px] sm:max-w-[140px]"
+                className="bg-transparent font-pixel-ui text-[10px] text-[#FFE89C] focus:outline-none cursor-pointer max-w-[128px] sm:max-w-[156px] pr-1"
               >
                 {JUKEBOX_TRACKS.map((t) => (
                   <option key={t.id} value={t.id} className="bg-[#0E1328] text-[#FFF9E8]">

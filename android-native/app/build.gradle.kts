@@ -10,8 +10,8 @@ android {
         applicationId = "com.gabigtr123.pixelstride"
         minSdk = 35
         targetSdk = 37
-        versionCode = 80000
-        versionName = "8.0.0"
+        versionCode = 80100
+        versionName = "8.1.0"
     }
 
     androidResources {

@@ -179,3 +179,44 @@ test('v8.0 Apex Flow Overdrive triggers at 100%, awards 1.5x score bonus, expose
   assert.equal(state.flowMeter, 0, 'Taking damage should reset Flow meter');
   assert.equal(state.flowOverdriveTimer, 0, 'Taking damage should end Flow Overdrive');
 });
+
+test('v8.1 Handcrafted rhythmic set-piece chunks spawn fair spaced multi-entity patterns', () => {
+  const rng = makeSeededRng(8101);
+  const state = createInitialState(0, 'playing', 'stride');
+  state.player.shieldActive = true;
+  state.runTime = 12;
+  state.hazardCooldown = 0.05;
+  state.platformCooldown = 999; // isolate hazard-chunk platform spawns
+
+  let sawChunkPlatform = false;
+  let sawMultiHazardChunk = false;
+
+  for (let frame = 0; frame < 600; frame++) {
+    state.player.invulnTimer = 2; // keep run alive across 10s of spawning
+    const prevPlatforms = state.platforms.length;
+    const prevHazards = state.hazards.length;
+    stepSimulation(state, 1 / 60, IDLE, rng);
+    if (state.platforms.length > prevPlatforms) {
+      sawChunkPlatform = true;
+    }
+    if (state.hazards.length - prevHazards >= 2) {
+      sawMultiHazardChunk = true;
+    }
+    // Verify newly spawned hazards maintain fair non-overlapping spacing
+    for (let i = 0; i < state.hazards.length; i++) {
+      for (let j = i + 1; j < state.hazards.length; j++) {
+        const a = state.hazards[i];
+        const b = state.hazards[j];
+        if (a.stomped || b.stomped || a.kind === 'swooper' || b.kind === 'swooper') continue;
+        const gap = Math.abs(a.x - b.x);
+        assert.ok(gap >= 36, `Ground hazards should never spawn stacked unfairly (gap=${gap})`);
+      }
+    }
+  }
+
+  assert.ok(
+    sawChunkPlatform || sawMultiHazardChunk,
+    'Expected at least one handcrafted rhythmic set-piece chunk during 10s of play',
+  );
+});
+

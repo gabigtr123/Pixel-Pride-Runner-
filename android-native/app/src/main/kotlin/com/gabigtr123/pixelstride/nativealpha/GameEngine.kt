@@ -2278,6 +2278,30 @@ class GameEngine(private val feedback: EngineFeedback) {
         comboTimer = COMBO_DURATION + (if (hasRelic(RelicId.COMBO_KEEPER)) COMBO_KEEPER_BONUS_SEC else 0f)
     }
 
+    private fun fairHazardSpawnX(minX: Float, minGapPx: Float = 76f): Float {
+        var x = minX
+        for (i in 0 until hazards.size) {
+            val h = hazards[i]
+            if (h.stomped) continue
+            val rightEdge = h.x + h.width
+            if (rightEdge + minGapPx > x) {
+                x = rightEdge + minGapPx
+            }
+        }
+        return x
+    }
+
+    private fun rightmostPlatformEnd(): Float {
+        var maxEnd = Float.NEGATIVE_INFINITY
+        for (i in 0 until platforms.size) {
+            val pl = platforms[i]
+            if (pl.collapsed) continue
+            val end = pl.x + pl.width
+            if (end > maxEnd) maxEnd = end
+        }
+        return maxEnd
+    }
+
     private fun spawnPlatform() {
         val allowRails = level >= 7 || zoneIndex == 8 || odysseyStage == 7
         val allowMoving = level >= 4 || zoneIndex == 3 || odysseyStage == 4 || odysseyStage >= 6
@@ -2304,7 +2328,7 @@ class GameEngine(private val feedback: EngineFeedback) {
             PlatformKind.ZIP_RAIL -> groundY - (74f + runRng.nextFloat() * 18f)
             else -> groundY - (48f + runRng.nextFloat() * 24f)
         }
-        val spawnX = worldWidth + 24f
+        val spawnX = maxOf(worldWidth + 24f, rightmostPlatformEnd() + 48f)
         val patrolAxis = if (kind == PlatformKind.MOVING && runRng.nextBoolean()) 1 else 0
         val patrolAmp = when {
             kind != PlatformKind.MOVING -> 0f
@@ -2363,6 +2387,112 @@ class GameEngine(private val feedback: EngineFeedback) {
     }
 
     private fun spawnHazard() {
+        val spawnX = fairHazardSpawnX(worldWidth + 24f, 78f)
+
+        // v8.1 Handcrafted Rhythmic Set-Piece Chunks (~34% of spawns after 6s) for engaging risk-reward flow
+        if (elapsed >= 6f && activeBoss == null && runRng.nextFloat() < 0.34f) {
+            val chunkRoll = runRng.nextFloat()
+            val platClear = rightmostPlatformEnd() + 44f <= spawnX
+
+            if (chunkRoll < 0.28f && platClear) {
+                // Chunk A — High-Low Risk/Reward Split
+                val platY = groundY - 46f
+                platforms.add(
+                    PlatformEntity(
+                        id = nextPlatformId++,
+                        x = spawnX,
+                        y = platY,
+                        width = 80f,
+                        height = 10f,
+                        kind = PlatformKind.SOLID,
+                        originX = spawnX,
+                        originY = platY,
+                    ),
+                )
+                for (i in 0 until 4) {
+                    collectibles.add(
+                        CollectibleEntity(
+                            x = spawnX + 10f + i * 16f,
+                            y = platY - 12f,
+                            type = CollectibleType.COIN,
+                            bobPhase = i * 0.45f,
+                        ),
+                    )
+                }
+                hazards.add(HazardEntity(spawnX + 34f, groundY - 16f, 18f, 16f, HazardType.SPIKE))
+                return
+            }
+
+            if (chunkRoll < 0.56f) {
+                // Chunk B — Stomp-Chain Hopper Duo bridged by bounce coin arc
+                hazards.add(HazardEntity(spawnX, groundY - 18f, 20f, 18f, HazardType.HOPPER))
+                hazards.add(HazardEntity(spawnX + 76f, groundY - 18f, 20f, 18f, HazardType.HOPPER))
+                for (c in 0 until 4) {
+                    val t = c.toFloat() / 3f
+                    collectibles.add(
+                        CollectibleEntity(
+                            x = spawnX + 16f + c * 18f,
+                            y = groundY - 40f - sin(t * Math.PI.toFloat()) * 26f,
+                            type = CollectibleType.COIN,
+                            bobPhase = c * 0.5f,
+                        ),
+                    )
+                }
+                return
+            }
+
+            if (chunkRoll < 0.80f && elapsed >= 9f && platClear) {
+                // Chunk C — Spring-Vault Sky Arc
+                val padY = groundY - 38f
+                val minCoinY = if (worldHeight > 360f) 56f else 24f
+                platforms.add(
+                    PlatformEntity(
+                        id = nextPlatformId++,
+                        x = spawnX,
+                        y = padY,
+                        width = 52f,
+                        height = 10f,
+                        kind = PlatformKind.SPRING,
+                        originX = spawnX,
+                        originY = padY,
+                    ),
+                )
+                for (i in 0 until 5) {
+                    val t = i.toFloat() / 4f
+                    collectibles.add(
+                        CollectibleEntity(
+                            x = spawnX + 42f + i * 18f,
+                            y = (padY - 56f - sin(t * Math.PI.toFloat()) * 32f).coerceAtLeast(minCoinY),
+                            type = CollectibleType.COIN,
+                            bobPhase = i * 0.5f,
+                        ),
+                    )
+                }
+                hazards.add(HazardEntity(spawnX + 86f, groundY - 16f, 18f, 16f, HazardType.SPIKE))
+                return
+            }
+
+            if (elapsed >= 8f) {
+                // Chunk D — Slide-Vault Weave: duckable Swooper -> cleanly spaced Spike
+                val duckLaneY = groundY - 31f
+                hazards.add(
+                    HazardEntity(
+                        x = spawnX + 26f,
+                        y = duckLaneY,
+                        width = 20f,
+                        height = 14f,
+                        type = HazardType.SWOOPER,
+                        baseY = duckLaneY,
+                        telegraphTimer = 0.44f,
+                    ),
+                )
+                hazards.add(HazardEntity(spawnX + 104f, groundY - 16f, 18f, 16f, HazardType.SPIKE))
+                collectibles.add(CollectibleEntity(spawnX + 32f, groundY - 14f, CollectibleType.COIN, 0f))
+                collectibles.add(CollectibleEntity(spawnX + 106f, groundY - 54f, CollectibleType.COIN, 0.6f))
+                return
+            }
+        }
+
         val roll = runRng.nextFloat()
         val type = when {
             elapsed < 8f -> if (roll < 0.55f) HazardType.HOPPER else HazardType.SPIKE
@@ -2371,14 +2501,13 @@ class GameEngine(private val feedback: EngineFeedback) {
             roll < 0.82f -> HazardType.SWOOPER
             else -> HazardType.FLAME
         }
-        val spawnX = worldWidth + 24f
         val entity = when (type) {
             HazardType.SPIKE -> HazardEntity(spawnX, groundY - 16f, 18f, 16f, HazardType.SPIKE)
             HazardType.HOPPER -> HazardEntity(spawnX, groundY - 18f, 20f, 18f, HazardType.HOPPER)
             HazardType.SWOOPER -> {
                 val flyY = groundY - 30f - runRng.nextFloat() * 26f
                 HazardEntity(
-                    x = worldWidth + 46f,
+                    x = maxOf(worldWidth + 46f, spawnX + 24f),
                     y = flyY,
                     width = 20f,
                     height = 14f,

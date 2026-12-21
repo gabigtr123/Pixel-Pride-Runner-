@@ -1,0 +1,5 @@
+v8.1.0 — Lume HD-2D & Gameplay Îmbunătățit:
+• Panorame HD-2D fără îmbinări în oglindă pentru toate cele 10 biomuri + strat rapid de fundal (garduri, felinare, tufișuri, cactuși, nămeți, balize cyber, alge) pentru adâncime paralaxă reală
+• Eliminat cercul luminos din jurul eroului și liniile haotice de vânt; înlocuite cu dâre aerodinamice curate și adieri translucide
+• Teren din piatră umbrită 32×32 cu fire de iarbă animate și umbre de contact sub obstacole
+• 4 segmente ritmice noi de gameplay (split sus/jos, lanț de stomp, rampă cu arc, val de slide-vault) cu spațiere corectă

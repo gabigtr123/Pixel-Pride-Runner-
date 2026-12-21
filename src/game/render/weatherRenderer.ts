@@ -217,25 +217,41 @@ export function drawWeatherEffects(
     ctx.restore();
   }
 
-  // 7. Curved Wind Gust Streamlines (for World 8 gusts OR Storm gusts)
+  // 7. Organic Translucent Breeze Wisps & Wind-Carried Flecks (World 8 gusts or strong storm wind)
   const effectiveWind = state.windActiveTimer > 0 ? state.windDirection * 78 : w.windVx;
-  if (Math.abs(effectiveWind) > 28 || state.windTelegraphTimer > 0) {
+  if (Math.abs(effectiveWind) > 32 || state.windTelegraphTimer > 0) {
     const dir = state.windTelegraphTimer > 0 ? (state.windDirection || -1) : Math.sign(effectiveWind);
-    const alpha = state.windTelegraphTimer > 0 ? 0.28 : Math.min(0.55, Math.abs(effectiveWind) / 140);
+    const strength = state.windTelegraphTimer > 0 ? 0.45 : Math.min(1, Math.abs(effectiveWind) / 110);
     ctx.save();
-    ctx.strokeStyle = dir > 0 ? `rgba(128, 240, 255, ${alpha.toFixed(3)})` : `rgba(255, 168, 240, ${alpha.toFixed(3)})`;
-    ctx.lineWidth = 1.3;
-    for (let i = 0; i < 9; i++) {
-      const speed = 180 + (i % 3) * 55;
-      const x =
-        view.cameraX +
-        ((((i * 71 + dir * state.elapsed * speed) % view.width) + view.width) % view.width);
-      const y = top + 34 + ((i * 29) % Math.max(60, spanY - 46));
-      const len = 26 + (i % 3) * 14;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 6; i++) {
+      const cycleSpeed = 0.85 + (i % 3) * 0.25;
+      const phase = (state.elapsed * cycleSpeed + i * 0.29) % 1;
+      const env = Math.sin(phase * Math.PI);
+      const alpha = env * 0.24 * strength;
+      if (alpha <= 0.015) continue;
+
+      const xStart =
+        dir > 0
+          ? view.cameraX - 24 + phase * (view.width + 48)
+          : view.cameraX + view.width + 24 - phase * (view.width + 48);
+      const y = top + 34 + ((i * 31) % Math.max(60, spanY - 48));
+      const len = 18 + (i % 3) * 10;
+      const xEnd = xStart - dir * len;
+
+      const grad = ctx.createLinearGradient(xStart, y, xEnd, y);
+      grad.addColorStop(0, `rgba(232, 246, 255, ${alpha.toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(232, 246, 255, 0)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.quadraticCurveTo(x + dir * len * 0.5, y - 3.5 * Math.sin(state.elapsed * 5 + i), x + dir * len, y);
+      ctx.moveTo(xStart, y);
+      ctx.lineTo(xEnd, y + Math.sin(state.elapsed * 3.5 + i) * 1.4);
       ctx.stroke();
+
+      // Tiny wind-borne leaf / dust speck riding the breeze
+      ctx.fillStyle = `rgba(244, 248, 255, ${(alpha * 1.4).toFixed(3)})`;
+      ctx.fillRect(Math.round(xStart), Math.round(y - 1), 2, 1);
     }
     ctx.restore();
   }

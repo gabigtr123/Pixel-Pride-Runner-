@@ -5,21 +5,18 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Pixel Stride v8.0 "Apex Overdrive" — HD-2D Visual Juice & Atmospheric Lighting Renderer (Android).
- * Renders anti-aliased weather patches, wet reflections, soft contact shadows, 5-node Verlet cloth,
- * biome-tailored ambient life motes, expanding radial shockwave rings, peripheral speed lines,
- * Flow Overdrive golden rims, jagged lightning bolts, and bouncing debris — keeping all 16-bit
- * foreground sprites & brick masonry razor-sharp.
+ * Pixel Stride v8.1 "Worldcraft" — HD-2D Visual Juice & Atmospheric Renderer (Android).
+ * Renders weather patches, crisp wet-lip reflections, soft contact shadows, 5-node Verlet cloth,
+ * biome ambient motes, expanding shockwave rings, clean right-to-left slipstream streaks,
+ * linear Flow Overdrive rim, jagged lightning bolts, and bouncing debris — zero hero light circles.
  */
 internal class IllustratedEffectsRenderer {
     private val smoothPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -42,15 +39,15 @@ internal class IllustratedEffectsRenderer {
         val w = engine.weatherEngine
         val groundY = engine.groundY
 
-        // 1. Wet ground reflection glaze
+        // 1. Crisp wet ground top-lip reflection sheen
         if (w.wetness > 0.12f) {
             smoothPaint.shader = LinearGradient(
-                0f, groundY, 0f, groundY + 18f,
-                Color.argb((88 * w.wetness).toInt().coerceIn(0, 255), 140, 220, 255),
+                0f, groundY, 0f, groundY + 7f,
+                Color.argb((64 * w.wetness).toInt().coerceIn(0, 255), 140, 220, 255),
                 Color.TRANSPARENT,
                 Shader.TileMode.CLAMP,
             )
-            c.drawRect(worldLeft, groundY, worldRight, groundY + 18f, smoothPaint)
+            c.drawRect(worldLeft, groundY, worldRight, groundY + 7f, smoothPaint)
             smoothPaint.shader = null
         }
 
@@ -239,39 +236,18 @@ internal class IllustratedEffectsRenderer {
             }
         }
 
-        // 4. Hero Lantern / Flow Aura (centered on hero torso)
-        val curPlayerH = if (engine.ducking) engine.playerDuckHeight else engine.playerStandHeight
-        val px = engine.playerX + engine.playerWidth * 0.5f
-        val py = engine.playerY + curPlayerH * 0.5f
-        val inFlow = engine.flowOverdriveTimer > 0f
-        val haloStrength = max(
-            if (inFlow) 0.42f else 0.16f,
-            max(w.fogDensity * 0.55f, if (engine.vaultBoostTimer > 0f) 0.34f else 0f),
-        )
-        val haloR = 36f + w.fogDensity * 34f + (if (inFlow) 14f else 0f)
-        val haloColor = when {
-            inFlow || engine.turboTimer > 0f -> Color.argb((haloStrength * 145).toInt().coerceIn(0, 255), 255, 224, 92)
-            engine.vaultBoostTimer > 0f -> Color.argb((haloStrength * 145).toInt().coerceIn(0, 255), 120, 240, 255)
-            else -> Color.argb((haloStrength * 135).toInt().coerceIn(0, 255), 255, 240, 196)
-        }
-        smoothPaint.shader = RadialGradient(
-            px, py, haloR,
-            haloColor,
-            Color.TRANSPARENT,
-            Shader.TileMode.CLAMP,
-        )
-        c.drawCircle(px, py, haloR, smoothPaint)
-        smoothPaint.shader = null
-
-        // 5. Screen-wide Lightning Illumination Flash
+        // 4. Screen-wide Lightning Illumination Flash (zero floating radial circle over hero!)
         if (w.lightningFlash > 0.02f) {
-            smoothPaint.color = Color.argb((w.lightningFlash * 115f).toInt().coerceIn(0, 255), 232, 246, 255)
+            smoothPaint.color = Color.argb((w.lightningFlash * 95f).toInt().coerceIn(0, 255), 232, 246, 255)
             c.drawRect(worldLeft, worldTop, worldRight, worldBottom, smoothPaint)
         }
     }
 
+    private val slipstreamLanes = floatArrayOf(0.09f, 0.16f, 0.24f, 0.72f, 0.79f, 0.86f)
+
     /**
-     * Screen-space v8 Speed Lines, Apex Flow Overdrive golden rim & brief chromatic impact pulse.
+     * Screen-space Directional RIGHT-TO-LEFT Slipstream Streaks + Linear Apex Flow Hairline.
+     * Locked to rock-steady outer sky lanes (zero left-to-right jitter or random Y teleporting!).
      */
     fun drawScreenSpeedLinesAndFlowRim(
         c: Canvas,
@@ -281,54 +257,51 @@ internal class IllustratedEffectsRenderer {
     ) {
         if (engine.phase != GamePhase.PLAYING) return
 
-        val flowBoost = if (engine.flowOverdriveTimer > 0f) 0.62f else 0f
-        val turboBoost = if (engine.turboTimer > 0f) 0.85f else 0f
-        val dashBoost = if (engine.dashTimer > 0f) 0.92f else 0f
-        val vaultBoost = if (engine.vaultBoostTimer > 0f) 0.68f else 0f
-        val hydroBoost = if (engine.weatherEngine.hydroplaneTimer > 0f) 0.65f else 0f
+        val flowBoost = if (engine.flowOverdriveTimer > 0f) 0.48f else 0f
+        val turboBoost = if (engine.turboTimer > 0f) 0.78f else 0f
+        val dashBoost = if (engine.dashTimer > 0f) 0.85f else 0f
+        val vaultBoost = if (engine.vaultBoostTimer > 0f) 0.52f else 0f
+        val hydroBoost = if (engine.weatherEngine.hydroplaneTimer > 0f) 0.52f else 0f
         val speedIntensity = max(flowBoost, max(turboBoost, max(dashBoost, max(vaultBoost, hydroBoost))))
 
-        if (speedIntensity > 0.05f) {
+        if (speedIntensity > 0.08f) {
             val isGold = flowBoost >= dashBoost && (flowBoost > 0f || turboBoost > 0f)
-            val lr = if (isGold) 255 else 120
-            val lg = if (isGold) 224 else 240
-            val lb = if (isGold) 92 else 255
-            val count = (12 * speedIntensity).toInt().coerceAtLeast(4)
-            for (i in 0 until count) {
-                val fromRight = i % 2 == 0
-                val bandY = ((i * 89 + (engine.elapsed * 26f).toInt() * 37) % max(40, (vh - 20f).toInt())).toFloat() + 10f
-                val centerDist = abs(bandY - vh * 0.5f) / max(1f, vh * 0.5f)
-                if (centerDist < 0.24f && i % 3 != 0) continue
+            val lr = if (isGold) 255 else 188
+            val lg = if (isGold) 232 else 246
+            val lb = if (isGold) 132 else 255
+            for (i in slipstreamLanes.indices) {
+                val bandY = vh * slipstreamLanes[i]
+                val speed = 2.6f + (i % 3) * 0.9f
+                val phase = (engine.elapsed * speed + i * 0.31f) % 1f
+                val env = sin(phase * Math.PI.toFloat())
+                val alpha = (env * 72f * speedIntensity).toInt().coerceIn(0, 255)
+                if (alpha <= 5) continue
 
-                val phase = (engine.elapsed * (8.5f + (i % 4) * 2.2f) + i * 0.43f) % 1f
-                val len = (vw * 0.07f + (i % 4) * vw * 0.03f) * speedIntensity
-                val xStart = if (fromRight) vw + 8f - phase * (vw * 0.26f) else -8f + phase * (vw * 0.16f)
-                val xEnd = if (fromRight) xStart - len else xStart + len
-                val alpha = ((1f - phase) * 120f * speedIntensity * (0.55f + centerDist * 0.45f)).toInt().coerceIn(0, 255)
+                val len = (vw * 0.055f + (i % 3) * vw * 0.025f) * (0.7f + speedIntensity * 0.5f)
+                val xHead = vw + len - phase * (vw + len * 2f)
+                val xTail = xHead + len
                 strokePaint.color = Color.argb(alpha, lr, lg, lb)
-                strokePaint.strokeWidth = (2.2f + (i % 2) * 1.2f)
-                c.drawLine(xStart, bandY, xEnd, bandY, strokePaint)
+                strokePaint.strokeWidth = max(1.5f, min(vw, vh) * 0.0022f)
+                c.drawLine(xHead, bandY, xTail, bandY, strokePaint)
             }
         }
 
-        // Pulsing Golden Apex Flow Overdrive edge rim
+        // Clean Linear Golden Apex Flow Overdrive Top/Bottom Edge Hairline
         if (engine.flowOverdriveTimer > 0f) {
-            val pulse = 0.16f + 0.08f * sin(engine.elapsed * 9.5f)
-            val rimPx = max(6f, min(vw, vh) * 0.012f)
-            smoothPaint.color = Color.argb((pulse * 255f).toInt().coerceIn(0, 255), 255, 214, 76)
+            val pulse = 0.22f + 0.12f * sin(engine.elapsed * 8.5f)
+            val rimPx = max(5f, min(vw, vh) * 0.01f)
+            smoothPaint.color = Color.argb((pulse * 220f).toInt().coerceIn(0, 255), 255, 218, 88)
             c.drawRect(0f, 0f, vw, rimPx, smoothPaint)
             c.drawRect(0f, vh - rimPx, vw, vh, smoothPaint)
-            c.drawRect(0f, 0f, rimPx, vh, smoothPaint)
-            c.drawRect(vw - rimPx, 0f, vw, vh, smoothPaint)
         }
 
-        // Brief chromatic edge split flash on heavy impacts
+        // Brief crisp edge impact accent
         val cf = engine.cameraController.chromaticFlash
-        if (cf > 0.04f) {
-            val barW = 5f + cf * 8f
-            smoothPaint.color = Color.argb((cf * 88f).toInt().coerceIn(0, 255), 0, 245, 255)
+        if (cf > 0.06f) {
+            val barW = max(3f, min(vw, vh) * 0.006f)
+            smoothPaint.color = Color.argb((cf * 64f).toInt().coerceIn(0, 255), 120, 240, 255)
             c.drawRect(0f, 0f, barW, vh, smoothPaint)
-            smoothPaint.color = Color.argb((cf * 88f).toInt().coerceIn(0, 255), 255, 46, 151)
+            smoothPaint.color = Color.argb((cf * 64f).toInt().coerceIn(0, 255), 255, 88, 168)
             c.drawRect(vw - barW, 0f, vw, vh, smoothPaint)
         }
     }

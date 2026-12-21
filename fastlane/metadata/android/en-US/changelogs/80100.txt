@@ -1,0 +1,5 @@
+v8.1.0 — Worldcraft & Gameplay Polish:
+• Seamless non-mirrored HD-2D biome panoramas (zero mirror seams!) + fast trackside foreground parallax props (fences, lanterns, bushes, cacti, snowbanks, cyber beacons, kelp)
+• Removed floating lighting circles around the hero and replaced jittery speed/wind lines with clean right-to-left slipstream streaks & subtle translucent breeze wisps
+• Upgraded 32×32 shaded masonry terrain with swaying grass blades & grounded hazard shadows
+• 4 new handcrafted rhythmic obstacle/platform set-piece chunks with fair spacing

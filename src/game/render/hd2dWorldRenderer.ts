@@ -191,33 +191,61 @@ const groundBrickPatternCache = new Map<string, CanvasPattern>();
 
 function getGroundBrickPattern(
   ctx: CanvasRenderingContext2D,
+  dirtMain: string,
   dirtDark: string,
   dirtAccent: string,
 ): CanvasPattern | null {
   if (typeof document === 'undefined' || typeof ctx.createPattern !== 'function') return null;
-  const key = `${dirtDark}|${dirtAccent}`;
+  const key = `v81|${dirtMain}|${dirtDark}|${dirtAccent}`;
   const cached = groundBrickPatternCache.get(key);
   if (cached) return cached;
 
   const tile = document.createElement('canvas');
-  tile.width = 16;
-  tile.height = 26;
+  tile.width = 32;
+  tile.height = 32;
   const tctx = tile.getContext('2d');
   if (!tctx) return null;
 
-  // Row 0 (stagger = 8)
-  tctx.fillStyle = dirtDark;
-  tctx.fillRect(0, 0, 15, 1);
-  tctx.fillRect(8, 0, 1, 13);
-  tctx.fillStyle = dirtAccent;
-  tctx.fillRect(10, 2, 4, 2);
+  // Base earth body
+  tctx.fillStyle = dirtMain;
+  tctx.fillRect(0, 0, 32, 32);
 
-  // Row 1 (stagger = 0)
+  // Subtle dark depth mottling + varied stratified stone masonry (2 staggered rows)
+  tctx.fillStyle = 'rgba(8, 10, 22, 0.16)';
+  tctx.fillRect(0, 16, 16, 16);
+  tctx.fillRect(16, 0, 16, 16);
+
+  // Row 0 stones (y=0..15)
   tctx.fillStyle = dirtDark;
-  tctx.fillRect(0, 13, 15, 1);
-  tctx.fillRect(0, 13, 1, 13);
+  tctx.fillRect(0, 0, 32, 1);
+  tctx.fillRect(15, 0, 1, 16);
+  tctx.fillRect(31, 0, 1, 16);
+  // Top bevel highlights & tiny stone flecks
   tctx.fillStyle = dirtAccent;
-  tctx.fillRect(2, 15, 4, 2);
+  tctx.fillRect(2, 2, 10, 2);
+  tctx.fillRect(2, 4, 2, 4);
+  tctx.fillRect(18, 2, 9, 2);
+  tctx.fillRect(22, 9, 3, 2);
+  // Subtle recessed underside shadow per stone
+  tctx.fillStyle = 'rgba(8, 10, 22, 0.22)';
+  tctx.fillRect(1, 14, 14, 2);
+  tctx.fillRect(17, 14, 14, 2);
+
+  // Row 1 stones (staggered by 8px, y=16..31)
+  tctx.fillStyle = dirtDark;
+  tctx.fillRect(0, 16, 32, 1);
+  tctx.fillRect(7, 16, 1, 16);
+  tctx.fillRect(23, 16, 1, 16);
+  tctx.fillStyle = dirtAccent;
+  tctx.fillRect(10, 18, 10, 2);
+  tctx.fillRect(10, 20, 2, 4);
+  tctx.fillRect(26, 18, 5, 2);
+  tctx.fillRect(1, 18, 4, 2);
+  tctx.fillRect(14, 25, 3, 2);
+  tctx.fillStyle = 'rgba(8, 10, 22, 0.22)';
+  tctx.fillRect(0, 30, 7, 2);
+  tctx.fillRect(9, 30, 14, 2);
+  tctx.fillRect(25, 30, 7, 2);
 
   const pattern = ctx.createPattern(tile, 'repeat');
   if (pattern) {
@@ -237,7 +265,9 @@ function drawGround(
   neonTheme = false,
 ): void {
   const tileSize = 16;
+  const patternTile = 32;
   const scrollOffset = -Math.floor(((state.worldScroll % tileSize) + tileSize) % tileSize);
+  const patternScrollOffset = -Math.floor(((state.worldScroll % patternTile) + patternTile) % patternTile);
   const left = view.cameraX - 64;
   const width = view.width + 128;
   const groundBottom = view.height - view.worldOffsetY + 64;
@@ -249,40 +279,77 @@ function drawGround(
   ctx.fillStyle = biome.dirtMain;
   ctx.fillRect(left, GROUND_Y, width, groundBottom - GROUND_Y);
 
-  // Top grass/snow lip with dark 8-bit outline
-  ctx.fillStyle = neonTheme ? '#090418' : '#121526';
+  // Rich stratified stone/earth masonry repeating to bottom (cached 32x32 pattern)
+  const brickTopY = GROUND_Y + 12;
+  if (groundBottom > brickTopY) {
+    const pattern = getGroundBrickPattern(ctx, biome.dirtMain, biome.dirtDark, biome.dirtAccent);
+    if (pattern) {
+      ctx.save();
+      ctx.translate(patternScrollOffset, brickTopY);
+      ctx.fillStyle = pattern;
+      ctx.fillRect(left - patternScrollOffset, 0, width + patternTile, groundBottom - brickTopY);
+      ctx.restore();
+    }
+    // Natural underground depth gradient so lower earth feels rich & grounded (great behind Title dock too!)
+    const earthDepth = ctx.createLinearGradient(0, GROUND_Y + 10, 0, Math.min(groundBottom, GROUND_Y + 96));
+    earthDepth.addColorStop(0, 'rgba(6, 10, 22, 0.36)');
+    earthDepth.addColorStop(0.22, 'rgba(6, 10, 22, 0)');
+    earthDepth.addColorStop(1, 'rgba(6, 10, 22, 0.44)');
+    ctx.fillStyle = earthDepth;
+    ctx.fillRect(left, GROUND_Y + 10, width, groundBottom - (GROUND_Y + 10));
+  }
+
+  // Lush 3-tone shaded topsoil lip with crisp dark outline & sunlit top rim
+  ctx.fillStyle = neonTheme ? '#090418' : '#101424';
   ctx.fillRect(left, GROUND_Y - 1, width, 2);
   ctx.fillStyle = isSnow ? '#F4FAFF' : biome.grassTop;
   ctx.fillRect(left, GROUND_Y + 1, width, 5);
-  if (neonTheme && !isSnow) {
-    ctx.fillStyle = '#B8FFFF';
-    ctx.fillRect(left, GROUND_Y + 1, width, 2);
-  }
-  ctx.fillStyle = isSnow ? '#A8DCF8' : biome.grassTrim;
+  // Crisp sunlit specular top edge on grass/snow/rail
+  ctx.fillStyle = neonTheme
+    ? '#C8FFFF'
+    : isSnow
+      ? '#FFFFFF'
+      : 'rgba(255, 255, 225, 0.34)';
+  ctx.fillRect(left, GROUND_Y + 1, width, 1);
+  // Deeper shaded foliage/turf trim + under-lip shadow
+  ctx.fillStyle = isSnow ? '#9AD4F6' : biome.grassTrim;
   ctx.fillRect(left, GROUND_Y + 6, width, 3);
-
-  // Classic NES checkerboard / brick ground masonry repeating to bottom (cached pattern)
-  const brickTopY = GROUND_Y + 14;
-  if (groundBottom > brickTopY) {
-    const pattern = getGroundBrickPattern(ctx, biome.dirtDark, biome.dirtAccent);
-    if (pattern) {
-      ctx.save();
-      ctx.translate(scrollOffset, brickTopY);
-      ctx.fillStyle = pattern;
-      ctx.fillRect(left - scrollOffset, 0, width + tileSize, groundBottom - brickTopY);
-      ctx.restore();
-    }
-  }
+  ctx.fillStyle = 'rgba(8, 10, 22, 0.48)';
+  ctx.fillRect(left, GROUND_Y + 9, width, 3);
 
   const maxX = view.cameraX + view.width + 64 + tileSize;
   const baseTileIndex = Math.floor(state.worldScroll / tileSize);
   const bioPulse = Math.floor(state.elapsed * 5) % 2 === 0;
+  const windLean = state.windActiveTimer > 0 ? Math.sign(state.windDirection) : Math.sin(state.elapsed * 3.2) > 0.2 ? 1 : 0;
+
   for (let x = scrollOffset - tileSize * 4, idx = -3; x < maxX; x += tileSize, idx++) {
     const worldTile = baseTileIndex + idx;
-    // Grass / snow overhang notch
+    const hTile = ((worldTile * 2654435761) >>> 0) % 13;
+
+    // Animated swaying surface grass blades / snow crests / neon rail ticks
+    if (!neonTheme && hTile % 2 === 0) {
+      ctx.fillStyle = isSnow ? '#FFFFFF' : biome.grassTop;
+      const bx = x + 3 + (hTile % 9);
+      ctx.fillRect(bx, GROUND_Y - 2, 1, 2);
+      ctx.fillRect(bx + windLean, GROUND_Y - 3, 1, 1);
+      if (hTile % 4 === 0) {
+        ctx.fillRect(bx + 3, GROUND_Y - 2, 1, 2);
+      }
+    }
+
+    // Varied organic turf overhang notches & under-lip shadow
+    ctx.fillStyle = 'rgba(8, 10, 22, 0.42)';
+    ctx.fillRect(x + 3, GROUND_Y + 11, 5, 2);
     ctx.fillStyle = isSnow ? '#C4E8FF' : biome.grassTrim;
-    ctx.fillRect(x + 4, GROUND_Y + 9, 4, 2);
-    ctx.fillRect(x + 12, GROUND_Y + 9, 2, 3);
+    ctx.fillRect(x + 3, GROUND_Y + 9, 5, 2);
+    ctx.fillRect(x + 11, GROUND_Y + 9, 3, hTile % 3 === 0 ? 4 : 2);
+    // Occasional tiny topsoil root or pebble accent
+    if (hTile === 5 || hTile === 11) {
+      ctx.fillStyle = biome.dirtDark;
+      ctx.fillRect(x + 6, GROUND_Y + 13, 3, 2);
+      ctx.fillStyle = biome.dirtAccent;
+      ctx.fillRect(x + 6, GROUND_Y + 13, 2, 1);
+    }
 
     // Neon Theme glowing sub-earth circuit traces & pulsing nodes
     if (neonTheme) {
@@ -733,6 +800,8 @@ function drawHazards(
         : neonTheme
           ? NEON_SPIKE_PALETTE
           : SPIKE_PALETTE;
+      ctx.fillStyle = 'rgba(10, 14, 28, 0.42)';
+      ctx.fillRect(Math.round(h.x) + 1, GROUND_Y - 1, h.width - 2, 2);
       for (let s = 0; s < count; s++) {
         drawPixelGrid(ctx, spGrid, spPal, h.x + s * 14, h.y + 4, 1, flash);
       }
@@ -744,6 +813,12 @@ function drawHazards(
         : neonTheme
           ? NEON_HOPPER_PALETTE
           : HOPPER_PALETTE;
+      if (!h.stomped) {
+        const alt = Math.max(0, GROUND_Y - (h.y + h.height));
+        const sw = Math.max(6, Math.round(14 - alt * 0.1));
+        ctx.fillStyle = 'rgba(10, 14, 28, 0.44)';
+        ctx.fillRect(Math.round(h.x + (h.width - sw) * 0.5), GROUND_Y - 1, sw, 2);
+      }
       ctx.save();
       if (h.stomped) {
         ctx.translate(Math.round(h.x + h.width * 0.5), Math.round(h.y + h.height * 0.5));
@@ -1031,8 +1106,26 @@ function drawPlayer(ctx: CanvasRenderingContext2D, state: GameState): void {
     ctx.translate(0, -spriteH * 0.5);
     ctx.rotate(-progress * Math.PI * 2);
     ctx.translate(0, spriteH * 0.5);
+  } else if (Math.abs(p.tiltAngle) > 0.015) {
+    const clampedTilt = Math.max(-0.18, Math.min(0.22, p.tiltAngle * 0.55));
+    ctx.translate(0, -spriteH * 0.35);
+    ctx.rotate(clampedTilt);
+    ctx.translate(0, spriteH * 0.35);
   }
   ctx.scale(p.scaleX, p.scaleY);
+
+  // Crisp pixel sparks trailing boots during Apex Flow Overdrive or Slide-Jump Vault (no radial circle!)
+  if (!p.koActive && (state.flowOverdriveTimer > 0 || p.vaultBoostTimer > 0)) {
+    const isFlow = state.flowOverdriveTimer > 0;
+    const sparkCol = isFlow ? '#FFE05C' : '#78F0FF';
+    const f = Math.floor(state.elapsed * 18);
+    for (let si = 0; si < 3; si++) {
+      const sx = -9 - ((f * 2 + si * 4) % 9);
+      const sy = -3 - ((si * 6 + f) % Math.max(8, spriteH - 4));
+      ctx.fillStyle = si === 0 ? '#FFFFFF' : sparkCol;
+      ctx.fillRect(sx, sy, si === 0 ? 2 : 1, 1);
+    }
+  }
 
   // Astro Bot low-G glide thruster plumes beneath boots
   if (

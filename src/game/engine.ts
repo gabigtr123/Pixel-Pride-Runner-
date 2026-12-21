@@ -1369,15 +1369,254 @@ export function applyDamageToPlayer(state: GameState, rng: () => number = Math.r
   return true;
 }
 
+function getFairSpawnX(state: GameState, minX: number, minGapPx = 76): number {
+  let spawnX = minX;
+  for (let i = 0; i < state.hazards.length; i++) {
+    const h = state.hazards[i];
+    if (h.stomped) continue;
+    const rightEdge = h.x + h.width;
+    if (rightEdge + minGapPx > spawnX) {
+      spawnX = rightEdge + minGapPx;
+    }
+  }
+  return spawnX;
+}
+
+function getRightmostPlatformEnd(state: GameState): number {
+  let maxEnd = -Infinity;
+  for (let i = 0; i < state.platforms.length; i++) {
+    const pl = state.platforms[i];
+    if (pl.collapsed) continue;
+    const end = pl.x + pl.width;
+    if (end > maxEnd) maxEnd = end;
+  }
+  return maxEnd;
+}
+
 function spawnHazardPattern(state: GameState, rng: () => number): void {
   const diff = computeDifficulty(state.runTime, state.distance);
+  const spawnX = getFairSpawnX(state, VIRTUAL_WIDTH + 24, 78);
+
+  // v8.1 Handcrafted Rhythmic Set-Piece Chunks (~34% of spawns after 6s) for engaging risk-reward flow!
+  if (state.runTime >= 6.0 && !state.boss && rng() < 0.34) {
+    const chunkRoll = rng();
+    const platClear = getRightmostPlatformEnd(state) + 44 <= spawnX;
+
+    if (chunkRoll < 0.28 && platClear) {
+      // Chunk A — High-Low Risk/Reward Split: elevated coin deck above a guarded low spike lane
+      const platW = 80;
+      const platY = GROUND_Y - 46;
+      state.platforms.push({
+        id: state.nextEntityId++,
+        x: spawnX,
+        y: platY,
+        width: platW,
+        height: 10,
+        kind: 'solid',
+      });
+      for (let i = 0; i < 4; i++) {
+        state.pickups.push({
+          id: state.nextEntityId++,
+          kind: 'coin',
+          x: spawnX + 10 + i * 16,
+          y: platY - 16,
+          width: 10,
+          height: 10,
+          bobOffset: i * 0.45,
+          collected: false,
+        });
+      }
+      state.hazards.push({
+        id: state.nextEntityId++,
+        kind: 'spike',
+        x: spawnX + 34,
+        y: GROUND_Y - 18,
+        width: 14,
+        height: 18,
+        baseY: GROUND_Y - 18,
+        vx: 0,
+        vy: 0,
+        phaseTimer: 0,
+        telegraphTimer: 0,
+        telegraphSounded: true,
+        isActive: true,
+        stomped: false,
+        koTimer: 0,
+        koVx: 0,
+        koVy: 0,
+        hitFlash: 0,
+      });
+      state.platformCooldown = Math.max(state.platformCooldown, 2.2);
+      state.hazardCooldown = diff.minGapSec + 0.55 + rng() * (diff.maxGapSec - diff.minGapSec);
+      return;
+    }
+
+    if (chunkRoll < 0.56 && diff.allowHopper) {
+      // Chunk B — Stomp-Chain Hopper Duo: two staggered Hoppers bridged by a bounce coin arc
+      for (let hIdx = 0; hIdx < 2; hIdx++) {
+        const hx = spawnX + hIdx * 76;
+        state.hazards.push({
+          id: state.nextEntityId++,
+          kind: 'hopper',
+          x: hx,
+          y: GROUND_Y - 16,
+          width: 18,
+          height: 16,
+          baseY: GROUND_Y - 16,
+          vx: -24,
+          vy: 0,
+          phaseTimer: 0.42 + hIdx * 0.35,
+          telegraphTimer: 0,
+          telegraphSounded: false,
+          isActive: false,
+          stomped: false,
+          koTimer: 0,
+          koVx: 0,
+          koVy: 0,
+          hitFlash: 0,
+        });
+      }
+      for (let c = 0; c < 4; c++) {
+        const t = c / 3;
+        state.pickups.push({
+          id: state.nextEntityId++,
+          kind: 'coin',
+          x: spawnX + 16 + c * 18,
+          y: GROUND_Y - 40 - Math.sin(t * Math.PI) * 26,
+          width: 10,
+          height: 10,
+          bobOffset: c * 0.5,
+          collected: false,
+        });
+      }
+      state.hazardCooldown = diff.minGapSec + 0.65 + rng() * (diff.maxGapSec - diff.minGapSec);
+      return;
+    }
+
+    if (chunkRoll < 0.8 && state.runTime >= 9.0 && platClear) {
+      // Chunk C — Spring-Vault Sky Arc: Spring Pad launching through high coin rainbow
+      const padY = GROUND_Y - 38;
+      state.platforms.push({
+        id: state.nextEntityId++,
+        x: spawnX,
+        y: padY,
+        width: 52,
+        height: 10,
+        kind: 'spring',
+      });
+      for (let i = 0; i < 5; i++) {
+        const t = i / 4;
+        state.pickups.push({
+          id: state.nextEntityId++,
+          kind: 'coin',
+          x: spawnX + 42 + i * 18,
+          y: Math.max(24, padY - 56 - Math.sin(t * Math.PI) * 32),
+          width: 10,
+          height: 10,
+          bobOffset: i * 0.5,
+          collected: false,
+        });
+      }
+      state.hazards.push({
+        id: state.nextEntityId++,
+        kind: 'spike',
+        x: spawnX + 86,
+        y: GROUND_Y - 18,
+        width: 14,
+        height: 18,
+        baseY: GROUND_Y - 18,
+        vx: 0,
+        vy: 0,
+        phaseTimer: 0,
+        telegraphTimer: 0,
+        telegraphSounded: true,
+        isActive: true,
+        stomped: false,
+        koTimer: 0,
+        koVx: 0,
+        koVy: 0,
+        hitFlash: 0,
+      });
+      state.platformCooldown = Math.max(state.platformCooldown, 2.8);
+      state.hazardCooldown = diff.minGapSec + 0.72 + rng() * (diff.maxGapSec - diff.minGapSec);
+      return;
+    }
+
+    if (diff.allowSwooper) {
+      // Chunk D — Slide-Vault Weave: duckable high Swooper -> cleanly spaced Spike rewarding Slide-Jump Vault!
+      const duckLaneY = GROUND_Y - 31;
+      state.hazards.push({
+        id: state.nextEntityId++,
+        kind: 'swooper',
+        x: spawnX + 26,
+        y: duckLaneY,
+        width: 20,
+        height: 14,
+        baseY: duckLaneY,
+        vx: -50,
+        vy: 0,
+        phaseTimer: 0,
+        telegraphTimer: 0.44,
+        telegraphSounded: false,
+        isActive: true,
+        stomped: false,
+        koTimer: 0,
+        koVx: 0,
+        koVy: 0,
+        hitFlash: 0,
+      });
+      state.hazards.push({
+        id: state.nextEntityId++,
+        kind: 'spike',
+        x: spawnX + 104,
+        y: GROUND_Y - 18,
+        width: 14,
+        height: 18,
+        baseY: GROUND_Y - 18,
+        vx: 0,
+        vy: 0,
+        phaseTimer: 0,
+        telegraphTimer: 0,
+        telegraphSounded: true,
+        isActive: true,
+        stomped: false,
+        koTimer: 0,
+        koVx: 0,
+        koVy: 0,
+        hitFlash: 0,
+      });
+      // Guide coins rewarding the low slide -> high vault arc
+      state.pickups.push({
+        id: state.nextEntityId++,
+        kind: 'coin',
+        x: spawnX + 32,
+        y: GROUND_Y - 14,
+        width: 10,
+        height: 10,
+        bobOffset: 0,
+        collected: false,
+      });
+      state.pickups.push({
+        id: state.nextEntityId++,
+        kind: 'coin',
+        x: spawnX + 106,
+        y: GROUND_Y - 54,
+        width: 10,
+        height: 10,
+        bobOffset: 0.6,
+        collected: false,
+      });
+      state.hazardCooldown = diff.minGapSec + 0.72 + rng() * (diff.maxGapSec - diff.minGapSec);
+      return;
+    }
+  }
+
   const candidates: HazardEntity['kind'][] = ['spike'];
   if (diff.allowHopper) candidates.push('hopper', 'hopper');
   if (diff.allowSwooper) candidates.push('swooper', 'swooper');
   if (diff.allowFlame) candidates.push('flame');
 
   const chosen = candidates[Math.floor(rng() * candidates.length) % candidates.length];
-  const spawnX = VIRTUAL_WIDTH + 24;
 
   if (chosen === 'spike') {
     const isDouble = diff.allowDoubleSpike && rng() < 0.36;
@@ -1430,7 +1669,7 @@ function spawnHazardPattern(state: GameState, rng: () => number): void {
     state.hazards.push({
       id: state.nextEntityId++,
       kind: 'swooper',
-      x: VIRTUAL_WIDTH + 54, // starts slightly off-screen while right-edge telegraph warns player
+      x: Math.max(VIRTUAL_WIDTH + 54, spawnX + 24), // starts slightly off-screen while right-edge telegraph warns player
       y: baseY,
       width: 20,
       height: 14,
@@ -1504,7 +1743,7 @@ function spawnPlatformAndCoins(state: GameState, rng: () => number): void {
         : rng() < 0.55
           ? GROUND_Y - 46
           : GROUND_Y - 72;
-  const x = VIRTUAL_WIDTH + 24;
+  const x = Math.max(VIRTUAL_WIDTH + 24, getRightmostPlatformEnd(state) + 48);
 
   if (kind === 'moving') {
     const patrolAxis: 'x' | 'y' = rng() < 0.5 ? 'x' : 'y';
