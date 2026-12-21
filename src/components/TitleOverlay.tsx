@@ -25,37 +25,12 @@ const CHARACTER_IDS: CharacterId[] = [
   'custom',
 ];
 
-const GAME_MODES: { id: GameMode; label: string; shortLabel: string; hint: string }[] = [
-  {
-    id: 'odyssey',
-    label: 'ODYSSEY',
-    shortLabel: '🗺️ ODYSSEY',
-    hint: '8-World Campaign · 24 Stars & Omega Boss',
-  },
-  {
-    id: 'endless',
-    label: 'ENDLESS',
-    shortLabel: 'ENDLESS',
-    hint: 'Classic Run · Boss & Relic Draft every 90s',
-  },
-  {
-    id: 'daily',
-    label: 'DAILY',
-    shortLabel: 'DAILY',
-    hint: 'Shared Daily Seed + PB Ghost',
-  },
-  {
-    id: 'hardcore',
-    label: 'HARDCORE',
-    shortLabel: 'HARDCORE',
-    hint: '1 HP · 1.25× Speed · 2× Rewards',
-  },
-  {
-    id: 'bossRush',
-    label: 'BOSS RUSH',
-    shortLabel: 'BOSS RUSH',
-    hint: 'Back-to-Back Boss & Relic Gauntlet',
-  },
+const GAME_MODES: { id: GameMode; label: string; hint: string }[] = [
+  { id: 'odyssey', label: 'ODYSSEY', hint: '8-World Campaign · 24 Stars & Omega Boss' },
+  { id: 'endless', label: 'ENDLESS', hint: 'Classic Run · Boss & Relic Draft every 90s' },
+  { id: 'daily', label: 'DAILY', hint: 'Shared Daily Seed + PB Ghost' },
+  { id: 'hardcore', label: 'HARDCORE', hint: '1 HP · 1.25× Speed · 2× Rewards' },
+  { id: 'bossRush', label: 'BOSS RUSH', hint: 'Back-to-Back Boss & Relic Gauntlet' },
 ];
 
 interface TitleOverlayProps {
@@ -128,6 +103,7 @@ export function TitleOverlay({
   onToggleMute,
 }: TitleOverlayProps) {
   const [challengeOpen, setChallengeOpen] = useState(false);
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [challengeInput, setChallengeInput] = useState('');
   const [challengeError, setChallengeError] = useState<string | null>(null);
   const [spotlightId, setSpotlightId] = useState<CharacterId>(characterId);
@@ -206,16 +182,25 @@ export function TitleOverlay({
     onStartChallenge(spec);
   };
 
+  const modePillAccent =
+    gameMode === 'odyssey'
+      ? 'border-fuchsia-300/70 text-fuchsia-100 bg-fuchsia-500/20'
+      : gameMode === 'hardcore'
+        ? 'border-rose-400/70 text-rose-100 bg-rose-500/20'
+        : gameMode === 'bossRush'
+          ? 'border-amber-300/70 text-amber-100 bg-amber-500/20'
+          : 'border-sky-300/65 text-sky-100 bg-sky-500/20';
+
   return (
     <div
       className="fixed inset-0 z-20 flex flex-col justify-between pointer-events-none safe-area-hud"
       data-testid="title-screen"
     >
-      {/* 1. Minimal Floating Top Bar + Upper-Sky Emblem (keeps middle HD-2D vista & running hero 100% unobstructed!) */}
-      <div className="flex flex-col items-center gap-2 sm:gap-3 shrink-0">
+      {/* 1. Featherlight Top Perimeter + Borderless Floating Sky Title (leaves >= 85% of the HD-2D biome 100% visible!) */}
+      <div className="flex flex-col items-center gap-1 sm:gap-1.5 shrink-0">
         <div className="w-full flex items-center justify-between gap-2">
-          {/* Left Perimeter Pills: Coins + Live Weather/Theme */}
-          <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+          {/* Left Perimeter: Coins + Weather */}
+          <div className="flex items-center gap-1.5 pointer-events-auto">
             <button
               type="button"
               onClick={(e) => {
@@ -223,10 +208,10 @@ export function TitleOverlay({
                 onOpenShop();
               }}
               aria-label="Open Heroes & Gear Coin Bank"
-              className="v8-pill h-10 px-3 rounded-xl flex items-center gap-1.5 cursor-pointer"
+              className="v8-pill h-9 px-2.5 rounded-full flex items-center gap-1.5 cursor-pointer"
             >
-              <CoinIcon className="w-4 h-4 shrink-0" />
-              <span className="font-pixel-display text-[10px] sm:text-[11px] text-[#FFF4A8] whitespace-nowrap">
+              <CoinIcon className="w-3.5 h-3.5 shrink-0" />
+              <span className="font-pixel-display text-[10px] text-[#FFF4A8] whitespace-nowrap">
                 {coinsBank.toLocaleString()}
               </span>
             </button>
@@ -239,21 +224,21 @@ export function TitleOverlay({
                 onOpenWeather();
               }}
               aria-label="Open World and Weather Settings"
-              className="v8-pill h-10 px-3 rounded-xl flex items-center gap-1.5 cursor-pointer"
+              className="v8-pill h-9 px-2.5 rounded-full flex items-center gap-1 cursor-pointer"
             >
-              <span className="font-pixel-ui text-[11px] text-[#E8FCFF] whitespace-nowrap">
+              <span className="font-pixel-ui text-[10px] text-[#E8FCFF] whitespace-nowrap">
                 {weatherLabel}
               </span>
             </button>
           </div>
 
-          {/* Right Perimeter Pills: Jukebox + Mute */}
-          <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto shrink-0">
+          {/* Right Perimeter: Jukebox + Mute */}
+          <div className="flex items-center gap-1.5 pointer-events-auto shrink-0">
             <label
-              className="v8-pill h-10 px-2.5 rounded-xl flex items-center gap-1.5 cursor-pointer"
+              className="v8-pill h-9 px-2.5 rounded-full flex items-center gap-1.5 cursor-pointer"
               title="Chiptune Jukebox Track"
             >
-              <span className="font-pixel-display text-xs leading-none text-[#FFE05C]" aria-hidden="true">
+              <span className="font-pixel-display text-[11px] leading-none text-[#FFE05C]" aria-hidden="true">
                 ♪
               </span>
               <select
@@ -264,7 +249,7 @@ export function TitleOverlay({
                   e.currentTarget.blur();
                   onSelectJukeboxTrack(e.target.value as MusicTrackId);
                 }}
-                className="bg-transparent font-pixel-ui text-[10px] text-[#FFE89C] focus:outline-none cursor-pointer max-w-[112px] sm:max-w-[144px]"
+                className="bg-transparent font-pixel-ui text-[10px] text-[#FFE89C] focus:outline-none cursor-pointer max-w-[108px] sm:max-w-[140px]"
               >
                 {JUKEBOX_TRACKS.map((t) => (
                   <option key={t.id} value={t.id} className="bg-[#0E1328] text-[#FFF9E8]">
@@ -280,50 +265,110 @@ export function TitleOverlay({
                 onToggleMute();
               }}
               aria-label={muted ? 'Unmute audio (M)' : 'Mute audio (M)'}
-              className="v8-pill w-10 h-10 rounded-xl flex items-center justify-center cursor-pointer shrink-0"
+              className="v8-pill w-9 h-9 rounded-full flex items-center justify-center cursor-pointer shrink-0"
             >
               <SoundIcon muted={muted} />
             </button>
           </div>
         </div>
 
-        {/* Upper-Sky Emblem Lockup */}
-        <div className="flex flex-col items-center gap-1.5 pt-0.5 sm:pt-1">
+        {/* Borderless Floating Sky Title (no dark box blocking mountain peaks!) */}
+        <div className="flex flex-col items-center gap-0.5 -mt-1 sm:-mt-3">
           <div className="v8-float">
             <PixelStrideTitleLogo />
           </div>
-          <div className="v8-pill px-3 py-1 rounded-full flex items-center gap-2 text-[10px]">
-            <span className="font-pixel-display text-[8px] sm:text-[9px] text-[#FFE05C] tracking-widest">
+          <div className="flex items-center gap-2 text-[10px] px-2.5 py-0.5 rounded-full bg-slate-950/35 backdrop-blur-sm border border-white/10">
+            <span className="font-pixel-display text-[8px] text-[#FFE05C] tracking-widest pixel-text-shadow">
               APEX v8
             </span>
-            <span className="text-white/25" aria-hidden="true">
+            <span className="text-white/35" aria-hidden="true">
               •
             </span>
             {gameMode === 'odyssey' ? (
-              <span className="font-pixel-ui text-[10px] sm:text-[11px] text-[#E6F4FF] tracking-wide">
+              <span className="font-pixel-ui text-[10px] text-[#E6F4FF] pixel-text-shadow">
                 ODYSSEY ★ {odysseyTotalStars}/24
               </span>
             ) : bestScore > 0 ? (
-              <span className="font-pixel-ui text-[10px] sm:text-[11px] text-[#FFF4A8] tracking-wide">
+              <span className="font-pixel-ui text-[10px] text-[#FFF4A8] pixel-text-shadow">
                 {activeModeBest > 0 && gameMode !== 'endless'
                   ? `${activeModeInfo.label} ${activeModeBest.toLocaleString()} · TOP ${bestScore.toLocaleString()}`
                   : `BEST ${bestScore.toLocaleString()}`}
               </span>
             ) : (
-              <span className="font-pixel-ui text-[10px] sm:text-[11px] text-[#A8D8FF] tracking-wide">
-                {activeModeInfo.hint}
+              <span className="font-pixel-ui text-[10px] text-[#E6F4FF] pixel-text-shadow">
+                {activeModeInfo.label} MODE
               </span>
             )}
           </div>
         </div>
       </div>
 
-      {/* 2. Open Living-Diorama Vista — intentionally empty so mountains, sky birds, pollen & running hero shine! */}
+      {/* 2. Open Living-Diorama Vista — 100% unobstructed waterfalls, mountains, viaduct, clouds & running hero! */}
       <div className="flex-1 min-h-[24px]" aria-hidden="true" />
 
-      {/* 3. Sleek Floating Bottom Command Dock */}
-      <div className="w-full flex flex-col items-center gap-1.5 sm:gap-2 shrink-0">
-        {/* Pop-up Challenge / Ghost Code Drawer (only visible when toggled) */}
+      {/* 3. Zero-Obstruction Bottom Rail (sits strictly inside the underground brick zone on BOTH Desktop & Mobile Portrait!) */}
+      <div className="w-full flex flex-col items-center gap-1.5 shrink-0">
+        {/* Upward Pop-up Mode Switcher (only shown when user opens Mode pill) */}
+        {modeMenuOpen && (
+          <div
+            className="v8-glass v8-pop-in pointer-events-auto w-full max-w-[540px] rounded-2xl p-2 flex flex-col gap-1.5"
+            data-testid="mode-picker-popover"
+          >
+            <div className="flex items-center justify-between px-1.5">
+              <span className="font-pixel-display text-[8px] text-sky-300 tracking-widest">
+                SELECT MODE
+              </span>
+              <button
+                type="button"
+                onClick={() => setModeMenuOpen(false)}
+                aria-label="Close Mode Picker"
+                className="font-pixel-display text-[8px] text-slate-300 hover:text-white cursor-pointer px-1"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="flex flex-wrap sm:flex-nowrap items-center justify-center gap-1">
+              {GAME_MODES.map((m) => {
+                const active = gameMode === m.id;
+                const isOdysseyTab = m.id === 'odyssey';
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    aria-pressed={active}
+                    data-testid={isOdysseyTab ? 'open-odyssey-btn' : `mode-${m.id}`}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onSelectGameMode(m.id);
+                      setModeMenuOpen(false);
+                      if (isOdysseyTab) {
+                        onOpenWorldMap();
+                      }
+                    }}
+                    className={`flex-1 min-w-[30%] sm:min-w-fit px-2.5 py-2 rounded-xl font-pixel-display text-[8px] tracking-wide border cursor-pointer transition-all whitespace-nowrap ${
+                      active
+                        ? isOdysseyTab
+                          ? 'bg-fuchsia-500/25 border-fuchsia-300 text-fuchsia-100'
+                          : m.id === 'hardcore'
+                            ? 'bg-rose-500/25 border-rose-400 text-rose-100'
+                            : m.id === 'bossRush'
+                              ? 'bg-amber-500/25 border-amber-300 text-amber-100'
+                              : 'bg-sky-500/25 border-sky-300 text-sky-100'
+                        : 'bg-white/6 border-white/10 text-slate-300 hover:bg-white/14 hover:text-white'
+                    }`}
+                  >
+                    {isOdysseyTab ? `🗺️ ODYSSEY ★${odysseyTotalStars}` : m.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="font-pixel-ui text-[10px] text-slate-300 text-center px-1">
+              {activeModeInfo.hint}
+            </p>
+          </div>
+        )}
+
+        {/* Upward Pop-up Challenge / Ghost Code Drawer */}
         {challengeOpen && (
           <div
             className="v8-glass v8-pop-in pointer-events-auto w-full max-w-lg rounded-2xl p-3 flex flex-col gap-2 text-left"
@@ -394,12 +439,11 @@ export function TitleOverlay({
           </div>
         )}
 
-        {/* Main Frosted Glass Command Dock */}
-        <div className="v8-dock v8-pop-in pointer-events-auto w-full max-w-[740px] rounded-2xl p-2.5 sm:p-3.5 flex flex-col gap-2 sm:gap-2.5">
-          {/* Top Row: Hero Spotlight Carousel + Primary PLAY CTA */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 sm:gap-3">
-            {/* Compact Hero Spotlight Carousel */}
-            <div className="flex items-center gap-1.5 sm:gap-2 bg-slate-950/55 border border-white/12 rounded-xl px-1.5 py-1.5 sm:px-2 flex-1 min-w-0">
+        {/* DESKTOP LANDSCAPE: Ultra-Slim Single-Row Bottom Command Rail (58px tall — fits 100% inside the brick floor, ZERO biome occlusion!) */}
+        {!isPortrait ? (
+          <div className="v8-dock v8-pop-in pointer-events-auto w-full max-w-[960px] rounded-2xl px-2.5 py-2 flex items-center justify-between gap-2">
+            {/* Hero Spotlight Micro-Carousel */}
+            <div className="flex items-center gap-1 bg-slate-950/55 border border-white/10 rounded-xl px-1 py-1 min-w-0">
               <button
                 type="button"
                 data-testid="hero-prev-btn"
@@ -408,7 +452,7 @@ export function TitleOverlay({
                   e.currentTarget.blur();
                   cycleHero(-1);
                 }}
-                className="w-8 h-9 rounded-lg bg-white/8 hover:bg-white/16 border border-white/10 text-slate-200 hover:text-[#FFE05C] font-pixel-display text-[10px] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                className="w-7 h-8 rounded-lg bg-white/6 hover:bg-white/15 text-slate-200 hover:text-[#FFE05C] font-pixel-display text-[9px] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
               >
                 ◀
               </button>
@@ -420,37 +464,30 @@ export function TitleOverlay({
                   e.currentTarget.blur();
                   handleSpotlightAction();
                 }}
-                className="flex items-center gap-2.5 flex-1 min-w-0 px-1.5 py-0.5 rounded-lg hover:bg-white/5 text-left cursor-pointer transition-colors"
+                className="flex items-center gap-2 px-1.5 py-0.5 rounded-lg hover:bg-white/6 text-left cursor-pointer transition-colors min-w-[136px] max-w-[190px]"
               >
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-b from-sky-500/20 to-indigo-950/80 border border-white/15 flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-lg bg-slate-900/90 border border-white/15 flex items-center justify-center shrink-0">
                   <CharacterPreviewIcon
                     characterId={spotlightId}
                     customCharacter={spotlightId === 'custom' ? customCharacter : undefined}
-                    className={`w-7 h-8 ${spotlightUnlocked ? '' : 'opacity-65'}`}
+                    className={`w-5 h-6 ${spotlightUnlocked ? '' : 'opacity-65'}`}
                   />
                 </div>
-                <div className="flex flex-col min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-pixel-display text-[10px] sm:text-[11px] text-[#FFF8DC] tracking-wide truncate">
-                      {spotlightInfo.name}
-                    </span>
-                    <span className="font-pixel-ui text-[9px] text-slate-400 shrink-0">
-                      {spotlightIdx + 1}/{CHARACTER_IDS.length}
-                    </span>
-                  </div>
+                <div className="flex flex-col min-w-0">
+                  <span className="font-pixel-display text-[9px] text-[#FFF8DC] tracking-wide truncate">
+                    {spotlightInfo.name}
+                  </span>
                   {spotlightUnlocked ? (
-                    <span className="font-pixel-ui text-[10px] text-[#78F0A8] truncate">
+                    <span className="font-pixel-ui text-[9px] text-[#78F0A8] truncate">
                       {spotlightInfo.perk}
                     </span>
                   ) : (
                     <span
-                      className={`font-pixel-display text-[8px] truncate ${
+                      className={`font-pixel-display text-[7px] truncate ${
                         spotlightCanAfford ? 'text-[#FFE05C]' : 'text-slate-400'
                       }`}
                     >
-                      {spotlightCanAfford
-                        ? `UNLOCK · ${spotlightPrice}C`
-                        : `🔒 ${spotlightPrice} COINS`}
+                      {spotlightCanAfford ? `BUY ${spotlightPrice}C` : `🔒 ${spotlightPrice}C`}
                     </span>
                   )}
                 </div>
@@ -464,7 +501,7 @@ export function TitleOverlay({
                   e.currentTarget.blur();
                   cycleHero(1);
                 }}
-                className="w-8 h-9 rounded-lg bg-white/8 hover:bg-white/16 border border-white/10 text-slate-200 hover:text-[#FFE05C] font-pixel-display text-[10px] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                className="w-7 h-8 rounded-lg bg-white/6 hover:bg-white/15 text-slate-200 hover:text-[#FFE05C] font-pixel-display text-[9px] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
               >
                 ▶
               </button>
@@ -478,31 +515,118 @@ export function TitleOverlay({
                   e.currentTarget.blur();
                   onOpenCreator();
                 }}
-                className="w-9 h-9 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/40 text-sm flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+                className="w-8 h-8 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 border border-amber-300/35 text-xs flex items-center justify-center cursor-pointer shrink-0 transition-colors"
               >
                 🎨
               </button>
             </div>
 
-            {/* Primary Luminous PLAY CTA + Code Toggle */}
+            {/* Center: Mode Pill + Luminous ▶ PLAY CTA */}
             <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                data-testid="toggle-mode-picker-btn"
+                aria-expanded={modeMenuOpen}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setChallengeOpen(false);
+                  setModeMenuOpen((prev) => !prev);
+                }}
+                className={`h-10 px-3 rounded-xl border font-pixel-display text-[8px] tracking-wider cursor-pointer transition-all flex items-center gap-1.5 whitespace-nowrap ${modePillAccent}`}
+              >
+                <span>{gameMode === 'odyssey' ? `🗺️ ODYSSEY ★${odysseyTotalStars}` : activeModeInfo.label}</span>
+                <span className="text-[8px] opacity-80">{modeMenuOpen ? '▲' : '▼'}</span>
+              </button>
+
               <button
                 type="button"
                 data-start="true"
                 onClick={(e) => {
                   e.currentTarget.blur();
+                  setModeMenuOpen(false);
                   if (gameMode === 'odyssey') {
                     onOpenWorldMap();
                   } else {
                     onStart();
                   }
                 }}
-                className={`title-start-btn v8-btn-play rounded-xl font-pixel-display tracking-wider whitespace-nowrap cursor-pointer flex-1 sm:flex-none flex items-center justify-center gap-2 ${
-                  isPortrait ? 'px-6 py-3 text-xs' : 'px-7 py-3.5 text-sm'
-                }`}
+                className="title-start-btn v8-btn-play h-10 px-6 rounded-xl font-pixel-display text-xs tracking-wider whitespace-nowrap cursor-pointer flex items-center justify-center gap-1.5"
               >
                 <span>▶</span>
-                <span>{gameMode === 'odyssey' ? 'WORLD MAP' : 'PLAY'}</span>
+                <span>{gameMode === 'odyssey' ? 'MAP' : 'PLAY'}</span>
+              </button>
+            </div>
+
+            {/* Right: 3 Unified Hub Buttons + Code */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                data-testid="open-daily-btn"
+                title={`Play Hub & Daily Missions (${completedMissions}/${totalMissions})`}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenDaily();
+                }}
+                className="v8-card-lift relative h-10 px-2.5 rounded-xl bg-white/6 hover:bg-white/14 border border-white/12 flex items-center gap-1.5 cursor-pointer"
+              >
+                <span className="text-xs leading-none" aria-hidden="true">
+                  🗺️
+                </span>
+                <span className="hidden lg:inline font-pixel-display text-[8px] text-emerald-200 whitespace-nowrap">
+                  DAY {streakDays}
+                </span>
+                {hasUnclaimedDaily && (
+                  <span
+                    className="w-2 h-2 rounded-full bg-[#78F0A8] shadow-[0_0_8px_#78F0A8] animate-pulse shrink-0"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+
+              <button
+                type="button"
+                data-testid="open-shop-btn"
+                title="Heroes, Gear, Pets & Trophies"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  if (hasUnclaimedTrophy) {
+                    onOpenTrophy();
+                  } else {
+                    onOpenShop();
+                  }
+                }}
+                className="v8-card-lift relative h-10 px-2.5 rounded-xl bg-white/6 hover:bg-white/14 border border-white/12 flex items-center gap-1.5 cursor-pointer"
+              >
+                <span className="text-xs leading-none" aria-hidden="true">
+                  🛡️
+                </span>
+                <span className="hidden lg:inline font-pixel-display text-[8px] text-amber-200 whitespace-nowrap">
+                  HEROES
+                </span>
+                {hasUnclaimedTrophy && (
+                  <span
+                    className="w-2 h-2 rounded-full bg-[#FFE05C] shadow-[0_0_8px_#FFE05C] animate-pulse shrink-0"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+
+              <button
+                type="button"
+                data-testid="open-weather-btn"
+                title="World, Weather Engine & Theme"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenWeather();
+                }}
+                className="v8-card-lift h-10 px-2.5 rounded-xl bg-white/6 hover:bg-white/14 border border-white/12 flex items-center gap-1.5 cursor-pointer"
+              >
+                <span className="text-xs leading-none" aria-hidden="true">
+                  🌦️
+                </span>
+                <span className="hidden lg:inline font-pixel-display text-[8px] text-sky-200 whitespace-nowrap">
+                  WORLD
+                </span>
               </button>
 
               <button
@@ -513,17 +637,17 @@ export function TitleOverlay({
                 title="Challenge / Ghost Code"
                 onClick={(e) => {
                   e.currentTarget.blur();
+                  setModeMenuOpen(false);
                   setChallengeOpen((prev) => !prev);
                   setChallengeError(null);
                 }}
-                className={`h-[44px] sm:h-[48px] px-3 rounded-xl border font-pixel-display text-[9px] cursor-pointer transition-colors flex items-center justify-center gap-1 shrink-0 ${
+                className={`h-10 px-2.5 rounded-xl border font-pixel-display text-[8px] cursor-pointer transition-colors flex items-center gap-1 shrink-0 ${
                   challengeOpen
                     ? 'bg-sky-500/25 border-sky-300 text-[#78F0FF]'
-                    : 'bg-white/8 hover:bg-white/15 border-white/15 text-[#A8E6FF]'
+                    : 'bg-white/6 hover:bg-white/14 border-white/12 text-[#A8E6FF]'
                 }`}
               >
                 <span>🎯</span>
-                <span className="hidden sm:inline">CODE</span>
               </button>
 
               {armedBoosterCount > 0 && (
@@ -534,126 +658,208 @@ export function TitleOverlay({
                     onOpenShop('gadgets');
                   }}
                   title="Armed Boosters"
-                  className="h-[44px] sm:h-[48px] px-2.5 rounded-xl bg-amber-400/20 border border-amber-300/60 font-pixel-display text-[9px] text-[#FFE05C] cursor-pointer whitespace-nowrap shrink-0"
+                  className="h-10 px-2 rounded-xl bg-amber-400/20 border border-amber-300/60 font-pixel-display text-[8px] text-[#FFE05C] cursor-pointer whitespace-nowrap shrink-0"
                 >
                   ⚡{armedBoosterCount}
                 </button>
               )}
             </div>
           </div>
+        ) : (
+          /* MOBILE PORTRAIT: Compact Brick-Zone Dock (sits 100% BELOW the grass line — ZERO biome/hero occlusion!) */
+          <div className="v8-dock v8-pop-in pointer-events-auto w-full rounded-2xl p-2.5 flex flex-col gap-2">
+            {/* Row 1: Hero Spotlight Carousel */}
+            <div className="flex items-center gap-1.5 bg-slate-950/55 border border-white/10 rounded-xl px-1.5 py-1">
+              <button
+                type="button"
+                data-testid="hero-prev-btn"
+                aria-label="Previous Hero"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  cycleHero(-1);
+                }}
+                className="w-8 h-8 rounded-lg bg-white/8 hover:bg-white/16 text-slate-200 font-pixel-display text-[9px] flex items-center justify-center cursor-pointer shrink-0"
+              >
+                ◀
+              </button>
+              <button
+                type="button"
+                data-testid={`select-char-${spotlightId}`}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  handleSpotlightAction();
+                }}
+                className="flex items-center gap-2 flex-1 min-w-0 px-1 py-0.5 text-left cursor-pointer"
+              >
+                <div className="w-8 h-8 rounded-lg bg-slate-900/90 border border-white/15 flex items-center justify-center shrink-0">
+                  <CharacterPreviewIcon
+                    characterId={spotlightId}
+                    customCharacter={spotlightId === 'custom' ? customCharacter : undefined}
+                    className={`w-5 h-6 ${spotlightUnlocked ? '' : 'opacity-65'}`}
+                  />
+                </div>
+                <div className="flex flex-col min-w-0 flex-1">
+                  <span className="font-pixel-display text-[9px] text-[#FFF8DC] truncate">
+                    {spotlightInfo.name}
+                  </span>
+                  <span className="font-pixel-ui text-[9px] text-[#78F0A8] truncate">
+                    {spotlightUnlocked ? spotlightInfo.perk : `🔒 ${spotlightPrice} COINS`}
+                  </span>
+                </div>
+              </button>
+              <button
+                type="button"
+                data-testid="hero-next-btn"
+                aria-label="Next Hero"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  cycleHero(1);
+                }}
+                className="w-8 h-8 rounded-lg bg-white/8 hover:bg-white/16 text-slate-200 font-pixel-display text-[9px] flex items-center justify-center cursor-pointer shrink-0"
+              >
+                ▶
+              </button>
+              <button
+                type="button"
+                data-testid="open-creator-btn"
+                aria-label="Open Hero Creator"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenCreator();
+                }}
+                className="w-8 h-8 rounded-lg bg-amber-400/15 border border-amber-300/35 text-xs flex items-center justify-center cursor-pointer shrink-0"
+              >
+                🎨
+              </button>
+            </div>
 
-          {/* Middle Strip: Compact Mode Selector Pills (wraps cleanly on narrow mobile, single row on desktop — zero scrollbar!) */}
-          <div className="flex flex-wrap sm:flex-nowrap items-center justify-center gap-1">
-            {GAME_MODES.map((m) => {
-              const active = gameMode === m.id;
-              const isOdysseyTab = m.id === 'odyssey';
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  aria-pressed={active}
-                  data-testid={isOdysseyTab ? 'open-odyssey-btn' : `mode-${m.id}`}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onSelectGameMode(m.id);
-                    if (isOdysseyTab) {
-                      onOpenWorldMap();
-                    }
-                  }}
-                  className={`flex-1 min-w-[30%] sm:min-w-fit px-2 sm:px-2.5 py-1.5 rounded-lg font-pixel-display text-[8px] sm:text-[9px] tracking-wide border cursor-pointer transition-all whitespace-nowrap ${
-                    active
-                      ? isOdysseyTab
-                        ? 'bg-fuchsia-500/25 border-fuchsia-300 text-fuchsia-100 shadow-[0_0_12px_rgba(232,121,249,0.28)]'
-                        : m.id === 'hardcore'
-                          ? 'bg-rose-500/25 border-rose-400 text-rose-100 shadow-[0_0_12px_rgba(251,113,133,0.28)]'
-                          : m.id === 'bossRush'
-                            ? 'bg-amber-500/25 border-amber-300 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.28)]'
-                            : 'bg-sky-500/25 border-sky-300 text-sky-100 shadow-[0_0_12px_rgba(56,189,248,0.28)]'
-                      : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/12 hover:text-white'
-                  }`}
-                >
-                  {isOdysseyTab ? `🗺️ ODYSSEY ★${odysseyTotalStars}` : m.label}
-                </button>
-              );
-            })}
+            {/* Row 2: Mode Selector Pill + Luminous PLAY + Code */}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="toggle-mode-picker-btn"
+                aria-expanded={modeMenuOpen}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setChallengeOpen(false);
+                  setModeMenuOpen((prev) => !prev);
+                }}
+                className={`h-11 px-2.5 rounded-xl border font-pixel-display text-[8px] cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 ${modePillAccent}`}
+              >
+                <span>{activeModeInfo.label}</span>
+                <span className="text-[7px] opacity-80">{modeMenuOpen ? '▲' : '▼'}</span>
+              </button>
+
+              <button
+                type="button"
+                data-start="true"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setModeMenuOpen(false);
+                  if (gameMode === 'odyssey') {
+                    onOpenWorldMap();
+                  } else {
+                    onStart();
+                  }
+                }}
+                className="title-start-btn v8-btn-play flex-1 h-11 rounded-xl font-pixel-display text-xs tracking-wider whitespace-nowrap cursor-pointer flex items-center justify-center gap-1.5"
+              >
+                <span>▶</span>
+                <span>{gameMode === 'odyssey' ? 'MAP' : 'PLAY'}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="toggle-challenge-code-btn"
+                aria-expanded={challengeOpen}
+                aria-label="Enter Challenge or Ghost Code"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setModeMenuOpen(false);
+                  setChallengeOpen((prev) => !prev);
+                  setChallengeError(null);
+                }}
+                className={`w-11 h-11 rounded-xl border font-pixel-display text-xs cursor-pointer flex items-center justify-center shrink-0 ${
+                  challengeOpen
+                    ? 'bg-sky-500/25 border-sky-300 text-[#78F0FF]'
+                    : 'bg-white/8 border-white/15 text-[#A8E6FF]'
+                }`}
+              >
+                🎯
+              </button>
+            </div>
+
+            {/* Row 3: 3 Unified Command Hub Buttons */}
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                data-testid="open-daily-btn"
+                title={`Play Hub & Daily Missions (${completedMissions}/${totalMissions})`}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenDaily();
+                }}
+                className="relative flex items-center justify-center gap-1 py-2 rounded-xl bg-white/6 hover:bg-white/12 border border-white/12 cursor-pointer"
+              >
+                <span className="text-xs leading-none" aria-hidden="true">
+                  🗺️
+                </span>
+                <span className="font-pixel-display text-[8px] text-emerald-200 whitespace-nowrap">
+                  DAY {streakDays}
+                </span>
+                {hasUnclaimedDaily && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#78F0A8] animate-pulse shrink-0" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                data-testid="open-shop-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  if (hasUnclaimedTrophy) {
+                    onOpenTrophy();
+                  } else {
+                    onOpenShop();
+                  }
+                }}
+                className="relative flex items-center justify-center gap-1 py-2 rounded-xl bg-white/6 hover:bg-white/12 border border-white/12 cursor-pointer"
+              >
+                <span className="text-xs leading-none" aria-hidden="true">
+                  🛡️
+                </span>
+                <span className="font-pixel-display text-[8px] text-amber-200 whitespace-nowrap">
+                  HEROES
+                </span>
+                {hasUnclaimedTrophy && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#FFE05C] animate-pulse shrink-0" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                data-testid="open-weather-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenWeather();
+                }}
+                className="flex items-center justify-center gap-1 py-2 rounded-xl bg-white/6 hover:bg-white/12 border border-white/12 cursor-pointer"
+              >
+                <span className="text-xs leading-none" aria-hidden="true">
+                  🌦️
+                </span>
+                <span className="font-pixel-display text-[8px] text-sky-200 whitespace-nowrap">
+                  WORLD
+                </span>
+              </button>
+            </div>
           </div>
+        )}
 
-          {/* Bottom Strip: 3 Unified Command Hub Buttons */}
-          <div className="grid grid-cols-3 gap-1.5 sm:gap-2 pt-1 border-t border-white/10">
-            <button
-              type="button"
-              data-testid="open-daily-btn"
-              title={`Play Hub & Daily Missions (${completedMissions}/${totalMissions})`}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onOpenDaily();
-              }}
-              className="v8-card-lift relative flex items-center justify-center gap-1.5 py-2 px-1.5 sm:px-2 rounded-xl bg-white/6 hover:bg-white/12 border border-white/12 cursor-pointer"
-            >
-              <span className="text-xs leading-none" aria-hidden="true">
-                🗺️
-              </span>
-              <span className="font-pixel-display text-[8px] sm:text-[9px] text-emerald-200 tracking-wide whitespace-nowrap">
-                {isPortrait ? `DAY ${streakDays}` : `PLAY · DAY ${streakDays}`}
-              </span>
-              {hasUnclaimedDaily && (
-                <span
-                  className="w-2 h-2 rounded-full bg-[#78F0A8] shadow-[0_0_8px_#78F0A8] animate-pulse shrink-0"
-                  aria-hidden="true"
-                />
-              )}
-            </button>
-
-            <button
-              type="button"
-              data-testid="open-shop-btn"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                if (hasUnclaimedTrophy) {
-                  onOpenTrophy();
-                } else {
-                  onOpenShop();
-                }
-              }}
-              className="v8-card-lift relative flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl bg-white/6 hover:bg-white/12 border border-white/12 cursor-pointer"
-            >
-              <span className="text-xs leading-none" aria-hidden="true">
-                🛡️
-              </span>
-              <span className="font-pixel-display text-[8px] sm:text-[9px] text-amber-200 tracking-wide truncate">
-                {isPortrait ? 'HEROES' : 'HEROES & GEAR'}
-              </span>
-              {hasUnclaimedTrophy && (
-                <span
-                  className="w-2 h-2 rounded-full bg-[#FFE05C] shadow-[0_0_8px_#FFE05C] animate-pulse shrink-0"
-                  aria-hidden="true"
-                />
-              )}
-            </button>
-
-            <button
-              type="button"
-              data-testid="open-weather-btn"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onOpenWeather();
-              }}
-              className="v8-card-lift flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl bg-white/6 hover:bg-white/12 border border-white/12 cursor-pointer"
-            >
-              <span className="text-xs leading-none" aria-hidden="true">
-                🌦️
-              </span>
-              <span className="font-pixel-display text-[8px] sm:text-[9px] text-sky-200 tracking-wide truncate">
-                {isPortrait ? 'WEATHER' : 'WORLD & WEATHER'}
-              </span>
-            </button>
-          </div>
-        </div>
-
-        {/* Subtle single-line desktop control bar */}
+        {/* Whisper-light single-line control hint tucked right below Desktop rail */}
         {!isPortrait && (
           <div className="desktop-control-hint flex justify-center">
-            <p className="font-pixel-ui text-[10px] text-slate-200/90 bg-slate-950/60 backdrop-blur-md border border-white/10 rounded-full px-4 py-1 text-center tracking-wide">
+            <p className="font-pixel-ui text-[9px] text-slate-200/85 pixel-text-shadow text-center tracking-wider">
               SPACE Jump · DOWN Slide / Vault / Drop · SHIFT Dash · P Pause · M Audio
             </p>
           </div>

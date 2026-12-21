@@ -277,88 +277,98 @@ export function RestartIcon() {
 
 export function PixelStrideTitleLogo() {
   return (
-    <div className="flex flex-col items-center select-none max-w-full">
+    <div className="flex flex-col items-center select-none max-w-full pointer-events-none">
       <svg
-        viewBox="0 0 420 116"
-        className="title-logo-svg w-[290px] sm:w-[440px] md:w-[520px] max-w-full h-auto"
+        viewBox="0 0 420 88"
+        className="title-logo-svg w-[250px] sm:w-[360px] md:w-[410px] max-w-full h-auto drop-shadow-[0_6px_14px_rgba(6,10,24,0.65)]"
         role="img"
         aria-label="Pixel Stride"
-        shapeRendering="crispEdges"
       >
-        {/* Stepped 8-bit crimson scarf ribbon crest behind lockup */}
-        <rect x="52" y="10" width="316" height="8" fill="#121324" />
-        <rect x="44" y="18" width="332" height="86" fill="#121324" />
-        <rect x="52" y="104" width="316" height="8" fill="#121324" />
+        <defs>
+          <linearGradient id="psGold" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#FFF6B8" />
+            <stop offset="48%" stopColor="#FFE05C" />
+            <stop offset="100%" stopColor="#F59E1B" />
+          </linearGradient>
+          <linearGradient id="psIvory" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#FFFFFF" />
+            <stop offset="100%" stopColor="#D6E6FF" />
+          </linearGradient>
+        </defs>
 
-        {/* Inner navy cartridge plaque */}
-        <rect x="56" y="16" width="308" height="84" fill="#1A2246" />
-        <rect x="50" y="22" width="320" height="72" fill="#1A2246" />
-        {/* Bevel top highlight & bottom shade */}
-        <rect x="56" y="16" width="308" height="4" fill="#465C9E" />
-        <rect x="56" y="96" width="308" height="4" fill="#0F142C" />
+        {/* Crisp 8-bit crimson-gold speed accent flanking the title (zero heavy dark box!) */}
+        <g shapeRendering="crispEdges">
+          <rect x="34" y="42" width="34" height="4" fill="#0B0E1E" />
+          <rect x="24" y="47" width="24" height="4" fill="#0B0E1E" />
+          <rect x="35" y="43" width="32" height="2" fill="#FF4868" />
+          <rect x="25" y="48" width="22" height="2" fill="#FFE05C" />
 
-        {/* Flowing crimson scarf tails on left & right */}
-        <rect x="18" y="42" width="28" height="10" fill="#121324" />
-        <rect x="8" y="50" width="22" height="10" fill="#121324" />
-        <rect x="20" y="44" width="28" height="6" fill="#E83B48" />
-        <rect x="10" y="52" width="22" height="6" fill="#C42438" />
+          <rect x="352" y="42" width="34" height="4" fill="#0B0E1E" />
+          <rect x="372" y="47" width="24" height="4" fill="#0B0E1E" />
+          <rect x="353" y="43" width="32" height="2" fill="#FF4868" />
+          <rect x="373" y="48" width="22" height="2" fill="#FFE05C" />
+        </g>
 
-        <rect x="374" y="42" width="28" height="10" fill="#121324" />
-        <rect x="390" y="50" width="22" height="10" fill="#121324" />
-        <rect x="372" y="44" width="28" height="6" fill="#E83B48" />
-        <rect x="388" y="52" width="22" height="6" fill="#C42438" />
-
-        {/* Corner pixel rivets */}
-        <rect x="58" y="24" width="5" height="5" fill="#FFD872" />
-        <rect x="357" y="24" width="5" height="5" fill="#FFD872" />
-        <rect x="58" y="87" width="5" height="5" fill="#FFD872" />
-        <rect x="357" y="87" width="5" height="5" fill="#FFD872" />
-
-        {/* Chunky retro display title text with hard 8-bit stepped shadow */}
+        {/* PIXEL — deep stepped shadow + crisp dark outline + luminous golden fill */}
         <text
           x="210"
-          y="56"
+          y="38"
           textAnchor="middle"
-          fill="#0B0D1A"
+          fill="#090C1A"
+          stroke="#090C1A"
+          strokeWidth="10"
+          strokeLinejoin="round"
           fontFamily="'Press Start 2P', monospace"
           fontSize="30"
-          letterSpacing="3"
-          transform="translate(4, 4)"
+          letterSpacing="4"
+          transform="translate(0, 4)"
         >
           PIXEL
         </text>
         <text
           x="210"
-          y="56"
+          y="38"
           textAnchor="middle"
-          fill="#FFE05C"
+          fill="url(#psGold)"
+          stroke="#0F1428"
+          strokeWidth="7"
+          strokeLinejoin="round"
+          paintOrder="stroke fill"
           fontFamily="'Press Start 2P', monospace"
           fontSize="30"
-          letterSpacing="3"
+          letterSpacing="4"
         >
           PIXEL
         </text>
 
+        {/* STRIDE — deep stepped shadow + crisp dark outline + bright ivory fill */}
         <text
           x="210"
-          y="90"
+          y="74"
           textAnchor="middle"
-          fill="#0B0D1A"
+          fill="#090C1A"
+          stroke="#090C1A"
+          strokeWidth="10"
+          strokeLinejoin="round"
           fontFamily="'Press Start 2P', monospace"
           fontSize="28"
-          letterSpacing="4"
-          transform="translate(4, 4)"
+          letterSpacing="5"
+          transform="translate(0, 4)"
         >
           STRIDE
         </text>
         <text
           x="210"
-          y="90"
+          y="74"
           textAnchor="middle"
-          fill="#F8F6EE"
+          fill="url(#psIvory)"
+          stroke="#0F1428"
+          strokeWidth="7"
+          strokeLinejoin="round"
+          paintOrder="stroke fill"
           fontFamily="'Press Start 2P', monospace"
           fontSize="28"
-          letterSpacing="4"
+          letterSpacing="5"
         >
           STRIDE
         </text>
