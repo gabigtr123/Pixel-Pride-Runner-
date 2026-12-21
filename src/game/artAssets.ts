@@ -13,6 +13,8 @@ export type BackdropId =
   | 'clockwork'
   | 'astral';
 
+export type ParallaxPlane = 'far' | 'mid' | 'near';
+
 export const BACKDROP_PATHS: Record<BackdropId, string> = {
   highlands: './art/bg-highlands.webp',
   canyon: './art/bg-canyon.webp',
@@ -26,8 +28,32 @@ export const BACKDROP_PATHS: Record<BackdropId, string> = {
   astral: './art/bg-astral.webp',
 };
 
-const imageCache = new Map<BackdropId, HTMLImageElement>();
-const failedSet = new Set<BackdropId>();
+export const CLOUDS_LAYER_PATH = './art/layers/clouds.webp';
+
+export function getParallaxLayerPath(id: BackdropId, plane: ParallaxPlane): string {
+  return `./art/layers/${id}-${plane}.webp`;
+}
+
+const layerCache = new Map<string, HTMLImageElement>();
+const failedKeys = new Set<string>();
+
+function loadCachedImage(key: string, path: string): HTMLImageElement | null {
+  if (typeof Image === 'undefined' || failedKeys.has(key)) return null;
+  let img = layerCache.get(key);
+  if (!img) {
+    img = new Image();
+    img.decoding = 'async';
+    img.onerror = () => {
+      failedKeys.add(key);
+    };
+    img.src = path;
+    layerCache.set(key, img);
+  }
+  if (img.complete && img.naturalWidth > 0) {
+    return img;
+  }
+  return null;
+}
 
 export function resolveBackdropId(
   state: Pick<GameState, 'level' | 'zoneIndex'>,
@@ -53,27 +79,29 @@ export function resolveBackdropId(
   return 'highlands';
 }
 
+export function getParallaxLayerImage(
+  id: BackdropId,
+  plane: ParallaxPlane,
+): HTMLImageElement | null {
+  return loadCachedImage(`${id}:${plane}`, getParallaxLayerPath(id, plane));
+}
+
+export function getCloudsLayerImage(): HTMLImageElement | null {
+  return loadCachedImage('__clouds__', CLOUDS_LAYER_PATH);
+}
+
+/** Legacy helper preserved for backwards compatibility; returns midground parallax layer. */
 export function getBackdropImage(id: BackdropId): HTMLImageElement | null {
-  if (typeof Image === 'undefined' || failedSet.has(id)) return null;
-  let img = imageCache.get(id);
-  if (!img) {
-    img = new Image();
-    img.decoding = 'async';
-    img.onerror = () => {
-      failedSet.add(id);
-    };
-    img.src = BACKDROP_PATHS[id];
-    imageCache.set(id, img);
-  }
-  if (img.complete && img.naturalWidth > 0) {
-    return img;
-  }
-  return null;
+  return getParallaxLayerImage(id, 'mid');
 }
 
 export function preloadBackdrops(): void {
   if (typeof Image === 'undefined') return;
+  getCloudsLayerImage();
+  const planes: ParallaxPlane[] = ['far', 'mid', 'near'];
   (Object.keys(BACKDROP_PATHS) as BackdropId[]).forEach((id) => {
-    getBackdropImage(id);
+    for (let i = 0; i < planes.length; i++) {
+      getParallaxLayerImage(id, planes[i]);
+    }
   });
 }

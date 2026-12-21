@@ -1,0 +1,6 @@
+Pixel Stride v8.2.0 — Lumi 16-Bit cu Parallax Autentic pe 4 Straturi
+
+• Înlocuit fundalurile vechi dintr-un singur strat cu 31 de straturi pixel-art 16-bit transparente (far, mid, near + nori) pentru toate cele 10 biomuri.
+• Parallax autentic pe 4 viteze (0.03x nori, 0.08x munți, 0.24x ruine & orașe, 0.52x elemente apropiate) cu arcade deschise prin care se văd munții și cerul.
+• Cer dinamic Zi/Apus/Noapte, soare/lună poziționate curat fără să lovească HUD-ul, aurore/nebuloase/caustice și tranziție lină pe furtună.
+• Include telegrafierea 16-bit pentru fulgere (⚡ + paranteze statice + fulger ramificat) și păstrează APK-ul sub 1 MB.

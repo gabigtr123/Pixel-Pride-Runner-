@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
+import {
+  BACKDROP_PATHS,
+  CLOUDS_LAYER_PATH,
+  getParallaxLayerPath,
+  type BackdropId,
+  type ParallaxPlane,
+} from './artAssets';
 import { spawnImpactRing, stepCamera, triggerCameraPunch } from './camera';
 import { makeSeededRng } from './challenge';
 import {
@@ -219,4 +228,28 @@ test('v8.1 Handcrafted rhythmic set-piece chunks spawn fair spaced multi-entity 
     'Expected at least one handcrafted rhythmic set-piece chunk during 10s of play',
   );
 });
+
+test('v8.2 4-Plane 16-Bit Parallax layers resolve cleanly and exist on disk for both Web and Android', () => {
+  const planes: ParallaxPlane[] = ['far', 'mid', 'near'];
+  const backdropIds = Object.keys(BACKDROP_PATHS) as BackdropId[];
+  assert.equal(backdropIds.length, 10, 'Expected all 10 biome backdrop IDs');
+  assert.equal(CLOUDS_LAYER_PATH, './art/layers/clouds.webp');
+
+  const webRoot = path.resolve(process.cwd(), 'public');
+  const androidRoot = path.resolve(process.cwd(), 'android-native/app/src/main/assets');
+  const stripRel = (p: string) => p.replace(/^\.\//, '');
+
+  assert.ok(fs.existsSync(path.join(webRoot, stripRel(CLOUDS_LAYER_PATH))), 'Missing Web clouds.webp');
+  assert.ok(fs.existsSync(path.join(androidRoot, stripRel(CLOUDS_LAYER_PATH))), 'Missing Android clouds.webp');
+
+  for (const id of backdropIds) {
+    for (const plane of planes) {
+      const rel = getParallaxLayerPath(id, plane);
+      assert.equal(rel, `./art/layers/${id}-${plane}.webp`);
+      assert.ok(fs.existsSync(path.join(webRoot, stripRel(rel))), `Missing Web layer ${rel}`);
+      assert.ok(fs.existsSync(path.join(androidRoot, stripRel(rel))), `Missing Android layer ${rel}`);
+    }
+  }
+});
+
 

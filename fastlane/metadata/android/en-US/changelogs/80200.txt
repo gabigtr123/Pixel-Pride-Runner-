@@ -1,0 +1,6 @@
+Pixel Stride v8.2.0 — True 4-Plane 16-Bit Parallax Worlds
+
+• Replaced legacy single-layer backdrops with 31 crisp 16-bit transparent pixel-art parallax layers (far, mid, near + clouds) across all 10 biomes.
+• True 4-speed depth parallax (0.03x clouds, 0.08x peaks, 0.24x ruins & landmarks, 0.52x trackside props) with open arches revealing distant mountains & sky.
+• Dynamic Day/Dusk/Night skies, crisp celestial bodies clear of the HUD, aurora/nebula/caustics, and feathered storm lighting.
+• Includes the 16-bit storm lightning telegraph (⚡ badge + ground static brackets + forked bolts) and keeps APK size under 1 MB.

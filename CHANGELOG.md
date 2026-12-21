@@ -2,7 +2,11 @@
 
 All notable milestones and updates for **Pixel Stride** are documented here.
 
-## [v8.1.1] — Current Stable Release (Storm Lightning Telegraph & Forked Bolt Polish)
+## [v8.2.0] — Current Stable Release (True 4-Plane 16-Bit Pixel-Art Parallax Worlds)
+- **31 Crisp 16-Bit Transparent Parallax Layers Across All 10 Biomes (`public/art/layers/` + `android-native/.../assets/art/layers/`, 300 KB total):** Replaced all legacy single-layer painted AI wallpapers (`bg-*.webp`) with true nearest-neighbor 16-bit transparent pixel-art layers (`clouds.webp` + `*-far.webp`, `*-mid.webp`, `*-near.webp`) inspired by *Owlboy*, *Celeste*, *Shovel Knight*, and *Dead Cells* — featuring open aqueduct arches, snowy peaks, frost shrines, neon synthwave skyscrapers, volcanic obsidian crags, sunken ruins, clockwork towers, and astral citadels with zero seams and zero ghosting.
+- **4-Speed Atmospheric Parallax Engine (`backdropRenderer.ts` + `ParallaxRenderer.kt`, `artAssets.ts` + `ArtAssetStore.kt`):** Renders live Day/Golden-Hour/Night sky gradients, twinkling pixel stars, Aurora Borealis / Astral Nebula / Atlantis Caustics, single crisp celestial bodies positioned clear of the top HUD, `0.03x` drifting 16-bit cumulus clouds, `0.08x` far horizons, atmospheric perspective mist veils (+ rotating Clockwork sky gears), `0.24x` midground landmarks, `0.52x` near trackside props, feathered night washes, and crisp `APEX v8.2` build verification across both Web and Native Android (66 Web tests + Android JUnit parity).
+
+## [v8.1.1] — Storm Lightning Telegraph & Forked Bolt Polish
 - **Pixel-Art Storm Lightning Telegraph & Forked Strikes (`weatherRenderer.ts` + `IllustratedEffectsRenderer.kt`):** Replaced the plain yellow vector oval thunder warning (`drawOval` / `ctx.ellipse`) and circular impact flare with crisp 16-bit ground static brackets, crackling rising electric sparks, a flickering stepped-leader preview line, a floating pixel `⚡` warning badge, multi-branch forked lightning bolts, and a crisp pixel plasma ground burst across both Web and Native Android.
 
 ## [v8.1.0] — "Worldcraft & Gameplay" (Seamless Panoramas, Natural Lighting & Rhythmic Chunks)

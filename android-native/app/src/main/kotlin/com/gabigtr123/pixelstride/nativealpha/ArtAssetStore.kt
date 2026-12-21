@@ -12,33 +12,58 @@ import android.graphics.BitmapFactory
 internal class ArtAssetStore(
     private val assets: AssetManager? = null,
 ) {
-    private val backdropCache = HashMap<String, Bitmap>(10)
-    private val failedBackdrops = HashSet<String>()
+    private val layerCache = HashMap<String, Bitmap>(32)
+    private val failedKeys = HashSet<String>()
 
-    fun getBackdrop(id: String): Bitmap? {
+    fun getParallaxLayer(id: String, plane: String): Bitmap? {
         val mgr = assets ?: return null
-        backdropCache[id]?.let { return it }
-        if (failedBackdrops.contains(id)) return null
+        val cacheKey = "$id:$plane"
+        layerCache[cacheKey]?.let { return it }
+        if (failedKeys.contains(cacheKey)) return null
 
-        val path = BACKDROP_ASSET_PATHS[id] ?: return null
+        val path = getParallaxLayerPath(id, plane)
+        return decodeAsset(mgr, cacheKey, path)
+    }
+
+    fun getCloudsLayer(): Bitmap? {
+        val mgr = assets ?: return null
+        val cacheKey = "__clouds__"
+        layerCache[cacheKey]?.let { return it }
+        if (failedKeys.contains(cacheKey)) return null
+
+        return decodeAsset(mgr, cacheKey, CLOUDS_LAYER_ASSET_PATH)
+    }
+
+    fun getBackdrop(id: String): Bitmap? = getParallaxLayer(id, "mid")
+
+    private fun decodeAsset(mgr: AssetManager, cacheKey: String, path: String): Bitmap? {
         return try {
+            val opts = BitmapFactory.Options().apply {
+                inScaled = false
+            }
             val decoded = mgr.open(path).use { stream ->
-                BitmapFactory.decodeStream(stream)
+                BitmapFactory.decodeStream(stream, null, opts)
             }
             if (decoded != null) {
-                backdropCache[id] = decoded
+                layerCache[cacheKey] = decoded
                 decoded
             } else {
-                failedBackdrops.add(id)
+                failedKeys.add(cacheKey)
                 null
             }
         } catch (_: Throwable) {
-            failedBackdrops.add(id)
+            failedKeys.add(cacheKey)
             null
         }
     }
 
     companion object {
+        const val CLOUDS_LAYER_ASSET_PATH = "art/layers/clouds.webp"
+
+        val PARALLAX_PLANES: List<String> = listOf("far", "mid", "near")
+
+        fun getParallaxLayerPath(id: String, plane: String): String = "art/layers/$id-$plane.webp"
+
         val BACKDROP_ASSET_PATHS: Map<String, String> = mapOf(
             "highlands" to "art/bg-highlands.webp",
             "canyon" to "art/bg-canyon.webp",

@@ -32,5 +32,9 @@ class ArtAssetStoreTest {
     fun nullAssetManagerFallsBackSafely() {
         val store = ArtAssetStore(assets = null)
         assertNull(store.getBackdrop("highlands"))
+        assertNull(store.getParallaxLayer("highlands", "far"))
+        assertNull(store.getCloudsLayer())
+        assertEquals("art/layers/highlands-mid.webp", ArtAssetStore.getParallaxLayerPath("highlands", "mid"))
+        assertEquals("art/layers/clouds.webp", ArtAssetStore.CLOUDS_LAYER_ASSET_PATH)
     }
 }
