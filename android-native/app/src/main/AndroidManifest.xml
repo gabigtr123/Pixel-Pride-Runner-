@@ -42,5 +42,29 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <receiver
+            android:name=".PixelStrideHeroWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_hero_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_hero_card_info" />
+        </receiver>
+
+        <receiver
+            android:name=".PixelStrideDailyWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_daily_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_daily_streak_info" />
+        </receiver>
     </application>
 </manifest>

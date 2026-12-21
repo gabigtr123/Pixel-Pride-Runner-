@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pixel Stride</string>
+    <string name="widget_hero_label">Erou &amp; Joc Rapid</string>
+    <string name="widget_hero_desc">Afișează eroul tău 16-bit, scorul maxim, monedele, stelele Odyssey și butoane rapide Play &amp; Daily.</string>
+    <string name="widget_daily_label">Serie Zilnică &amp; Misiuni</string>
+    <string name="widget_daily_desc">Urmărește seria zilnică, progresul misiunilor și distanța maximă direct pe ecranul principal.</string>
+    <string name="widget_play_cta">▶ JOACĂ</string>
+    <string name="widget_daily_cta">⚡ ZILNIC</string>
+    <string name="widget_run_cta">▶ START</string>
+    <string name="widget_hero_avatar_cd">Eroul echipat Pixel Stride</string>
+    <string name="widget_preview_best">MAX 12.450</string>
+    <string name="widget_preview_stats">340 M  ·  ★ 14/24  ·  ZIUA 4</string>
+    <string name="widget_preview_hero">STRIDE</string>
+    <string name="widget_preview_streak">SERIE ZIUA 4</string>
+    <string name="widget_preview_missions">2/3 GATA</string>
+    <string name="widget_preview_m1">✓ Scor 1.200</string>
+    <string name="widget_preview_m2">○ 40 monede</string>
+    <string name="widget_preview_dist">MAX 840M</string>
+</resources>

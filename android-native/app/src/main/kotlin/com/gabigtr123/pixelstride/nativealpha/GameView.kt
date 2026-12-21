@@ -327,6 +327,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 meta.save()
             }
         }
+        PixelStrideWidgets.requestUpdateAll(context)
     }
 
     private fun vibrateNow(ms: Long, amplitude: Int = 80) {
@@ -513,8 +514,65 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         synchronized(engine) {
             runCardPreview?.recycle()
             runCardPreview = null
+            renderer.releaseTransientCaches()
         }
         synth.release()
+    }
+
+    fun onHostStop() {
+        if (destroyed) return
+        synchronized(engine) {
+            renderer.releaseTransientCaches()
+            renderDirty = true
+        }
+        PixelStrideWidgets.requestUpdateAll(context)
+    }
+
+    fun onTrimMemoryLevel(level: Int) {
+        if (destroyed) return
+        val action = Android18Compat.classifyTrimMemoryLevel(level)
+        if (action == Android18Compat.MemoryTrimAction.NONE) return
+        synchronized(engine) {
+            renderer.releaseTransientCaches()
+            if (action == Android18Compat.MemoryTrimAction.RELEASE_ALL_CACHES && engine.phase != GamePhase.RUN_CARD) {
+                runCardPreview?.recycle()
+                runCardPreview = null
+            }
+            renderDirty = true
+        }
+    }
+
+    fun handleWidgetLaunchAction(action: WidgetLaunchAction) {
+        if (destroyed) return
+        synchronized(engine) {
+            renderDirty = true
+            when (action) {
+                WidgetLaunchAction.PLAY_ENDLESS -> {
+                    engine.mode = GameMode.ENDLESS
+                    beginRunLocked()
+                }
+                WidgetLaunchAction.PLAY_DAILY -> {
+                    engine.mode = GameMode.DAILY
+                    beginRunLocked()
+                }
+                WidgetLaunchAction.OPEN_MISSIONS -> {
+                    if (engine.phase == GamePhase.PLAYING) {
+                        synth.stopMusic()
+                    }
+                    meta.ensureDailyState()
+                    engine.phase = GamePhase.DAILY
+                    syncPhaseTransitionLocked()
+                }
+                WidgetLaunchAction.OPEN_ODYSSEY -> {
+                    if (engine.phase == GamePhase.PLAYING) {
+                        synth.stopMusic()
+                    }
+                    engine.phase = GamePhase.WORLD_MAP
+                    syncPhaseTransitionLocked()
+                }
+            }
+        }
+        requestRender()
     }
 
     fun onLocationPermissionResult(granted: Boolean) {
@@ -2036,6 +2094,9 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (Android18Compat.isSystemMetaNavigationEvent(event)) {
+            return super.onKeyDown(keyCode, event)
+        }
         if (event.repeatCount > 0) return true
         return when (keyCode) {
             KeyEvent.KEYCODE_SPACE,
@@ -2159,6 +2220,9 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (Android18Compat.isSystemMetaNavigationEvent(event)) {
+            return super.onKeyUp(keyCode, event)
+        }
         return when (keyCode) {
             KeyEvent.KEYCODE_SPACE,
             KeyEvent.KEYCODE_DPAD_UP,

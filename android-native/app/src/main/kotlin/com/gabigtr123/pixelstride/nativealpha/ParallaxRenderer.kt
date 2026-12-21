@@ -178,6 +178,22 @@ internal class ParallaxRenderer(
         return biome
     }
 
+    /**
+     * Android 18 Memory Budget & soft-limit compliance:
+     * Releases 3x upscaled Sharp-Bilinear parallax bitmaps & underlying decoded WebP assets
+     * when the UI is hidden (`onStop`) or under low-memory pressure (`onTrimMemory`).
+     */
+    fun releaseTransientCaches() {
+        smoothLayerPaint.shader = null
+        for ((srcBmp, entry) in smoothLayerCache) {
+            if (!entry.upscaled.isRecycled && entry.upscaled !== srcBmp) {
+                entry.upscaled.recycle()
+            }
+        }
+        smoothLayerCache.clear()
+        artAssets?.clearCache()
+    }
+
     private fun getSmoothLayerEntry(bmp: Bitmap): SmoothLayerEntry? {
         smoothLayerCache[bmp]?.let { existing ->
             if (!existing.upscaled.isRecycled) return existing

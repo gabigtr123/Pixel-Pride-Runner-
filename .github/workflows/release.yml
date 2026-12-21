@@ -1,4 +1,4 @@
-name: Release (Android 17 + Web)
+name: Release (Android 17 / 18-Ready + Web)
 
 on:
   push:

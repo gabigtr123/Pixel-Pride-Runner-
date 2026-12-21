@@ -36,6 +36,19 @@ internal class ArtAssetStore(
 
     fun getBackdrop(id: String): Bitmap? = getParallaxLayer(id, "mid")
 
+    /**
+     * Releases decoded parallax bitmaps when the app is stopped or under Android 18 soft memory limits.
+     * Bitmaps are lazily re-decoded on demand when the activity returns to the foreground.
+     */
+    fun clearCache() {
+        for (bmp in layerCache.values) {
+            if (!bmp.isRecycled) {
+                bmp.recycle()
+            }
+        }
+        layerCache.clear()
+    }
+
     private fun decodeAsset(mgr: AssetManager, cacheKey: String, path: String): Bitmap? {
         return try {
             val opts = BitmapFactory.Options().apply {

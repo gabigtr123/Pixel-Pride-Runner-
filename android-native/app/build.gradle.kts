@@ -4,14 +4,23 @@ plugins {
 
 android {
     namespace = "com.gabigtr123.pixelstride.nativealpha"
-    compileSdk = 37
+    val useAndroid18Preview = providers.gradleProperty("android18Preview").orNull?.toBoolean() == true
+    if (useAndroid18Preview) {
+        compileSdkPreview = "Dev"
+    } else {
+        compileSdk = 37
+    }
 
     defaultConfig {
         applicationId = "com.gabigtr123.pixelstride"
         minSdk = 35
-        targetSdk = 37
-        versionCode = 80201
-        versionName = "8.2.1"
+        if (useAndroid18Preview) {
+            targetSdkPreview = "Dev"
+        } else {
+            targetSdk = 37
+        }
+        versionCode = 80300
+        versionName = "8.3.0"
     }
 
     androidResources {

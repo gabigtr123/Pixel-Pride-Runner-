@@ -46,6 +46,10 @@ class GameRenderer(
         ui.clearHitTargets()
     }
 
+    fun releaseTransientCaches() {
+        parallax.releaseTransientCaches()
+    }
+
     fun render(
         canvas: Canvas,
         viewWidth: Int,

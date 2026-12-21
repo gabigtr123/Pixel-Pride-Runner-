@@ -1,4 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Pixel Stride</string>
+    <string name="widget_hero_label">Hero &amp; Quick Play</string>
+    <string name="widget_hero_desc">Shows your equipped 16-bit hero, best score, coins, Odyssey stars, and one-tap Play &amp; Daily Challenge buttons.</string>
+    <string name="widget_daily_label">Daily Streak &amp; Missions</string>
+    <string name="widget_daily_desc">Track your daily streak, mission progress, and best distance right on your home screen.</string>
+    <string name="widget_play_cta">▶ PLAY</string>
+    <string name="widget_daily_cta">⚡ DAILY</string>
+    <string name="widget_run_cta">▶ RUN</string>
+    <string name="widget_hero_avatar_cd">Equipped Pixel Stride hero</string>
+    <string name="widget_preview_best">BEST 12,450</string>
+    <string name="widget_preview_stats">340 C  ·  ★ 14/24  ·  DAY 4</string>
+    <string name="widget_preview_hero">STRIDE</string>
+    <string name="widget_preview_streak">DAY 4 STREAK</string>
+    <string name="widget_preview_missions">2/3 DONE</string>
+    <string name="widget_preview_m1">✓ Score 1,200</string>
+    <string name="widget_preview_m2">○ Collect 40 coins</string>
+    <string name="widget_preview_dist">BEST 840M</string>
 </resources>

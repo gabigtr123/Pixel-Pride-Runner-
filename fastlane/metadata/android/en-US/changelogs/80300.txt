@@ -1,0 +1,6 @@
+Pixel Stride v8.3.0 — Android 18 Ready & Home Screen Widgets
+
+• Added 2 native Material You Home Screen Widgets:
+  1) Hero & Quick Play (4x2): renders your equipped 16-bit Hero + Pet/Gear, Best Score, Coins, Odyssey Stars, and one-tap PLAY & DAILY buttons.
+  2) Daily Streak & Missions (2x2): tracks your Streak, Daily Missions progress, Best Distance, and quick RUN launch.
+• Android 18 Ready: explicit onStop/onTrimMemory cache reclamation for soft memory limits, Meta-chord global keyboard navigation passthrough + shortcuts sheet, explicit URI grants verified, and opt-in -Pandroid18Preview=true SDK flag.

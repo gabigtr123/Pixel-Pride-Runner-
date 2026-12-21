@@ -1,0 +1,6 @@
+Pixel Stride v8.3.0 — Pregătit pentru Android 18 & Widget-uri pe Ecranul Principal
+
+• 2 Widget-uri native Material You pentru ecranul principal:
+  1) Erou & Joc Rapid (4×2): afișează eroul tău 16-bit echipat (+ Pet/Pălărie/Pelerină), scorul maxim, monedele, stelele Odyssey și butoane rapide JOACĂ & ZILNIC.
+  2) Serie Zilnică & Misiuni (2×2): urmărește seria zilnică, progresul misiunilor, distanța maximă și pornire rapidă START.
+• Android 18 Ready: eliberare curată de cache pe onStop/onTrimMemory pentru limitele de memorie Android 18, navigare globală Meta-key + scurtături de tastatură și suport opt-in Android 18 Preview SDK.
