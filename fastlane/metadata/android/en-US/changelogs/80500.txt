@@ -1,0 +1,2 @@
+- Ultra-Smooth Biome Transitions: Silky C2 quintic & perceptual gamma-2.0 color blending with a staggered Horizon-First 4-plane depth wave (Far -> Mid -> Near), smooth sky/cloud/celestial/mote crossfades, and atmospheric bridge mist.
+- Plastic Brick Mode (BRICK): New LEGO-like toy-brick visual mode in World & Theme settings featuring studded green baseplates, multicolor interlocking bricks, brick-built castles/cottages/clouds, gold studs, red cone spikes & minifigure head stud!

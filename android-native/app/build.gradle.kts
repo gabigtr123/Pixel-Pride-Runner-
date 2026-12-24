@@ -19,8 +19,8 @@ android {
         } else {
             targetSdk = 37
         }
-        versionCode = 80400
-        versionName = "8.4.0"
+        versionCode = 80500
+        versionName = "8.5.0"
     }
 
     androidResources {

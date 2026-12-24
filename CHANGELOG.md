@@ -2,7 +2,15 @@
 
 All notable milestones and updates for **Pixel Stride** are documented here.
 
-## [v8.4.0] — Current Stable Release (Android Neon Overdrive Mode, Deep Optimization & Docs Refresh)
+## [v8.5.0] — Current Stable Release (Ultra-Smooth Biome Transitions & Plastic Brick Mode)
+- **Ultra-Smooth Staggered 4-Plane Biome Transitions (`src/game/render/biomeTransition.ts`, `backdropRenderer.ts`, `hd2dWorldRenderer.ts`, `lightingRenderer.ts`, `juiceRenderer.ts`, `ParallaxRenderer.kt`):**
+  - Replaced abrupt single-frame sky/celestial/cloud/mote snaps with a unified C² quintic `smootherstep` + perceptual gamma-2.0 color interpolation engine across both Web and Native Android.
+  - Added gentle pre-arrival horizon anticipation (`0.78..1.00`) that snapshots the exact rendered palette at zone boundaries for zero discontinuity, paired with a **Horizon-First Staggered Depth Wave** (Far `0.08×` → Mid `0.24×` → Near `0.52×`), dual-biome celestial/cloud/aurora/mote crossfading, atmospheric bridge mist cushioning, and zero-GC ground masonry pattern crossfading.
+- **Plastic Brick Mode — LEGO-Like Toy Brick Theme (`plasticBackdrop.ts`, `hd2dWorldRenderer.ts`, `weather.ts`, `audio.ts`, `CommandHubModal.tsx`, `ParallaxRenderer.kt`, `WorldRenderer.kt`, `OverlayHudRenderer.kt`, `GameTypes.kt`):**
+  - Added a brand-new **`🧱 PLASTIC BRICK`** (`BRICK` on Android) visual theme with full Web & Native Android parity, persisted cleanly in settings.
+  - Transforms the entire world into glossy molded ABS plastic bricks: 4-plane procedural brick-built sky/sun/clouds/mountains/castles/cottages/trees/streetlamps, green studded baseplate ground over a multicolor interlocking brick wall, studded primary-color brick platforms, shiny 1×1 gold plastic studs for coins, translucent red 1×1 cone spikes, stacked brick flames, yellow minifigure head stud on the hero, tumbling loose brick debris, and crisp plastic click/clack audio overtones.
+
+## [v8.4.0] — Android Neon Overdrive Mode, Deep Optimization & Docs Refresh
 - **Neon Overdrive Mode Parity on Native Android (`GameEngine.kt`, `ArtAssetStore.kt`, `ParallaxRenderer.kt`, `WorldRenderer.kt`, `ChiptuneSynth.kt`, `RunCardExporter.kt`, `OverlayHudRenderer.kt`, `GameView.kt`, `PixelUiToolkit.kt`):**
   - Added full **Neon Overdrive (`ThemeMode.NEON`)** support on Android with a dedicated 4-column Theme selector (`CLASSIC`, `WINTER`, `XMAS`, `NEON`) and cyan accent styling in the Weather & Theme modal.
   - Renders the 4-plane synthwave skyline parallax (`neon-far/mid/near.webp`), electric cyan specular ground rail, Cyber Skyway synthwave soundtrack in `MusicTrack.AUTO`, and Neon Run Cards (backed by `ArtAssetStoreTest.kt` coverage).
