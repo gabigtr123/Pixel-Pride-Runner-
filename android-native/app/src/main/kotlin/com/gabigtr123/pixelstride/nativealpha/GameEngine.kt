@@ -256,11 +256,13 @@ class GameEngine(private val feedback: EngineFeedback) {
         get() = themeMode == ThemeMode.CHRISTMAS
     val neonTheme: Boolean
         get() = themeMode == ThemeMode.NEON
+    val plasticTheme: Boolean
+        get() = themeMode == ThemeMode.PLASTIC
 
     private fun themeDefaultZoneIndex(mode: ThemeMode): Int = when (mode) {
         ThemeMode.NEON -> 6
         ThemeMode.WINTER, ThemeMode.CHRISTMAS -> 4
-        ThemeMode.CLASSIC -> 0
+        ThemeMode.CLASSIC, ThemeMode.PLASTIC -> 0
     }
     var krampusDefeatedThisRun: Boolean = false
     var reindeerGiftTimer: Float = 10f
@@ -447,6 +449,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         ThemeMode.CHRISTMAS -> CHRISTMAS_BIOME_PALETTE
         ThemeMode.WINTER -> WINTER_BIOME_PALETTE
         ThemeMode.NEON -> BIOMES[6]
+        ThemeMode.PLASTIC -> PLASTIC_BIOME_PALETTE
         ThemeMode.CLASSIC -> BIOMES[zoneIndex % BIOMES.size]
     }
 

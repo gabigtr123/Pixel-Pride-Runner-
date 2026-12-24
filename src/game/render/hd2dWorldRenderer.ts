@@ -10,6 +10,7 @@ import {
 import { buildCustomSpriteSet } from "../creator";
 import { getEffectiveHeroPerk } from "../engine";
 import { getSmoothWorldScroll } from "./backdropRenderer";
+import type { BiomeTransitionFrame } from "./biomeTransition";
 import {
   BOSS_AUTOMATON_PALETTE,
   BOSS_AUTOMATON_SPRITE,
@@ -82,7 +83,6 @@ import type { WeatherCondition } from "../weather";
 
 export type ActiveWeather = WeatherCondition | "embers" | "bubbles" | null;
 
-
 const NEON_SPIKE_PALETTE: Record<string, string> = {
   K: '#0A051E',
   M: '#78FFFF',
@@ -109,6 +109,34 @@ const NEON_SWOOPER_PALETTE: Record<string, string> = {
   E: '#00F5FF',
   R: '#FF2E97',
 };
+
+const PLASTIC_HOPPER_PALETTE: Record<string, string> = {
+  K: '#122218',
+  G: '#28C848',
+  g: '#14842E',
+  L: '#B4FFC4',
+  W: '#FFFFFF',
+  R: '#E82828',
+  Y: '#FFD618',
+};
+
+const PLASTIC_SWOOPER_PALETTE: Record<string, string> = {
+  K: '#1A1032',
+  P: '#8C38E8',
+  p: '#521898',
+  L: '#E4B8FF',
+  E: '#FFD618',
+  R: '#FF4878',
+};
+
+const PLASTIC_BRICK_COLORS: ReadonlyArray<readonly [string, string, string]> = [
+  ['#E02828', '#FF847C', '#8C1414'], // Classic Red
+  ['#1E6CE0', '#74B8FF', '#103C88'], // Classic Royal Blue
+  ['#F8C818', '#FFF6A8', '#A87408'], // Classic Yellow
+  ['#24B444', '#7CF494', '#126824'], // Classic Green
+  ['#F47818', '#FFC078', '#9C4208'], // Bright Orange
+  ['#F2F5FA', '#FFFFFF', '#9CB0C8'], // Crisp White
+];
 
 
 function getWorldThemeFlags(state: GameState, christmasTheme: boolean, neonTheme = false) {
@@ -274,6 +302,62 @@ function getGroundBrickPattern(
   return pattern;
 }
 
+let cachedPlasticBrickCtx: CanvasRenderingContext2D | null = null;
+let cachedPlasticBrickPattern: CanvasPattern | null = null;
+
+function getPlasticGroundBrickPattern(ctx: CanvasRenderingContext2D): CanvasPattern | null {
+  if (typeof document === 'undefined' || typeof ctx.createPattern !== 'function') return null;
+  if (cachedPlasticBrickPattern && cachedPlasticBrickCtx === ctx) return cachedPlasticBrickPattern;
+
+  // 64x32 interlocking glossy multicolor ABS plastic bricks (4 staggered courses of 8px tall bricks!)
+  const tile = document.createElement('canvas');
+  tile.width = 64;
+  tile.height = 32;
+  const tctx = tile.getContext('2d');
+  if (!tctx) return null;
+
+  const paintBrick = (x: number, y: number, w: number, h: number, colIdx: number) => {
+    const [body, hi, sh] = PLASTIC_BRICK_COLORS[colIdx % PLASTIC_BRICK_COLORS.length];
+    tctx.fillStyle = sh;
+    tctx.fillRect(x, y, w, h);
+    tctx.fillStyle = body;
+    tctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+    tctx.fillStyle = hi;
+    tctx.fillRect(x + 1, y + 1, w - 3, 1);
+    tctx.fillRect(x + 1, y + 1, 1, Math.min(3, h - 2));
+    // Subtle glossy molded ABS reflection dot
+    tctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
+    tctx.fillRect(x + 3, y + 2, Math.max(2, w - 8), 1);
+    tctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+    tctx.fillRect(x + 1, y + h - 2, w - 2, 1);
+  };
+
+  // Row 0 (y=0..7): Red 24px, Blue 16px, Yellow 24px
+  paintBrick(0, 0, 24, 8, 0);
+  paintBrick(24, 0, 16, 8, 1);
+  paintBrick(40, 0, 24, 8, 2);
+
+  // Row 1 (y=8..15, staggered): Orange 16px, White 24px, Red 24px
+  paintBrick(0, 8, 16, 8, 4);
+  paintBrick(16, 8, 24, 8, 5);
+  paintBrick(40, 8, 24, 8, 0);
+
+  // Row 2 (y=16..23): Blue 24px, Yellow 24px, Green 16px
+  paintBrick(0, 16, 24, 8, 1);
+  paintBrick(24, 16, 24, 8, 2);
+  paintBrick(48, 16, 16, 8, 3);
+
+  // Row 3 (y=24..31, staggered): Yellow 16px, Red 24px, Blue 24px
+  paintBrick(0, 24, 16, 8, 2);
+  paintBrick(16, 24, 24, 8, 0);
+  paintBrick(40, 24, 24, 8, 1);
+
+  const pattern = ctx.createPattern(tile, 'repeat');
+  cachedPlasticBrickCtx = ctx;
+  cachedPlasticBrickPattern = pattern;
+  return pattern;
+}
+
 function drawGround(
   ctx: CanvasRenderingContext2D,
   state: GameState,
@@ -282,9 +366,11 @@ function drawGround(
   activeWeather: ActiveWeather = null,
   christmasTheme = false,
   neonTheme = false,
+  plasticTheme = false,
+  transition?: BiomeTransitionFrame,
 ): void {
   const tileSize = 16;
-  const patternTile = 32;
+  const patternTile = plasticTheme ? 64 : 32;
   const smoothScroll = getSmoothWorldScroll(state);
   const scrollOffset = -(((smoothScroll % tileSize) + tileSize) % tileSize);
   const patternScrollOffset = -(((smoothScroll % patternTile) + patternTile) % patternTile);
@@ -299,20 +385,100 @@ function drawGround(
   ctx.fillStyle = biome.dirtMain;
   ctx.fillRect(left, GROUND_Y, width, groundBottom - GROUND_Y);
 
-  // Rich stratified stone/earth masonry repeating to bottom (cached 32x32 pattern)
-  const brickTopY = GROUND_Y + 12;
+  // Rich underground masonry repeating to bottom (zero-churn crossfade during biome transitions!)
+  const brickTopY = GROUND_Y + 10;
   if (groundBottom > brickTopY) {
-    const pattern = getGroundBrickPattern(ctx, biome.dirtMain, biome.dirtDark, biome.dirtAccent);
-    if (pattern) {
-      ctx.save();
-      ctx.translate(patternScrollOffset, brickTopY);
-      ctx.fillStyle = pattern;
-      ctx.fillRect(left - patternScrollOffset, 0, width + patternTile, groundBottom - brickTopY);
-      ctx.restore();
+    if (plasticTheme) {
+      const pPat = getPlasticGroundBrickPattern(ctx);
+      if (pPat) {
+        ctx.save();
+        ctx.translate(patternScrollOffset, brickTopY);
+        ctx.fillStyle = pPat;
+        ctx.fillRect(left - patternScrollOffset, 0, width + patternTile, groundBottom - brickTopY);
+        ctx.restore();
+      }
+      // Gentle studio shading toward bottom
+      ctx.fillStyle = getEarthDepthGradient(ctx, Math.min(groundBottom, GROUND_Y + 112));
+      ctx.fillRect(left, GROUND_Y + 10, width, groundBottom - (GROUND_Y + 10));
+    } else if (transition && transition.isTransitioning && transition.paletteT < 0.995) {
+      // Cross-fade two static cached biome brick patterns with zero offscreen canvas allocations!
+      const fromPat = getGroundBrickPattern(
+        ctx,
+        transition.fromPalette.dirtMain,
+        transition.fromPalette.dirtDark,
+        transition.fromPalette.dirtAccent,
+      );
+      const toPat = getGroundBrickPattern(
+        ctx,
+        transition.toPalette.dirtMain,
+        transition.toPalette.dirtDark,
+        transition.toPalette.dirtAccent,
+      );
+      const p32Off = -(((smoothScroll % 32) + 32) % 32);
+      if (fromPat) {
+        ctx.save();
+        ctx.translate(p32Off, GROUND_Y + 12);
+        ctx.fillStyle = fromPat;
+        ctx.fillRect(left - p32Off, 0, width + 32, groundBottom - (GROUND_Y + 12));
+        ctx.restore();
+      }
+      if (toPat && transition.paletteT > 0.005) {
+        ctx.save();
+        ctx.globalAlpha = transition.paletteT;
+        ctx.translate(p32Off, GROUND_Y + 12);
+        ctx.fillStyle = toPat;
+        ctx.fillRect(left - p32Off, 0, width + 32, groundBottom - (GROUND_Y + 12));
+        ctx.restore();
+      }
+      ctx.fillStyle = getEarthDepthGradient(ctx, Math.min(groundBottom, GROUND_Y + 96));
+      ctx.fillRect(left, GROUND_Y + 10, width, groundBottom - (GROUND_Y + 10));
+    } else {
+      const pattern = getGroundBrickPattern(ctx, biome.dirtMain, biome.dirtDark, biome.dirtAccent);
+      if (pattern) {
+        ctx.save();
+        ctx.translate(patternScrollOffset, GROUND_Y + 12);
+        ctx.fillStyle = pattern;
+        ctx.fillRect(left - patternScrollOffset, 0, width + patternTile, groundBottom - (GROUND_Y + 12));
+        ctx.restore();
+      }
+      ctx.fillStyle = getEarthDepthGradient(ctx, Math.min(groundBottom, GROUND_Y + 96));
+      ctx.fillRect(left, GROUND_Y + 10, width, groundBottom - (GROUND_Y + 10));
     }
-    // Natural underground depth gradient so lower earth feels rich & grounded (great behind Title dock too!)
-    ctx.fillStyle = getEarthDepthGradient(ctx, Math.min(groundBottom, GROUND_Y + 96));
-    ctx.fillRect(left, GROUND_Y + 10, width, groundBottom - (GROUND_Y + 10));
+  }
+
+  if (plasticTheme) {
+    // Classic LEGO-style green studded baseplate strip along GROUND_Y!
+    const plateMain = isSnow ? '#F4FAFF' : '#24B844';
+    const plateHi = isSnow ? '#FFFFFF' : '#7CF898';
+    const plateTrim = isSnow ? '#A4D8F8' : '#147A2C';
+    const plateDark = isSnow ? '#5684B0' : '#0B461A';
+
+    // Raised cylindrical studs sticking up cleanly along the baseplate every 8px!
+    const studStep = 8;
+    const studOff = -(((smoothScroll % studStep) + studStep) % studStep);
+    const maxStudX = view.cameraX + view.width + 64 + studStep;
+    for (let sx = studOff - studStep * 8; sx < maxStudX; sx += studStep) {
+      const rx = Math.round(sx);
+      ctx.fillStyle = plateDark;
+      ctx.fillRect(rx + 1, GROUND_Y - 3, 6, 3);
+      ctx.fillStyle = plateMain;
+      ctx.fillRect(rx + 2, GROUND_Y - 2, 4, 2);
+      ctx.fillStyle = plateHi;
+      ctx.fillRect(rx + 2, GROUND_Y - 2, 2, 1);
+    }
+
+    // Thick glossy molded baseplate rim
+    ctx.fillStyle = plateDark;
+    ctx.fillRect(left, GROUND_Y, width, 10);
+    ctx.fillStyle = plateMain;
+    ctx.fillRect(left, GROUND_Y + 1, width, 6);
+    ctx.fillStyle = plateHi;
+    ctx.fillRect(left, GROUND_Y + 1, width, 1);
+    ctx.fillStyle = plateTrim;
+    ctx.fillRect(left, GROUND_Y + 7, width, 2);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+    ctx.fillRect(left, GROUND_Y + 10, width, 2);
+    return;
   }
 
   // Lush 3-tone shaded topsoil lip with crisp dark outline & sunlit top rim
@@ -395,7 +561,6 @@ function drawGround(
     if (isWet) {
       const hash = ((worldTile * 37) % 11 + 11) % 11;
       if (hash % 2 === 0) {
-        // Shimmering puddle on the ground lip
         const puddleW = 8 + (hash % 6);
         ctx.fillStyle = 'rgba(88, 192, 248, 0.72)';
         ctx.fillRect(x + 2, GROUND_Y + 1, puddleW, 3);
@@ -405,7 +570,6 @@ function drawGround(
       }
 
       if (hash % 3 === 0) {
-        // Animated raindrop splash crown on the ground surface
         const splashPhase = (state.elapsed * 4.5 + hash * 0.7) % 1;
         if (splashPhase < 0.35) {
           const sx = x + 6 + (hash % 5);
@@ -415,7 +579,6 @@ function drawGround(
           ctx.fillRect(sx, GROUND_Y - 3, 1, 1);
         }
 
-        // Animated water trickling / seeping down the underground terrain face
         const trickleSpeed = activeWeather === 'storm' ? 38 : 24;
         const maxLen = Math.min(72, Math.max(24, groundBottom - GROUND_Y - 12));
         const trickleLen = 10 + ((Math.floor(state.elapsed * trickleSpeed + hash * 17)) % maxLen);
@@ -538,6 +701,42 @@ function drawBestDistanceFlag(
   ctx.restore();
 }
 
+function drawPlasticStudPlate(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  body: string,
+  hi: string,
+  sh: string,
+): void {
+  // Raised cylindrical plastic studs along top surface every 8px
+  for (let sx = x + 2; sx + 5 <= x + w - 1; sx += 8) {
+    ctx.fillStyle = sh;
+    ctx.fillRect(sx - 1, y - 3, 6, 3);
+    ctx.fillStyle = body;
+    ctx.fillRect(sx, y - 2, 4, 2);
+    ctx.fillStyle = hi;
+    ctx.fillRect(sx, y - 2, 2, 1);
+  }
+  // Glossy molded brick shell
+  ctx.fillStyle = sh;
+  ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+  ctx.fillStyle = body;
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = hi;
+  ctx.fillRect(x, y, Math.max(1, w - 1), 2);
+  ctx.fillRect(x, y, 1, Math.max(1, h - 1));
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+  ctx.fillRect(x, y + h - 2, w, 2);
+  // Subtle vertical brick joints for multi-brick plates
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+  for (let jx = x + 16; jx < x + w - 4; jx += 16) {
+    ctx.fillRect(jx, y + 1, 1, Math.max(1, h - 2));
+  }
+}
+
 function drawPlatforms(
   ctx: CanvasRenderingContext2D,
   state: GameState,
@@ -545,6 +744,7 @@ function drawPlatforms(
   activeWeather: ActiveWeather = null,
   christmasTheme = false,
   neonTheme = false,
+  plasticTheme = false,
 ): void {
   const isWet = activeWeather === 'rain' || activeWeather === 'storm';
   const isSnow = activeWeather === 'snow' || christmasTheme;
@@ -562,11 +762,23 @@ function drawPlatforms(
     const y = Math.round(plat.y);
 
     if (kind === 'spring') {
-      // Animated Spring Pad: metallic coil + crimson/gold chevron bumper
       const bounceLift = plat.springAnimTimer && plat.springAnimTimer > 0
         ? Math.round(Math.sin((plat.springAnimTimer / 0.35) * Math.PI) * 5)
         : 0;
       const padY = y - bounceLift;
+
+      if (plasticTheme) {
+        drawPlasticStudPlate(ctx, x, y + 4, plat.width, plat.height - 4, '#1E6CE0', '#74B8FF', '#103C88');
+        ctx.fillStyle = '#F2F5FA';
+        ctx.fillRect(x + 9, padY + 4, 4, y + 4 - (padY + 4) + 1);
+        ctx.fillRect(x + plat.width - 13, padY + 4, 4, y + 4 - (padY + 4) + 1);
+        drawPlasticStudPlate(ctx, x + 2, padY, plat.width - 4, 5, '#E02828', '#FF8880', '#8C1414');
+        ctx.fillStyle = '#FFD618';
+        for (let sx = x + 6; sx < x + plat.width - 8; sx += 10) {
+          ctx.fillRect(sx, padY + 1, 4, 3);
+        }
+        continue;
+      }
 
       // Base deck
       ctx.fillStyle = '#121526';
@@ -597,6 +809,24 @@ function drawPlatforms(
     }
 
     if (kind === 'crumbling') {
+      if (plasticTheme) {
+        // Loose amber/tan plastic bricks that shake apart into loose studs!
+        drawPlasticStudPlate(
+          ctx,
+          x,
+          y,
+          plat.width,
+          plat.height,
+          plat.crumbling ? '#FF9828' : '#E89834',
+          '#FFE098',
+          '#8C4A10',
+        );
+        ctx.fillStyle = '#582808';
+        for (let cx = x + 12; cx < x + plat.width - 6; cx += 16) {
+          ctx.fillRect(cx, y, 2, plat.height);
+        }
+        continue;
+      }
       // Cracked ancient sandstone platform (trembles when stepped on before breaking apart)
       ctx.fillStyle = '#121526';
       ctx.fillRect(x - 1, y - 1, plat.width + 2, plat.height + 2);
@@ -604,7 +834,6 @@ function drawPlatforms(
       ctx.fillRect(x, y, plat.width, 3);
       ctx.fillStyle = '#9E7246';
       ctx.fillRect(x, y + 3, plat.width, plat.height - 3);
-      // Distinct jagged crack fissures so players immediately recognize it
       ctx.fillStyle = '#3E2818';
       for (let cx = x + 10; cx < x + plat.width - 8; cx += 18) {
         ctx.fillRect(cx, y + 1, 2, 4);
@@ -619,35 +848,40 @@ function drawPlatforms(
     }
 
     if (kind === 'moving') {
-      // Subtle patrol guide rail behind the moving platform
       const amp = Math.round(plat.patrolAmp ?? 18);
       if (plat.patrolAxis === 'y' && typeof plat.originY === 'number') {
         const guideX = x + Math.round(plat.width * 0.5);
         const topG = Math.round(plat.originY - amp);
-        ctx.fillStyle = 'rgba(120, 240, 255, 0.28)';
+        ctx.fillStyle = plasticTheme ? 'rgba(255, 214, 24, 0.45)' : 'rgba(120, 240, 255, 0.28)';
         for (let gy = topG; gy <= Math.round(plat.originY + amp); gy += 5) {
           ctx.fillRect(guideX, gy, 2, 3);
         }
       } else {
-        ctx.fillStyle = 'rgba(120, 240, 255, 0.25)';
+        ctx.fillStyle = plasticTheme ? 'rgba(255, 214, 24, 0.4)' : 'rgba(120, 240, 255, 0.25)';
         ctx.fillRect(x - 6, y + Math.round(plat.height * 0.5), plat.width + 12, 1);
       }
 
-      // Metallic hovering moving platform with glowing rail & chevron ends
+      if (plasticTheme) {
+        drawPlasticStudPlate(ctx, x, y, plat.width, plat.height, '#F4F6FA', '#FFFFFF', '#5A6E8C');
+        ctx.fillStyle = '#1E70E0';
+        ctx.fillRect(x + 2, y + 3, plat.width - 4, 3);
+        ctx.fillStyle = '#FFD618';
+        ctx.fillRect(x + 2, y + 2, 4, 4);
+        ctx.fillRect(x + plat.width - 6, y + 2, 4, 4);
+        continue;
+      }
+
       ctx.fillStyle = '#121526';
       ctx.fillRect(x - 1, y - 1, plat.width + 2, plat.height + 2);
       ctx.fillStyle = '#2B3A68';
       ctx.fillRect(x, y, plat.width, plat.height);
-      // Glowing cyan top contact rail
       ctx.fillStyle = '#58F0FF';
       ctx.fillRect(x + 2, y, plat.width - 4, 2);
       ctx.fillStyle = '#E4FFFF';
       ctx.fillRect(x + 6, y, plat.width - 12, 1);
-      // Center pulsing thruster core
       const corePulse = blinkPhase % 2 === 0;
       ctx.fillStyle = corePulse ? '#FFE05C' : '#58F0FF';
       ctx.fillRect(x + Math.round(plat.width * 0.5) - 6, y + 4, 12, 3);
-      // Glowing directional chevron ends
       ctx.fillStyle = '#FFE05C';
       ctx.fillRect(x + 1, y + 3, 2, 4);
       ctx.fillRect(x + 3, y + 4, 2, 2);
@@ -657,23 +891,31 @@ function drawPlatforms(
     }
 
     if (kind === 'zipRail') {
-      // Overhead brass/neon grind rail with animated energy sparks & end brackets
       const h = Math.max(5, plat.height);
+      if (plasticTheme) {
+        drawPlasticStudPlate(ctx, x, y, plat.width, h, '#FFD618', '#FFF8B8', '#A47208');
+        ctx.fillStyle = '#E02828';
+        ctx.fillRect(x - 1, y - 1, 5, h + 2);
+        ctx.fillRect(x + plat.width - 4, y - 1, 5, h + 2);
+        const dashShift = Math.floor(state.elapsed * 48) % 14;
+        ctx.fillStyle = '#FFFFFF';
+        for (let rx = x + 4 + dashShift; rx < x + plat.width - 6; rx += 14) {
+          ctx.fillRect(rx, y + 1, Math.min(5, x + plat.width - 4 - rx), 2);
+        }
+        continue;
+      }
       ctx.fillStyle = '#121324';
       ctx.fillRect(x - 2, y - 1, plat.width + 4, h + 2);
-      // Heavy brass end stanchions
       ctx.fillStyle = '#C88834';
       ctx.fillRect(x - 1, y - 1, 5, h + 2);
       ctx.fillRect(x + plat.width - 4, y - 1, 5, h + 2);
       ctx.fillStyle = '#FFF098';
       ctx.fillRect(x, y, 2, h);
       ctx.fillRect(x + plat.width - 3, y, 2, h);
-      // Main electrified rail beam
       ctx.fillStyle = '#5C3A24';
       ctx.fillRect(x + 4, y + 2, plat.width - 8, Math.max(2, h - 2));
       ctx.fillStyle = '#FFE05C';
       ctx.fillRect(x + 4, y, plat.width - 8, 2);
-      // Animated neon energy dashes speeding rightward along the grind surface
       const dashShift = Math.floor(state.elapsed * 48) % 14;
       ctx.fillStyle = '#78F8FF';
       for (let rx = x + 4 + dashShift; rx < x + plat.width - 6; rx += 14) {
@@ -682,26 +924,28 @@ function drawPlatforms(
       continue;
     }
 
+    // Solid platform!
+    if (plasticTheme) {
+      const [body, hi, sh] = PLASTIC_BRICK_COLORS[Math.abs(plat.id) % 4];
+      drawPlasticStudPlate(ctx, x, y, plat.width, plat.height, body, hi, sh);
+      continue;
+    }
+
     // Solid platform (original masonry + weather details)
-    // Outline
     ctx.fillStyle = '#121526';
     ctx.fillRect(x - 1, y - 1, plat.width + 2, plat.height + 2);
-    // Grass/snow top
     ctx.fillStyle = isSnow ? '#F4FAFF' : biome.grassTop;
     ctx.fillRect(x, y, plat.width, 3);
-    // Masonry body (candy-cane stripe accents in Christmas theme, cyber-neon deck in Neon theme)
     if (christmasTheme) {
       for (let bx = x, stripe = 0; bx < x + plat.width; bx += 8, stripe++) {
         ctx.fillStyle = stripe % 2 === 0 ? '#C82838' : '#FFFDF5';
         ctx.fillRect(bx, y + 3, Math.min(8, x + plat.width - bx), plat.height - 3);
       }
-      // Twinkling holiday string lights hanging below platform
       for (let lx = x + 6, li = 0; lx < x + plat.width - 4; lx += 12, li++) {
         ctx.fillStyle = lightPalette[(blinkPhase + li + plat.id) % lightPalette.length];
         ctx.fillRect(lx, y + plat.height + 1, 2, 2);
       }
     } else if (neonTheme) {
-      // Glowing cyan specular top highlight + obsidian cyber deck + magenta edge brackets
       ctx.fillStyle = '#B8FFFF';
       ctx.fillRect(x + 2, y, Math.max(2, plat.width - 4), 1);
       ctx.fillStyle = '#12082A';
@@ -713,7 +957,6 @@ function drawPlatforms(
       for (let bx = x + 6; bx < x + plat.width - 6; bx += 12) {
         ctx.fillRect(bx, y + 5, 6, 2);
       }
-      // Pulsing neon under-glow diodes
       for (let lx = x + 6, li = 0; lx < x + plat.width - 4; lx += 14, li++) {
         ctx.fillStyle = (blinkPhase + li + plat.id) % 2 === 0 ? '#00F5FF' : '#FF2E97';
         ctx.fillRect(lx, y + plat.height, 4, 1);
@@ -731,7 +974,6 @@ function drawPlatforms(
       }
 
       if (isWet) {
-        // Wet sheen on top + dripping water droplets falling off platform edges
         ctx.fillStyle = 'rgba(110, 212, 255, 0.72)';
         ctx.fillRect(x + 2, y, plat.width - 4, 2);
         for (let dx = x + 8, dIdx = 0; dx < x + plat.width - 6; dx += 18, dIdx++) {
@@ -744,7 +986,6 @@ function drawPlatforms(
           }
         }
       } else if (isSnow) {
-        // Crisp 8-bit icicles hanging under snowy platforms
         ctx.fillStyle = '#D8F4FF';
         for (let ix = x + 6; ix < x + plat.width - 6; ix += 14) {
           ctx.fillRect(ix, y + plat.height + 1, 2, 3);
@@ -755,7 +996,42 @@ function drawPlatforms(
   }
 }
 
-function drawPickups(ctx: CanvasRenderingContext2D, state: GameState): void {
+function drawPlasticGoldStud(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  spinFrame: number,
+  isJewel = false,
+): void {
+  // Iconic LEGO 1x1 shiny round gold stud (or translucent cyan/gold jewel stud for Star Coins!)
+  const w = spinFrame === 2 ? 6 : spinFrame === 1 || spinFrame === 3 ? 8 : 10;
+  const h = isJewel ? 12 : 10;
+  const ox = x + Math.floor((10 - w) * 0.5);
+  const rimDark = isJewel ? '#106498' : '#8C5808';
+  const body = isJewel ? '#48E8FF' : '#FFD618';
+  const hi = isJewel ? '#E4FFFF' : '#FFF8B8';
+  const mid = isJewel ? '#18A8E0' : '#E8A410';
+
+  ctx.fillStyle = rimDark;
+  ctx.fillRect(ox, y + 1, w, h - 2);
+  ctx.fillRect(ox + 1, y, Math.max(2, w - 2), h);
+  ctx.fillStyle = body;
+  ctx.fillRect(ox + 1, y + 1, Math.max(2, w - 2), h - 2);
+  // Inner cylindrical stud boss ring
+  if (w >= 8) {
+    ctx.fillStyle = mid;
+    ctx.fillRect(ox + 2, y + 2, w - 4, h - 4);
+    ctx.fillStyle = body;
+    ctx.fillRect(ox + 3, y + 3, Math.max(2, w - 6), Math.max(2, h - 6));
+  }
+  // Glossy white plastic specular glint
+  ctx.fillStyle = hi;
+  ctx.fillRect(ox + 2, y + 1, Math.max(2, w - 5), 1);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(ox + 2, y + 2, 2, 2);
+}
+
+function drawPickups(ctx: CanvasRenderingContext2D, state: GameState, plasticTheme = false): void {
   const spinFrame = Math.floor(state.elapsed * 9) % COIN_FRAMES.length;
   for (let i = 0; i < state.pickups.length; i++) {
     const item = state.pickups[i];
@@ -764,13 +1040,20 @@ function drawPickups(ctx: CanvasRenderingContext2D, state: GameState): void {
     const y = Math.round(item.y + bob);
 
     if (item.kind === 'coin') {
-      drawPixelGrid(ctx, COIN_FRAMES[spinFrame], COIN_PALETTE, x, y, 1);
+      if (plasticTheme) {
+        drawPlasticGoldStud(ctx, x, y, spinFrame, false);
+      } else {
+        drawPixelGrid(ctx, COIN_FRAMES[spinFrame], COIN_PALETTE, x, y, 1);
+      }
     } else if (item.kind === 'starCoin') {
       const pulse = Math.floor(state.elapsed * 8 + item.id) % 2 === 0;
       ctx.fillStyle = pulse ? 'rgba(255, 224, 92, 0.42)' : 'rgba(120, 248, 255, 0.35)';
       ctx.fillRect(x - 2, y - 2, 18, 18);
-      drawPixelGrid(ctx, STAR_COIN_SPRITE, STAR_COIN_PALETTE, x, y, 1);
-      // Orbiting corner glint
+      if (plasticTheme) {
+        drawPlasticGoldStud(ctx, x + 2, y + 1, 0, true);
+      } else {
+        drawPixelGrid(ctx, STAR_COIN_SPRITE, STAR_COIN_PALETTE, x, y, 1);
+      }
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(pulse ? x - 2 : x + 14, pulse ? y : y + 12, 2, 2);
     } else if (item.kind === 'gift') {
@@ -795,12 +1078,51 @@ function drawPickups(ctx: CanvasRenderingContext2D, state: GameState): void {
   }
 }
 
+function drawPlasticConeSpike(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  whiteFlash: boolean,
+): void {
+  // Iconic LEGO translucent red/orange 1x1 plastic cone piece on a dark studded brick base!
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  if (whiteFlash) {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(rx + 1, ry + 10, 12, 4);
+    ctx.fillRect(rx + 3, ry + 5, 8, 5);
+    ctx.fillRect(rx + 5, ry + 1, 4, 4);
+    return;
+  }
+  // Dark baseplate rim
+  ctx.fillStyle = '#181C2E';
+  ctx.fillRect(rx, ry + 11, 14, 4);
+  ctx.fillStyle = '#384464';
+  ctx.fillRect(rx + 1, ry + 12, 12, 2);
+  // Bright translucent red/orange plastic cone tiers
+  ctx.fillStyle = '#8C1014';
+  ctx.fillRect(rx + 1, ry + 7, 12, 5);
+  ctx.fillRect(rx + 3, ry + 3, 8, 4);
+  ctx.fillRect(rx + 5, ry, 4, 3);
+  ctx.fillStyle = '#F02828';
+  ctx.fillRect(rx + 2, ry + 8, 10, 3);
+  ctx.fillRect(rx + 4, ry + 4, 6, 4);
+  ctx.fillStyle = '#FF6C24';
+  ctx.fillRect(rx + 5, ry + 1, 4, 3);
+  // Glossy white plastic specular edge
+  ctx.fillStyle = '#FFF4C8';
+  ctx.fillRect(rx + 3, ry + 8, 2, 3);
+  ctx.fillRect(rx + 4, ry + 4, 2, 3);
+  ctx.fillRect(rx + 5, ry + 1, 2, 1);
+}
+
 function drawHazards(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   view: RenderViewport,
   christmasTheme = false,
   neonTheme = false,
+  plasticTheme = false,
 ): void {
   const wingToggle = Math.floor(state.elapsed * 12) % 2 === 0;
   const warningX = view.cameraX + view.width - 18;
@@ -819,7 +1141,11 @@ function drawHazards(
       ctx.fillStyle = 'rgba(10, 14, 28, 0.42)';
       ctx.fillRect(Math.round(h.x) + 1, GROUND_Y - 1, h.width - 2, 2);
       for (let s = 0; s < count; s++) {
-        drawPixelGrid(ctx, spGrid, spPal, h.x + s * 14, h.y + 4, 1, flash);
+        if (plasticTheme) {
+          drawPlasticConeSpike(ctx, h.x + s * 14, h.y + 3, flash);
+        } else {
+          drawPixelGrid(ctx, spGrid, spPal, h.x + s * 14, h.y + 4, 1, flash);
+        }
       }
     } else if (h.kind === 'hopper') {
       const hopIdle = christmasTheme ? XMAS_HOPPER_IDLE : HOPPER_IDLE;
@@ -828,7 +1154,9 @@ function drawHazards(
         ? XMAS_HOPPER_PALETTE
         : neonTheme
           ? NEON_HOPPER_PALETTE
-          : HOPPER_PALETTE;
+          : plasticTheme
+            ? PLASTIC_HOPPER_PALETTE
+            : HOPPER_PALETTE;
       if (!h.stomped) {
         const alt = Math.max(0, GROUND_Y - (h.y + h.height));
         const sw = Math.max(6, Math.round(14 - alt * 0.1));
@@ -845,6 +1173,17 @@ function drawHazards(
         const grid = isTelegraph ? hopCrouch : hopIdle;
         const blinkFlash = isTelegraph && Math.floor(state.elapsed * 22) % 2 === 0;
         drawPixelGrid(ctx, grid, hopPal, h.x, h.y + 5, 1, flash || blinkFlash);
+        if (plasticTheme) {
+          // Tiny raised yellow brick stud atop hopper!
+          const hx = Math.round(h.x) + 6;
+          const hy = Math.round(h.y) + 3;
+          ctx.fillStyle = '#122218';
+          ctx.fillRect(hx - 1, hy, 6, 3);
+          ctx.fillStyle = '#FFD618';
+          ctx.fillRect(hx, hy + 1, 4, 2);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(hx, hy + 1, 2, 1);
+        }
       }
       ctx.restore();
     } else if (h.kind === 'swooper') {
@@ -854,8 +1193,9 @@ function drawHazards(
         ? XMAS_SWOOPER_PALETTE
         : neonTheme
           ? NEON_SWOOPER_PALETTE
-          : SWOOPER_PALETTE;
-      // Right-edge warning telegraph chevron before swooper enters
+          : plasticTheme
+            ? PLASTIC_SWOOPER_PALETTE
+            : SWOOPER_PALETTE;
       if (h.telegraphTimer > 0 && !h.stomped) {
         const blink = Math.floor(state.elapsed * 20) % 2 === 0;
         const wy = Math.round(h.baseY + 2);
@@ -891,21 +1231,23 @@ function drawHazards(
       }
     } else if (h.kind === 'flame') {
       const x = Math.round(h.x);
-      // Stone brazier base (festive chimney hearth in Christmas, plasma emitter in Neon)
-      ctx.fillStyle = '#141628';
-      ctx.fillRect(x, GROUND_Y - 12, 16, 12);
-      ctx.fillStyle = christmasTheme ? '#9E2A38' : neonTheme ? '#24104C' : '#586484';
-      ctx.fillRect(x + 2, GROUND_Y - 10, 12, 10);
-      ctx.fillStyle = christmasTheme ? '#F4FAFF' : neonTheme ? '#00F5FF' : '#92A2C8';
-      ctx.fillRect(
-        x + 1,
-        GROUND_Y - 11,
-        christmasTheme || neonTheme ? 14 : 4,
-        christmasTheme || neonTheme ? 3 : 8,
-      );
+      if (plasticTheme) {
+        drawPlasticStudPlate(ctx, x, GROUND_Y - 11, 16, 11, '#2C344A', '#6C7898', '#101420');
+      } else {
+        ctx.fillStyle = '#141628';
+        ctx.fillRect(x, GROUND_Y - 12, 16, 12);
+        ctx.fillStyle = christmasTheme ? '#9E2A38' : neonTheme ? '#24104C' : '#586484';
+        ctx.fillRect(x + 2, GROUND_Y - 10, 12, 10);
+        ctx.fillStyle = christmasTheme ? '#F4FAFF' : neonTheme ? '#00F5FF' : '#92A2C8';
+        ctx.fillRect(
+          x + 1,
+          GROUND_Y - 11,
+          christmasTheme || neonTheme ? 14 : 4,
+          christmasTheme || neonTheme ? 3 : 8,
+        );
+      }
 
       if (h.telegraphTimer > 0) {
-        // Rising ember / plasma telegraph warning
         const pulse = Math.floor(state.elapsed * 24) % 2 === 0;
         ctx.fillStyle = neonTheme
           ? pulse
@@ -917,15 +1259,21 @@ function drawHazards(
         ctx.fillRect(x + 3, GROUND_Y - 16, 10, 5);
         ctx.fillRect(x + 5, GROUND_Y - 20, 6, 4);
       } else if (h.isActive) {
-        // Tall animated 8-bit flame / neon plasma jet
         const flicker = Math.floor(state.elapsed * 18) % 2;
-        ctx.fillStyle = neonTheme ? '#FF2E97' : '#E83828';
-        ctx.fillRect(x + 2, GROUND_Y - 35 + flicker, 12, 24);
-        ctx.fillRect(x + 4, GROUND_Y - 39 - flicker, 8, 6);
-        ctx.fillStyle = neonTheme ? '#00F5FF' : '#FF9C28';
-        ctx.fillRect(x + 4, GROUND_Y - 32, 8, 21);
-        ctx.fillStyle = neonTheme ? '#FFFFFF' : '#FFF4A8';
-        ctx.fillRect(x + 6, GROUND_Y - 26 + flicker, 4, 15);
+        if (plasticTheme) {
+          // Stacked translucent LEGO orange/yellow flame bricks!
+          drawPlasticStudPlate(ctx, x + 2, GROUND_Y - 21 + flicker, 12, 10, '#FF5C18', '#FFD090', '#982008');
+          drawPlasticStudPlate(ctx, x + 4, GROUND_Y - 31 - flicker, 8, 10, '#FFA818', '#FFF4A8', '#A84808');
+          drawPlasticStudPlate(ctx, x + 6, GROUND_Y - 38 + flicker, 4, 7, '#FFF458', '#FFFFFF', '#B87808');
+        } else {
+          ctx.fillStyle = neonTheme ? '#FF2E97' : '#E83828';
+          ctx.fillRect(x + 2, GROUND_Y - 35 + flicker, 12, 24);
+          ctx.fillRect(x + 4, GROUND_Y - 39 - flicker, 8, 6);
+          ctx.fillStyle = neonTheme ? '#00F5FF' : '#FF9C28';
+          ctx.fillRect(x + 4, GROUND_Y - 32, 8, 21);
+          ctx.fillStyle = neonTheme ? '#FFFFFF' : '#FFF4A8';
+          ctx.fillRect(x + 6, GROUND_Y - 26 + flicker, 4, 15);
+        }
       }
     }
   }
@@ -1014,7 +1362,7 @@ function drawGhostRunner(
   ctx.restore();
 }
 
-function drawPlayer(ctx: CanvasRenderingContext2D, state: GameState): void {
+function drawPlayer(ctx: CanvasRenderingContext2D, state: GameState, plasticTheme = false): void {
   const p = state.player;
   // Invulnerability blink frame
   if (p.invulnTimer > 0 && !p.koActive && Math.floor(state.elapsed * 20) % 2 === 0 && p.hitFlashTimer <= 0) {
@@ -1208,6 +1556,25 @@ function drawPlayer(ctx: CanvasRenderingContext2D, state: GameState): void {
     1,
     p.hitFlashTimer > 0,
   );
+
+  // Plastic Mode: iconic LEGO minifigure head stud & glossy ABS specular shine
+  if (plasticTheme && !p.koActive) {
+    const headTopY = -spriteH;
+    // Glossy molded plastic catch-light on helmet/torso
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
+    ctx.fillRect(-3, headTopY + 2, 3, 1);
+    ctx.fillRect(-3, headTopY + 3, 1, 2);
+    ctx.fillRect(-2, headTopY + Math.min(10, Math.floor(spriteH * 0.45)), 2, 1);
+    if (state.hatId === 'none' || state.hatId === 'visor' || state.hatId === 'halo') {
+      // Classic cylindrical yellow minifigure stud atop head
+      ctx.fillStyle = '#121324';
+      ctx.fillRect(-3, headTopY - 3, 6, 3);
+      ctx.fillStyle = '#FFD618';
+      ctx.fillRect(-2, headTopY - 2, 4, 2);
+      ctx.fillStyle = '#FFF8C0';
+      ctx.fillRect(-2, headTopY - 2, 2, 1);
+    }
+  }
 
   // Equipped Hat / Headgear (anchored cleanly to hero head)
   if (state.hatId !== 'none' && !p.koActive) {
@@ -1647,12 +2014,25 @@ function drawParticlesAndPopups(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   view: RenderViewport,
+  plasticTheme = false,
 ): void {
   for (let i = 0; i < MAX_PARTICLES; i++) {
     const pt = state.particles[i];
     if (!pt.active) continue;
-    ctx.fillStyle = pt.color;
-    ctx.fillRect(Math.round(pt.x), Math.round(pt.y), pt.size, pt.size);
+    const rx = Math.round(pt.x);
+    const ry = Math.round(pt.y);
+    if (plasticTheme) {
+      const sz = Math.max(2, Math.round(pt.size));
+      ctx.fillStyle = '#141828';
+      ctx.fillRect(rx - 1, ry - 1, sz + 2, sz + 2);
+      ctx.fillStyle = pt.color;
+      ctx.fillRect(rx, ry, sz, sz);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.fillRect(rx, ry, Math.max(1, sz - 1), 1);
+    } else {
+      ctx.fillStyle = pt.color;
+      ctx.fillRect(rx, ry, pt.size, pt.size);
+    }
   }
 
   ctx.font = '7px "Press Start 2P", monospace';
@@ -1730,11 +2110,13 @@ export function drawWeatherSurfacePatches(
 }
 
 /**
- * Draws crisp rigid-body rotating pixel debris shards, droplets, and sparks.
+ * Draws crisp rigid-body rotating pixel debris shards, droplets, and sparks
+ * (or tumbling glossy loose LEGO bricks with studs in Plastic Mode!).
  */
 export function drawPixelDebris(
   ctx: CanvasRenderingContext2D,
   state: GameState,
+  plasticTheme = false,
 ): void {
   for (let i = 0; i < state.debris.length; i++) {
     const d = state.debris[i];
@@ -1744,9 +2126,29 @@ export function drawPixelDebris(
     ctx.globalAlpha = alpha;
     ctx.translate(Math.round(d.x), Math.round(d.y));
     ctx.rotate(d.rotation);
-    ctx.fillStyle = d.color;
-    const s = Math.max(2, Math.round(d.size * 0.75));
-    ctx.fillRect(-Math.floor(s / 2), -Math.floor(s / 2), s, d.shape === "spark" ? 1 : s);
+    if (plasticTheme) {
+      const [body, hi, sh] = PLASTIC_BRICK_COLORS[i % PLASTIC_BRICK_COLORS.length];
+      const bw = d.shape === "spark" ? 4 : 6;
+      const bh = 4;
+      const hx = -Math.floor(bw / 2);
+      const hy = -Math.floor(bh / 2);
+      // Tiny top stud on flying plastic brick
+      ctx.fillStyle = sh;
+      ctx.fillRect(hx + 1, hy - 2, bw - 2, 2);
+      ctx.fillStyle = body;
+      ctx.fillRect(hx + 2, hy - 1, Math.max(1, bw - 4), 1);
+      // Brick body with glossy top specular edge
+      ctx.fillStyle = sh;
+      ctx.fillRect(hx - 1, hy - 1, bw + 2, bh + 2);
+      ctx.fillStyle = body;
+      ctx.fillRect(hx, hy, bw, bh);
+      ctx.fillStyle = hi;
+      ctx.fillRect(hx, hy, bw - 1, 1);
+    } else {
+      ctx.fillStyle = d.color;
+      const s = Math.max(2, Math.round(d.size * 0.75));
+      ctx.fillRect(-Math.floor(s / 2), -Math.floor(s / 2), s, d.shape === "spark" ? 1 : s);
+    }
     ctx.restore();
   }
 }

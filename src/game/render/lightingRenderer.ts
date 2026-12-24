@@ -12,23 +12,35 @@ import { hexToRgba } from './backdropRenderer';
  * - Subtle 1px twinkling pixel glints on rare pickups & star coins (zero fuzzy circles!)
  * - Clean lightning flash & whisper-light screen-edge status indicators
  */
+import type { BiomeTransitionFrame } from './biomeTransition';
+
 export function drawSunbeamsAndAtmosphere(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   biome: BiomePalette,
   view: RenderViewport,
   nightFactor: number,
+  transition?: BiomeTransitionFrame,
 ): void {
-  if (biome.celestialType !== 'sun' && biome.celestialType !== 'dawn') return;
+  const isSunBiome = (c: BiomePalette['celestialType']) => c === 'sun' || c === 'dawn';
+  let biomeSunWeight = isSunBiome(biome.celestialType) ? 1 : 0;
+  if (transition && transition.isTransitioning) {
+    const fromW = isSunBiome(transition.fromPalette.celestialType) ? 1 : 0;
+    const toW = isSunBiome(transition.toPalette.celestialType) ? 1 : 0;
+    biomeSunWeight = fromW * (1 - transition.skyT) + toW * transition.skyT;
+  }
+  if (biomeSunWeight <= 0.02) return;
   const w = state.weather;
-  const sunStrength = Math.max(
-    0,
-    (1 - nightFactor * 0.9) *
-      (1 - w.fogDensity * 0.85) *
-      (1 - w.wetness * 0.75) *
-      (1 - w.snowAccumulation * 0.85),
-  );
-  if (sunStrength <= 0.12) return;
+  const sunStrength =
+    biomeSunWeight *
+    Math.max(
+      0,
+      (1 - nightFactor * 0.9) *
+        (1 - w.fogDensity * 0.85) *
+        (1 - w.wetness * 0.75) *
+        (1 - w.snowAccumulation * 0.85),
+    );
+  if (sunStrength <= 0.04) return;
 
   // Soft edge-less warm sunlight wash from upper-right sky (no harsh diagonal polygons)
   const left = view.cameraX - 64;

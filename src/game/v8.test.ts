@@ -281,4 +281,127 @@ test('v8.2.1 getSmoothWorldScroll eliminates 60Hz/120Hz accumulator beat judder 
   );
 });
 
+test('v8.5 Ultra-smooth biome transitions: pre-arrival continuity, staggered horizon-first wave, and perceptual color blend', async () => {
+  const {
+    BiomeTransitionController,
+    lerpColorPerceptual,
+    smootherstep,
+  } = await import('./render/biomeTransition');
+  const { BIOMES, BACKDROP_CROSSFADE_SECONDS, DISTANCE_PER_ZONE } = await import('./constants');
+
+  assert.equal(smootherstep(0), 0);
+  assert.equal(smootherstep(0.5), 0.5);
+  assert.equal(smootherstep(1), 1);
+  // Quintic smootherstep starts and ends gentler than linear
+  assert.ok(smootherstep(0.1) < 0.02, 'smootherstep should ease softly at start');
+  assert.ok(smootherstep(0.9) > 0.98, 'smootherstep should ease softly at end');
+
+  // Perceptual gamma-2.0 blend stays brighter than naive sRGB average for complementary colors
+  const midRgb = lerpColorPerceptual('#FF0000', '#00FF00', 0.5);
+  const r = parseInt(midRgb.slice(1, 3), 16);
+  const g = parseInt(midRgb.slice(3, 5), 16);
+  assert.ok(r > 170 && g > 170, `Perceptual midpoint should avoid muddy gray dip (got ${midRgb})`);
+
+  const ctrl = new BiomeTransitionController();
+  // Approach zone boundary (395m out of 400m -> anticipatory pre-warm active)
+  const preFrame = ctrl.update({
+    elapsed: 10.0,
+    targetId: 'highlands',
+    targetPalette: BIOMES[0],
+    zoneIndex: 0,
+    isTitle: false,
+    distance: DISTANCE_PER_ZONE - 5,
+    allowAnticipation: true,
+  });
+  assert.notEqual(
+    preFrame.palette.skyTop,
+    BIOMES[0].skyTop,
+    'Pre-arrival anticipation should gently begin shifting sky before zone boundary',
+  );
+
+  // Exact frame crossing into Zone 1 (Amber Canyon): ZERO color jump!
+  const crossFrame = ctrl.update({
+    elapsed: 10.0,
+    targetId: 'canyon',
+    targetPalette: BIOMES[1],
+    zoneIndex: 1,
+    isTitle: false,
+    distance: DISTANCE_PER_ZONE,
+    allowAnticipation: true,
+  });
+  assert.equal(crossFrame.isTransitioning, true);
+  assert.equal(
+    crossFrame.palette.skyTop,
+    preFrame.palette.skyTop,
+    'Crossing biome boundary must snapshot last rendered palette with zero single-frame jump',
+  );
+
+  // Mid-transition (~35% through): Horizon-First staggered wave orders farT > midT > nearT!
+  const midFrame = ctrl.update({
+    elapsed: 10.0 + BACKDROP_CROSSFADE_SECONDS * 0.35,
+    targetId: 'canyon',
+    targetPalette: BIOMES[1],
+    zoneIndex: 1,
+    isTitle: false,
+    distance: DISTANCE_PER_ZONE + 50,
+    allowAnticipation: true,
+  });
+  assert.ok(
+    midFrame.farT > midFrame.midT && midFrame.midT > midFrame.nearT,
+    `Expected horizon-first depth wave farT(${midFrame.farT.toFixed(2)}) > midT(${midFrame.midT.toFixed(2)}) > nearT(${midFrame.nearT.toFixed(2)})`,
+  );
+  assert.ok(midFrame.bridgeMistAlpha > 0.1, 'Atmospheric transition bridge mist should cushion midpoint');
+
+  // After full crossfade duration: settles cleanly onto destination biome
+  const doneFrame = ctrl.update({
+    elapsed: 10.0 + BACKDROP_CROSSFADE_SECONDS + 0.1,
+    targetId: 'canyon',
+    targetPalette: BIOMES[1],
+    zoneIndex: 1,
+    isTitle: false,
+    distance: DISTANCE_PER_ZONE + 120,
+    allowAnticipation: true,
+  });
+  assert.equal(doneFrame.isTransitioning, false);
+  assert.equal(doneFrame.palette.skyTop, BIOMES[1].skyTop);
+});
+
+test('v8.5 Plastic Brick Mode: defines PLASTIC_BIOME_PALETTE, persists theme setting, and toggles audio snap mode', async () => {
+  const {
+    createDefaultWeatherSettings,
+    loadWeatherSettings,
+    PLASTIC_BIOME_PALETTE,
+    saveWeatherSettings,
+  } = await import('./weather');
+  const { ChiptuneAudio } = await import('./audio');
+
+  assert.equal(PLASTIC_BIOME_PALETTE.name, 'BRICK WORLD');
+  assert.equal(PLASTIC_BIOME_PALETTE.grassTop, '#28B848');
+
+  const store = new Map<string, string>();
+  const origWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = {
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    },
+  };
+  try {
+    const settings = { ...createDefaultWeatherSettings(), theme: 'plastic' as const };
+    saveWeatherSettings(settings);
+    const loaded = loadWeatherSettings();
+    assert.equal(loaded.theme, 'plastic', 'Plastic theme should persist cleanly through localStorage');
+  } finally {
+    (globalThis as { window?: unknown }).window = origWindow;
+  }
+
+  const audio = new ChiptuneAudio();
+  assert.equal(audio.isPlasticMode(), false);
+  audio.setPlasticMode(true);
+  assert.equal(audio.isPlasticMode(), true);
+});
+
+
 

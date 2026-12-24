@@ -57,12 +57,32 @@ internal class MutableBiomePalette {
         dirtAccent = src.dirtAccent
         weather = src.weather
     }
+
+    fun copyFrom(src: MutableBiomePalette) {
+        skyTop = src.skyTop
+        skyMid = src.skyMid
+        skyHorizon = src.skyHorizon
+        celestialType = src.celestialType
+        celestialColor = src.celestialColor
+        starAlpha = src.starAlpha
+        cloudMain = src.cloudMain
+        cloudShadow = src.cloudShadow
+        farMountain = src.farMountain
+        nearHill = src.nearHill
+        ruinColor = src.ruinColor
+        ruinHighlight = src.ruinHighlight
+        grassTop = src.grassTop
+        grassTrim = src.grassTrim
+        dirtMain = src.dirtMain
+        dirtDark = src.dirtDark
+        dirtAccent = src.dirtAccent
+        weather = src.weather
+    }
 }
 
 /**
- * Renders biome & day-night palette blending, HD-2D mirrored WebP backdrops (when available),
- * and procedural 3-band 8-bit sky with static ALPHA_8 dither seams, twinkling stars, celestial
- * bodies, Christmas aurora/sleigh, clouds, and far/mid parallax layers as fallback.
+ * Renders biome & day-night palette blending, ultra-smooth staggered 4-plane cross-fading HD-2D
+ * WebP backdrops, procedural LEGO-like Plastic Brick Mode diorama, and 8-bit fallback scenery.
  */
 internal class ParallaxRenderer(
     private val paint: Paint,
@@ -136,11 +156,29 @@ internal class ParallaxRenderer(
     private var lastScrimGroundY = Float.NaN
     private var lastScrimBottomColor = 0
 
+    // Ultra-smooth staggered 4-plane biome transition state (zero per-frame heap allocations!)
+    private var activeBackdropKey: String? = null
+    private var prevBackdropKey: String? = null
+    private var activeZoneSnapshot: Int = -1
+    private var transitionStartElapsed: Float = 0f
+    private var transitionDuration: Float = 3.2f
+    private var lastObservedElapsed: Float = 0f
+    private var hasLastRenderedBiome: Boolean = false
+    private val fromBiome = MutableBiomePalette()
+    private val targetBiomeScratch = MutableBiomePalette()
+    private val lastRenderedBiome = MutableBiomePalette()
     private val scratchBiome = MutableBiomePalette()
 
     companion object {
         private const val PARALLAX_UPSCALE = 3
-        private const val MAX_CACHED_SHADERS = 10
+        private const val MAX_CACHED_SHADERS = 14
+        private const val CROSSFADE_SECONDS = 3.2f
+        private const val TITLE_CROSSFADE_SECONDS = 0.65f
+
+        private fun smootherstep(t: Float): Float {
+            val x = t.coerceIn(0f, 1f)
+            return x * x * x * (x * (x * 6f - 15f) + 10f)
+        }
 
         // Hoisted constant parallax geometry (zero per-frame array allocations at 120Hz)
         private val CLOUD_DEFS = arrayOf(
@@ -371,15 +409,198 @@ internal class ParallaxRenderer(
         }
     }
 
+    private fun drawPlasticBrickRect(
+        c: Canvas,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        body: Int,
+        hi: Int,
+        sh: Int,
+        withStuds: Boolean = true,
+        studStep: Float = 8f,
+        alpha: Float = 1f,
+    ) {
+        if (w <= 0f || h <= 0f || alpha <= 0.01f) return
+        val a = (alpha * 255f).roundToInt().coerceIn(0, 255)
+        fun tint(col: Int): Int = Color.argb((Color.alpha(col) * a) / 255, Color.red(col), Color.green(col), Color.blue(col))
+
+        if (withStuds) {
+            var sx = x + 1.5f
+            while (sx + 5f <= x + w - 1f) {
+                paint.color = tint(sh)
+                c.drawRect(sx - 1f, y - 2f, sx + 6f, y + 1f, paint)
+                paint.color = tint(body)
+                c.drawRect(sx, y - 2f, sx + 5f, y, paint)
+                paint.color = tint(hi)
+                c.drawRect(sx, y - 2f, sx + 2.5f, y - 1f, paint)
+                sx += studStep
+            }
+        }
+        paint.color = tint(sh)
+        c.drawRect(x, y, x + w, y + h, paint)
+        paint.color = tint(body)
+        c.drawRect(x + 1f, y + 1f, x + w - 1f, y + h - 1f, paint)
+        if (w > 4f && h > 3f) {
+            paint.color = tint(hi)
+            c.drawRect(x + 1f, y + 1f, x + w - 2f, y + 2f, paint)
+            c.drawRect(x + 1f, y + 1f, x + 2f, y + minOf(5f, h - 2f), paint)
+        }
+    }
+
+    private fun drawPlasticBackdropPlane(
+        c: Canvas,
+        engine: GameEngine,
+        plane: String,
+        left: Float,
+        right: Float,
+        groundY: Float,
+        effectiveNight: Float,
+        alpha: Float,
+    ) {
+        if (alpha <= 0.005f) return
+        when (plane) {
+            "far" -> {
+                val scroll = engine.scrollX * 0.08f
+                val span = 220f
+                val first = floor((left + scroll) / span).toInt() - 1
+                val last = ceil((right + scroll) / span).toInt() + 1
+                val baseY = groundY - 10f
+                for (i in first..last) {
+                    val bx = (i * span - scroll).roundToInt().toFloat()
+                    drawPlasticBrickRect(c, bx + 8f, baseY - 14f, 108f, 14f, 0xFF2C6CC4.toInt(), 0xFF6CA6F4.toInt(), 0xFF1A4484.toInt(), true, 8f, alpha)
+                    drawPlasticBrickRect(c, bx + 20f, baseY - 28f, 84f, 14f, 0xFF367AD4.toInt(), 0xFF78B4FF.toInt(), 0xFF1E4E94.toInt(), true, 8f, alpha)
+                    drawPlasticBrickRect(c, bx + 32f, baseY - 42f, 60f, 14f, 0xFF448AE4.toInt(), 0xFF8AC2FF.toInt(), 0xFF245AA6.toInt(), true, 8f, alpha)
+                    drawPlasticBrickRect(c, bx + 42f, baseY - 54f, 40f, 12f, 0xFF62A4F0.toInt(), 0xFFB0D8FF.toInt(), 0xFF306CB8.toInt(), true, 8f, alpha)
+                    drawPlasticBrickRect(c, bx + 50f, baseY - 64f, 24f, 10f, 0xFFF4F8FF.toInt(), 0xFFFFFFFF.toInt(), 0xFF98B4D8.toInt(), true, 8f, alpha)
+
+                    val cX = bx + 130f
+                    drawPlasticBrickRect(c, cX + 10f, baseY - 38f, 48f, 38f, 0xFFE6D4A8.toInt(), 0xFFFFF4D8.toInt(), 0xFF968258.toInt(), false, 8f, alpha)
+                    drawPlasticBrickRect(c, cX, baseY - 54f, 18f, 54f, 0xFF2468D4.toInt(), 0xFF6CA8FF.toInt(), 0xFF143C84.toInt(), true, 6f, alpha)
+                    drawPlasticBrickRect(c, cX + 2f, baseY - 64f, 14f, 10f, 0xFFE02828.toInt(), 0xFFFF7870.toInt(), 0xFF8C1414.toInt(), true, 6f, alpha)
+                    drawPlasticBrickRect(c, cX + 50f, baseY - 50f, 18f, 50f, 0xFF2468D4.toInt(), 0xFF6CA8FF.toInt(), 0xFF143C84.toInt(), true, 6f, alpha)
+                    drawPlasticBrickRect(c, cX + 52f, baseY - 60f, 14f, 10f, 0xFFE02828.toInt(), 0xFFFF7870.toInt(), 0xFF8C1414.toInt(), true, 6f, alpha)
+                }
+            }
+            "mid" -> {
+                val scroll = engine.scrollX * 0.24f
+                val span = 210f
+                val first = floor((left + scroll) / span).toInt() - 1
+                val last = ceil((right + scroll) / span).toInt() + 1
+                val baseY = groundY + 2f
+                for (i in first..last) {
+                    val bx = (i * span - scroll).roundToInt().toFloat()
+                    val alt = abs(i) % 2 == 0
+                    drawPlasticBrickRect(c, bx + 4f, baseY - 22f, 72f, 22f, 0xFF22A844.toInt(), 0xFF6CE684.toInt(), 0xFF126428.toInt(), true, 8f, alpha)
+                    drawPlasticBrickRect(c, bx + 16f, baseY - 32f, 48f, 10f, 0xFF2CC050.toInt(), 0xFF84F498.toInt(), 0xFF16742E.toInt(), true, 8f, alpha)
+
+                    val tx = bx + 28f
+                    drawPlasticBrickRect(c, tx + 8f, baseY - 40f, 8f, 12f, 0xFF8C4C20.toInt(), 0xFFC47C44.toInt(), 0xFF4E2810.toInt(), false, 6f, alpha)
+                    drawPlasticBrickRect(c, tx, baseY - 48f, 24f, 8f, 0xFF1A983C.toInt(), 0xFF5CE07C.toInt(), 0xFF0E5822.toInt(), true, 6f, alpha)
+                    drawPlasticBrickRect(c, tx + 3f, baseY - 56f, 18f, 8f, 0xFF22B248.toInt(), 0xFF74F090.toInt(), 0xFF126828.toInt(), true, 6f, alpha)
+                    drawPlasticBrickRect(c, tx + 6f, baseY - 63f, 12f, 7f, 0xFF34CA58.toInt(), 0xFF90FFA8.toInt(), 0xFF187830.toInt(), true, 6f, alpha)
+
+                    val hx = bx + 86f
+                    val wallCol = if (alt) 0xFFFFD418.toInt() else 0xFFF4F6FA.toInt()
+                    val wallHi = if (alt) 0xFFFFF8B0.toInt() else 0xFFFFFFFF.toInt()
+                    val wallSh = if (alt) 0xFFB07C08.toInt() else 0xFFA4B4CC.toInt()
+                    val roofCol = if (alt) 0xFFE02828.toInt() else 0xFF1E70E0.toInt()
+                    val roofHi = if (alt) 0xFFFF7870.toInt() else 0xFF70B4FF.toInt()
+                    val roofSh = if (alt) 0xFF8C1414.toInt() else 0xFF104290.toInt()
+                    drawPlasticBrickRect(c, hx, baseY - 28f, 48f, 28f, wallCol, wallHi, wallSh, false, 8f, alpha)
+                    drawPlasticBrickRect(c, hx - 4f, baseY - 36f, 56f, 8f, roofCol, roofHi, roofSh, true, 8f, alpha)
+                    drawPlasticBrickRect(c, hx + 4f, baseY - 44f, 40f, 8f, roofCol, roofHi, roofSh, true, 8f, alpha)
+                    drawPlasticBrickRect(c, hx + 12f, baseY - 51f, 24f, 7f, roofCol, roofHi, roofSh, true, 8f, alpha)
+                    drawPlasticBrickRect(c, hx + 8f, baseY - 18f, 12f, 18f, 0xFF1E6CE0.toInt(), 0xFF70B0FF.toInt(), 0xFF103C84.toInt(), false, 6f, alpha)
+                    drawPlasticBrickRect(c, hx + 26f, baseY - 20f, 14f, 11f, 0xFF58DCFF.toInt(), 0xFFE4FFFF.toInt(), 0xFF186898.toInt(), false, 6f, alpha)
+
+                    val vx = bx + 148f
+                    drawPlasticBrickRect(c, vx, baseY - 30f, 14f, 30f, 0xFFE87818.toInt(), 0xFFFFB868.toInt(), 0xFF984408.toInt(), false, 8f, alpha)
+                    drawPlasticBrickRect(c, vx + 38f, baseY - 30f, 14f, 30f, 0xFFE87818.toInt(), 0xFFFFB868.toInt(), 0xFF984408.toInt(), false, 8f, alpha)
+                    drawPlasticBrickRect(c, vx - 2f, baseY - 38f, 56f, 8f, 0xFFFFD618.toInt(), 0xFFFFF6A8.toInt(), 0xFFA47208.toInt(), true, 8f, alpha)
+                }
+            }
+            "near" -> {
+                val scroll = engine.scrollX * 0.52f
+                val span = 160f
+                val first = floor((left + scroll) / span).toInt() - 1
+                val last = ceil((right + scroll) / span).toInt() + 1
+                val baseY = groundY + 2f
+                for (i in first..last) {
+                    val bx = (i * span - scroll).roundToInt().toFloat()
+                    drawPlasticBrickRect(c, bx + 8f, baseY - 11f, 32f, 11f, 0xFF24B444.toInt(), 0xFF74F48C.toInt(), 0xFF126824.toInt(), true, 8f, alpha)
+                    drawPlasticBrickRect(c, bx + 14f, baseY - 18f, 20f, 7f, 0xFF38D058.toInt(), 0xFF94FFA8.toInt(), 0xFF1A7C2E.toInt(), true, 8f, alpha)
+                    drawPlasticBrickRect(c, bx + 64f, baseY - 14f, 6f, 14f, 0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), 0xFF9CB0C8.toInt(), true, 6f, alpha)
+                    drawPlasticBrickRect(c, bx + 92f, baseY - 14f, 6f, 14f, 0xFFFFFFFF.toInt(), 0xFFFFFFFF.toInt(), 0xFF9CB0C8.toInt(), true, 6f, alpha)
+                    drawPlasticBrickRect(c, bx + 66f, baseY - 11f, 30f, 4f, 0xFFE02828.toInt(), 0xFFFF8078.toInt(), 0xFF8C1414.toInt(), false, 6f, alpha)
+                    val lx = bx + 124f
+                    drawPlasticBrickRect(c, lx - 3f, baseY - 7f, 10f, 7f, 0xFF343C54.toInt(), 0xFF6C7898.toInt(), 0xFF141828.toInt(), false, 6f, alpha)
+                    drawPlasticBrickRect(c, lx, baseY - 34f, 4f, 27f, 0xFF2A3248.toInt(), 0xFF647090.toInt(), 0xFF121624.toInt(), false, 6f, alpha)
+                    val lampCol = if (effectiveNight > 0.35f) 0xFFFFF488.toInt() else 0xFFFFE448.toInt()
+                    drawPlasticBrickRect(c, lx - 3f, baseY - 41f, 10f, 7f, lampCol, 0xFFFFFFFF.toInt(), 0xFFB07808.toInt(), true, 6f, alpha)
+                }
+            }
+        }
+    }
+
+    private fun drawSinglePlaneForKey(
+        c: Canvas,
+        engine: GameEngine,
+        key: String,
+        plane: String,
+        left: Float,
+        right: Float,
+        groundY: Float,
+        effectiveNight: Float,
+        alpha: Float,
+    ) {
+        if (alpha <= 0.005f) return
+        if (key == "plastic") {
+            drawPlasticBackdropPlane(c, engine, plane, left, right, groundY, effectiveNight, alpha)
+            return
+        }
+        val bmp = artAssets?.getParallaxLayer(key, plane)
+        val scrollMult = when (plane) {
+            "far" -> 0.08f
+            "mid" -> 0.24f
+            else -> 0.52f
+        }
+        val bottomY = if (plane == "far") groundY - 12f else groundY + 2f
+        if (plane == "mid" && key == "clockwork" && alpha > 0.08f) {
+            val gearScroll = engine.scrollX * 0.15f
+            val gearSpan = 180f
+            val firstG = floor((left + gearScroll) / gearSpan).toInt() - 1
+            val lastG = ceil((right + gearScroll) / gearSpan).toInt() + 1
+            val ga = (alpha * 184f).roundToInt().coerceIn(0, 255)
+            for (gi in firstG..lastG) {
+                val gx = gi * gearSpan - gearScroll + 80f
+                val gy = groundY - 82f - (abs(gi * 19) % 24)
+                val gr = 20f + (abs(gi * 7) % 10)
+                val dir = if (gi % 2 == 0) 1f else -1f
+                drawSteppedGear(
+                    c = c,
+                    cx = gx,
+                    cy = gy,
+                    outerR = gr,
+                    angleDeg = (engine.elapsed * 26f * dir) + gi * 35f,
+                    bodyColor = Color.argb(ga, 94, 59, 32),
+                    highlightColor = Color.argb(ga, 200, 146, 66),
+                    holeColor = Color.argb(ga, 42, 22, 12),
+                )
+            }
+        }
+        drawSmoothPixelLayer(c, bmp, engine.scrollX * scrollMult, left, right, bottomY, alpha, 1f)
+    }
+
     private fun drawMultiPlanePixelBackdrop(
         c: Canvas,
         engine: GameEngine,
         biome: MutableBiomePalette,
         backdropKey: String,
+        prevKey: String?,
+        rawT: Float,
         isPortrait: Boolean,
-        farBmp: Bitmap?,
-        midBmp: Bitmap?,
-        nearBmp: Bitmap?,
         cloudsBmp: Bitmap?,
         worldLeft: Float,
         worldTop: Float,
@@ -393,6 +614,13 @@ internal class ParallaxRenderer(
         val spanH = (groundY - top).coerceAtLeast(1f)
         val effectiveNight = if (engine.christmasTheme || backdropKey == "neon") 0f else engine.nightFactor().coerceIn(0f, 1f)
         val fogDensity = engine.weatherEngine.fogDensity
+
+        val isTransitioning = prevKey != null && rawT < 0.999f
+        val skyT = if (isTransitioning) smootherstep(rawT / 0.82f) else 1f
+        val farT = if (isTransitioning) smootherstep(rawT / 0.62f) else 1f
+        val midT = if (isTransitioning) smootherstep((rawT - 0.16f) / 0.66f) else 1f
+        val nearT = if (isTransitioning) smootherstep((rawT - 0.32f) / 0.68f) else 1f
+        val bridgeMistAlpha = if (isTransitioning) sin(rawT * Math.PI).toFloat() * 0.22f else 0f
 
         c.save()
         c.clipRect(left, top, right, groundY + 4f)
@@ -434,6 +662,7 @@ internal class ParallaxRenderer(
                 "volcanic" -> Color.argb(56, 255, 112, 42)
                 "canyon" -> Color.argb(56, 255, 196, 112)
                 "astral" -> Color.argb(56, 184, 112, 255)
+                "plastic" -> Color.argb(52, 255, 248, 200)
                 else -> Color.argb(56, 255, 246, 212)
             }
             if (lastHorizColor != glowMid || lastHorizGroundY != groundY) {
@@ -495,18 +724,47 @@ internal class ParallaxRenderer(
             }
         }
 
-        // Single crisp celestial body positioned clear of top HUD
-        drawCelestialBodyV8(c, biome, backdropKey, isPortrait, left, right, top, groundY, effectiveNight)
+        // Single crisp celestial body (brick-built Sun/Moon in Plastic Mode!)
+        if (backdropKey == "plastic") {
+            val spanW = (right - left).coerceAtLeast(120f)
+            val cx = (left + spanW * (if (isPortrait) 0.78f else 0.72f)).roundToInt().toFloat()
+            val cy = max(top + 62f, groundY - 144f).roundToInt().toFloat()
+            if (effectiveNight > 0.52f) {
+                drawPlasticBrickRect(c, cx - 10f, cy - 12f, 20f, 8f, 0xFFEEF6FF.toInt(), 0xFFFFFFFF.toInt(), 0xFF5A76A8.toInt(), true, 6f, skyT)
+                drawPlasticBrickRect(c, cx - 14f, cy - 4f, 28f, 8f, 0xFFE4F0FF.toInt(), 0xFFFFFFFF.toInt(), 0xFF5A76A8.toInt(), false, 6f, skyT)
+                drawPlasticBrickRect(c, cx - 10f, cy + 4f, 20f, 8f, 0xFFD0E2F8.toInt(), 0xFFFFFFFF.toInt(), 0xFF5A76A8.toInt(), false, 6f, skyT)
+            } else {
+                drawPlasticBrickRect(c, cx - 8f, cy - 14f, 16f, 7f, 0xFFFFD618.toInt(), 0xFFFFF8B8.toInt(), 0xFFB87608.toInt(), true, 7f, skyT)
+                drawPlasticBrickRect(c, cx - 14f, cy - 7f, 28f, 8f, 0xFFFFD618.toInt(), 0xFFFFF8B8.toInt(), 0xFFB87608.toInt(), false, 7f, skyT)
+                drawPlasticBrickRect(c, cx - 14f, cy + 1f, 28f, 8f, 0xFFF6BE10.toInt(), 0xFFFFF098.toInt(), 0xFFB87608.toInt(), false, 7f, skyT)
+                drawPlasticBrickRect(c, cx - 8f, cy + 9f, 16f, 6f, 0xFFEEAA0C.toInt(), 0xFFFFE678.toInt(), 0xFF9E6206.toInt(), false, 7f, skyT)
+            }
+        } else {
+            drawCelestialBodyV8(c, biome, backdropKey, isPortrait, left, right, top, groundY, effectiveNight)
+        }
 
-        // Drifting 16-bit pixel cumulus clouds (0.03x parallax — silky sub-pixel glide!)
-        if (backdropKey != "atlantis" && backdropKey != "neon" && backdropKey != "astral" && backdropKey != "volcanic") {
+        // Drifting clouds (16-bit pixel clouds OR stacked white brick-built clouds in Plastic Mode!)
+        val cloudScroll = engine.scrollX * 0.03f + engine.elapsed * 3.6f
+        if (backdropKey == "plastic") {
+            val cSpan = 168f
+            val firstC = floor((left + cloudScroll) / cSpan).toInt() - 1
+            val lastC = ceil((right + cloudScroll) / cSpan).toInt() + 1
+            val cBody = if (effectiveNight > 0.5f) 0xFFA8BCE0.toInt() else 0xFFFFFFFF.toInt()
+            val cSh = if (effectiveNight > 0.5f) 0xFF5E72A0.toInt() else 0xFFB4CCE8.toInt()
+            val cAlpha = (if (effectiveNight > 0.5f) 0.55f else 0.94f) * skyT
+            for (ci in firstC..lastC) {
+                val cx = (ci * cSpan - cloudScroll + 20f).roundToInt().toFloat()
+                val cy = max(top + 38f, groundY - 154f + ((abs(ci * 37) % 3) * 14f)).roundToInt().toFloat()
+                drawPlasticBrickRect(c, cx + 10f, cy - 8f, 24f, 8f, cBody, 0xFFFFFFFF.toInt(), cSh, true, 8f, cAlpha)
+                drawPlasticBrickRect(c, cx, cy, 48f, 9f, cBody, 0xFFFFFFFF.toInt(), cSh, true, 8f, cAlpha)
+            }
+        } else if (backdropKey != "atlantis" && backdropKey != "neon" && backdropKey != "astral" && backdropKey != "volcanic") {
             val cloudAlpha = when {
                 backdropKey == "starlight" -> 0.22f
                 effectiveNight > 0.45f -> 0.34f
                 backdropKey == "winter" || engine.christmasTheme -> 0.48f
                 else -> 0.88f
             }
-            val cloudScroll = engine.scrollX * 0.03f + engine.elapsed * 3.6f
             val cloudBottom = max(top + 82f, groundY - 118f)
             drawSmoothPixelLayer(c, cloudsBmp, cloudScroll, left, right, cloudBottom, cloudAlpha, 0.82f)
         }
@@ -522,58 +780,50 @@ internal class ParallaxRenderer(
             drawDistantBirdFlock(c, engine, left, top, width, groundY, backdropKey)
         }
 
-        // PLANE 1 (0.08x): Far Horizon crisp 16-bit transparent pixel layer (sub-pixel smooth!)
-        drawSmoothPixelLayer(c, farBmp, engine.scrollX * 0.08f, left, right, groundY - 12f, 1f, 1f)
+        // PLANE 1 (0.08x): Far Horizon — transitions FIRST in our staggered depth wave!
+        if (isTransitioning && prevKey != null) {
+            drawSinglePlaneForKey(c, engine, prevKey, "far", left, right, groundY, effectiveNight, 1f - farT)
+            drawSinglePlaneForKey(c, engine, backdropKey, "far", left, right, groundY, effectiveNight, farT)
+        } else {
+            drawSinglePlaneForKey(c, engine, backdropKey, "far", left, right, groundY, effectiveNight, 1f)
+        }
 
-        // Atmospheric perspective mist veil separating Far (0.08x) from Midground (0.24x)
-        val mistAlpha = if (backdropKey == "neon" || backdropKey == "volcanic") 36 else 61
+        // Atmospheric perspective mist veil + gentle transition bridge mist cushioning silhouette crossfades!
+        val baseMist = if (backdropKey == "neon" || backdropKey == "volcanic") 0.14f else if (backdropKey == "plastic") 0.12f else 0.24f
+        val mistAlpha = ((baseMist + bridgeMistAlpha).coerceAtMost(0.46f) * 255f).roundToInt().coerceIn(0, 255)
         val mistMidColor = Color.argb(mistAlpha, Color.red(biome.skyHorizon), Color.green(biome.skyHorizon), Color.blue(biome.skyHorizon))
         if (lastMistColor != mistMidColor || lastMistGroundY != groundY) {
             lastMistColor = mistMidColor
             lastMistGroundY = groundY
             mistPaint.shader = LinearGradient(
                 0f,
-                groundY - 108f,
+                groundY - 114f,
                 0f,
-                groundY - 18f,
+                groundY - 14f,
                 intArrayOf(0x00000000, mistMidColor, 0x00000000),
-                floatArrayOf(0f, 0.6f, 1f),
+                floatArrayOf(0f, 0.58f, 1f),
                 Shader.TileMode.CLAMP,
             )
         }
-        c.drawRect(left, groundY - 108f, right, groundY - 18f, mistPaint)
+        c.drawRect(left, groundY - 114f, right, groundY - 14f, mistPaint)
 
-        // Clockwork bonus: giant slowly rotating stepped brass sky-gears turning behind the midground
-        if (backdropKey == "clockwork") {
-            val gearScroll = engine.scrollX * 0.15f
-            val gearSpan = 180f
-            val firstG = floor((left + gearScroll) / gearSpan).toInt() - 1
-            val lastG = ceil((right + gearScroll) / gearSpan).toInt() + 1
-            for (gi in firstG..lastG) {
-                val gx = gi * gearSpan - gearScroll + 80f
-                val gy = groundY - 82f - (abs(gi * 19) % 24)
-                val gr = 20f + (abs(gi * 7) % 10)
-                val dir = if (gi % 2 == 0) 1f else -1f
-                drawSteppedGear(
-                    c = c,
-                    cx = gx,
-                    cy = gy,
-                    outerR = gr,
-                    angleDeg = (engine.elapsed * 26f * dir) + gi * 35f,
-                    bodyColor = 0xB85E3B20.toInt(),
-                    highlightColor = 0xB8C89242.toInt(),
-                    holeColor = 0xB82A160C.toInt(),
-                )
-            }
+        // PLANE 2 (0.24x): Midground Landmarks — transitions SECOND!
+        if (isTransitioning && prevKey != null) {
+            drawSinglePlaneForKey(c, engine, prevKey, "mid", left, right, groundY, effectiveNight, 1f - midT)
+            drawSinglePlaneForKey(c, engine, backdropKey, "mid", left, right, groundY, effectiveNight, midT)
+        } else {
+            drawSinglePlaneForKey(c, engine, backdropKey, "mid", left, right, groundY, effectiveNight, 1f)
         }
 
-        // PLANE 2 (0.24x): Midground Landmarks crisp 16-bit transparent pixel layer (sub-pixel smooth!)
-        drawSmoothPixelLayer(c, midBmp, engine.scrollX * 0.24f, left, right, groundY + 2f, 1f, 1f)
+        // PLANE 3 (0.52x): Near Trackside Foreground — transitions LAST!
+        if (isTransitioning && prevKey != null) {
+            drawSinglePlaneForKey(c, engine, prevKey, "near", left, right, groundY, effectiveNight, 1f - nearT)
+            drawSinglePlaneForKey(c, engine, backdropKey, "near", left, right, groundY, effectiveNight, nearT)
+        } else {
+            drawSinglePlaneForKey(c, engine, backdropKey, "near", left, right, groundY, effectiveNight, 1f)
+        }
 
-        // PLANE 3 (0.52x): Near Trackside crisp 16-bit transparent pixel layer (sub-pixel smooth!)
-        drawSmoothPixelLayer(c, nearBmp, engine.scrollX * 0.52f, left, right, groundY + 2f, 1f, 1f)
-
-        // Smooth Day/Night atmospheric wash feathered cleanly from upper sky down over the 16-bit layers
+        // Smooth Day/Night atmospheric wash feathered cleanly from upper sky down over the layers
         if (!engine.christmasTheme && backdropKey != "neon" && effectiveNight > 0.04f) {
             val washTop = minOf(top, groundY - 190f)
             val quantizedAlpha = (effectiveNight * 0.44f * 255f).roundToInt().coerceIn(0, 255)
@@ -606,6 +856,7 @@ internal class ParallaxRenderer(
         // Subtle footing contrast scrim right above groundY so sprites & hazards pop cleanly
         val scrimBottom = when {
             backdropKey == "neon" -> Color.argb(92, 18, 6, 44)
+            backdropKey == "plastic" -> Color.argb(36, 12, 34, 62)
             fogDensity > 0.25f -> Color.argb(((0.18f + fogDensity * 0.22f) * 255f).roundToInt().coerceIn(0, 255), 205, 224, 240)
             else -> Color.argb(61, 8, 12, 26)
         }
@@ -648,11 +899,16 @@ internal class ParallaxRenderer(
             christmasTheme = christmasTheme,
             odysseyStage = engine.odysseyStage,
             neonTheme = engine.neonTheme,
+            plasticTheme = engine.plasticTheme,
         )
-        val farBmp = artAssets?.getParallaxLayer(backdropKey, "far")
-        val midBmp = artAssets?.getParallaxLayer(backdropKey, "mid")
-        val nearBmp = artAssets?.getParallaxLayer(backdropKey, "near")
-        val hasMultiPlaneArt = (farBmp != null && !farBmp.isRecycled) || (midBmp != null && !midBmp.isRecycled)
+        val rawT = if (prevBackdropKey != null) {
+            ((engine.elapsed - transitionStartElapsed) / transitionDuration.coerceAtLeast(0.05f)).coerceIn(0f, 1f)
+        } else {
+            1f
+        }
+        val farBmp = if (backdropKey == "plastic") null else artAssets?.getParallaxLayer(backdropKey, "far")
+        val midBmp = if (backdropKey == "plastic") null else artAssets?.getParallaxLayer(backdropKey, "mid")
+        val hasMultiPlaneArt = backdropKey == "plastic" || (farBmp != null && !farBmp.isRecycled) || (midBmp != null && !midBmp.isRecycled)
         if (hasMultiPlaneArt) {
             val cloudsBmp = artAssets?.getCloudsLayer()
             drawMultiPlanePixelBackdrop(
@@ -660,10 +916,9 @@ internal class ParallaxRenderer(
                 engine = engine,
                 biome = biome,
                 backdropKey = backdropKey,
+                prevKey = prevBackdropKey,
+                rawT = rawT,
                 isPortrait = isPortrait,
-                farBmp = farBmp,
-                midBmp = midBmp,
-                nearBmp = nearBmp,
                 cloudsBmp = cloudsBmp,
                 worldLeft = worldLeft,
                 worldTop = worldTop,
@@ -1546,48 +1801,134 @@ internal class ParallaxRenderer(
     }
 
     private fun populateBlendedBiome(engine: GameEngine, out: MutableBiomePalette) {
-        if (engine.christmasTheme) {
-            out.copyFrom(CHRISTMAS_BIOME_PALETTE)
-            return
+        val targetKey = ArtAssetStore.resolveBackdropId(
+            level = engine.level,
+            zoneIndex = engine.zoneIndex,
+            winterTheme = engine.winterTheme,
+            christmasTheme = engine.christmasTheme,
+            odysseyStage = engine.odysseyStage,
+            neonTheme = engine.neonTheme,
+            plasticTheme = engine.plasticTheme,
+        )
+        val baseTarget: BiomePalette = when {
+            engine.christmasTheme -> CHRISTMAS_BIOME_PALETTE
+            engine.winterTheme -> WINTER_BIOME_PALETTE
+            engine.neonTheme -> BIOMES[6]
+            engine.plasticTheme -> PLASTIC_BIOME_PALETTE
+            else -> BIOMES[((engine.zoneIndex % BIOMES.size) + BIOMES.size) % BIOMES.size]
         }
-        if (engine.winterTheme) {
-            out.copyFrom(WINTER_BIOME_PALETTE)
-            return
+
+        // Reset cleanly if simulation clock rewound (new run)
+        if (engine.elapsed < lastObservedElapsed - 0.5f) {
+            activeBackdropKey = targetKey
+            prevBackdropKey = null
+            activeZoneSnapshot = engine.zoneIndex
+            transitionStartElapsed = engine.elapsed
+            fromBiome.copyFrom(baseTarget)
+            lastRenderedBiome.copyFrom(baseTarget)
+            hasLastRenderedBiome = true
         }
-        if (engine.neonTheme) {
-            out.copyFrom(BIOMES[6])
-            return
+        lastObservedElapsed = engine.elapsed
+
+        // Gentle pre-arrival anticipation over last 22% of a classic distance zone
+        targetBiomeScratch.copyFrom(baseTarget)
+        val allowAnticipation = !engine.christmasTheme &&
+            !engine.winterTheme &&
+            !engine.neonTheme &&
+            !engine.plasticTheme &&
+            engine.phase != GamePhase.TITLE &&
+            engine.odysseyStage <= 0
+        if (allowAnticipation) {
+            val zoneProgress = (engine.distance % 400f) / 400f
+            if (zoneProgress > 0.78f) {
+                val preT = smootherstep((zoneProgress - 0.78f) / 0.22f) * 0.36f
+                val currIdx = ((engine.zoneIndex % BIOMES.size) + BIOMES.size) % BIOMES.size
+                val next = BIOMES[(currIdx + 1) % BIOMES.size]
+                blendInto(targetBiomeScratch, baseTarget, next, preT)
+            }
         }
-        val currIdx = engine.zoneIndex % BIOMES.size
-        val nextIdx = (currIdx + 1) % BIOMES.size
-        val curr = BIOMES[currIdx]
-        val next = BIOMES[nextIdx]
-        val zoneProgress = (engine.distance % 400f) / 400f
-        if (zoneProgress < 0.85f || engine.phase == GamePhase.TITLE || engine.odysseyStage > 0) {
-            out.copyFrom(curr)
-            return
+
+        if (activeBackdropKey == null) {
+            activeBackdropKey = targetKey
+            activeZoneSnapshot = engine.zoneIndex
+            fromBiome.copyFrom(targetBiomeScratch)
+            lastRenderedBiome.copyFrom(targetBiomeScratch)
+            hasLastRenderedBiome = true
+        } else if (activeBackdropKey != targetKey || activeZoneSnapshot != engine.zoneIndex) {
+            prevBackdropKey = activeBackdropKey
+            if (hasLastRenderedBiome) {
+                fromBiome.copyFrom(lastRenderedBiome)
+            } else {
+                fromBiome.copyFrom(targetBiomeScratch)
+            }
+            activeBackdropKey = targetKey
+            activeZoneSnapshot = engine.zoneIndex
+            transitionStartElapsed = engine.elapsed
+            transitionDuration = if (engine.phase == GamePhase.TITLE) TITLE_CROSSFADE_SECONDS else CROSSFADE_SECONDS
         }
-        val t = ((zoneProgress - 0.85f) / 0.15f).coerceIn(0f, 1f)
-        // Quantize underground masonry blend into 8 discrete steps to avoid per-frame brick shader churn
+
+        var rawT = 1f
+        if (prevBackdropKey != null) {
+            val dt = (engine.elapsed - transitionStartElapsed).coerceAtLeast(0f)
+            rawT = (dt / transitionDuration.coerceAtLeast(0.05f)).coerceIn(0f, 1f)
+            if (rawT >= 1f) {
+                prevBackdropKey = null
+                fromBiome.copyFrom(targetBiomeScratch)
+            }
+        }
+
+        if (prevBackdropKey != null && rawT < 1f) {
+            val paletteT = smootherstep(rawT)
+            blendMutableInto(out, fromBiome, targetBiomeScratch, paletteT)
+        } else {
+            out.copyFrom(targetBiomeScratch)
+        }
+        lastRenderedBiome.copyFrom(out)
+        hasLastRenderedBiome = true
+    }
+
+    private fun blendInto(out: MutableBiomePalette, a: BiomePalette, b: BiomePalette, t: Float) {
         val brickT = (t * 8f).roundToInt() / 8f
-        out.skyTop = blendColor(curr.skyTop, next.skyTop, t)
-        out.skyMid = blendColor(curr.skyMid, next.skyMid, t)
-        out.skyHorizon = blendColor(curr.skyHorizon, next.skyHorizon, t)
-        out.celestialType = curr.celestialType
-        out.celestialColor = blendColor(curr.celestialColor, next.celestialColor, t)
-        out.starAlpha = curr.starAlpha + (next.starAlpha - curr.starAlpha) * t
-        out.cloudMain = blendColor(curr.cloudMain, next.cloudMain, t)
-        out.cloudShadow = blendColor(curr.cloudShadow, next.cloudShadow, t)
-        out.farMountain = blendColor(curr.farMountain, next.farMountain, t)
-        out.nearHill = blendColor(curr.nearHill, next.nearHill, t)
-        out.ruinColor = blendColor(curr.ruinColor, next.ruinColor, t)
-        out.ruinHighlight = blendColor(curr.ruinHighlight, next.ruinHighlight, t)
-        out.grassTop = blendColor(curr.grassTop, next.grassTop, t)
-        out.grassTrim = blendColor(curr.grassTrim, next.grassTrim, t)
-        out.dirtMain = blendColor(curr.dirtMain, next.dirtMain, brickT)
-        out.dirtDark = blendColor(curr.dirtDark, next.dirtDark, brickT)
-        out.dirtAccent = blendColor(curr.dirtAccent, next.dirtAccent, brickT)
-        out.weather = curr.weather
+        out.skyTop = blendColor(a.skyTop, b.skyTop, t)
+        out.skyMid = blendColor(a.skyMid, b.skyMid, t)
+        out.skyHorizon = blendColor(a.skyHorizon, b.skyHorizon, t)
+        out.celestialType = if (t < 0.5f) a.celestialType else b.celestialType
+        out.celestialColor = blendColor(a.celestialColor, b.celestialColor, t)
+        out.starAlpha = a.starAlpha + (b.starAlpha - a.starAlpha) * t
+        out.cloudMain = blendColor(a.cloudMain, b.cloudMain, t)
+        out.cloudShadow = blendColor(a.cloudShadow, b.cloudShadow, t)
+        out.farMountain = blendColor(a.farMountain, b.farMountain, t)
+        out.nearHill = blendColor(a.nearHill, b.nearHill, t)
+        out.ruinColor = blendColor(a.ruinColor, b.ruinColor, t)
+        out.ruinHighlight = blendColor(a.ruinHighlight, b.ruinHighlight, t)
+        out.grassTop = blendColor(a.grassTop, b.grassTop, t)
+        out.grassTrim = blendColor(a.grassTrim, b.grassTrim, t)
+        out.dirtMain = blendColor(a.dirtMain, b.dirtMain, brickT)
+        out.dirtDark = blendColor(a.dirtDark, b.dirtDark, brickT)
+        out.dirtAccent = blendColor(a.dirtAccent, b.dirtAccent, brickT)
+        out.weather = if (t < 0.5f) a.weather else b.weather
+    }
+
+    private fun blendMutableInto(out: MutableBiomePalette, a: MutableBiomePalette, b: MutableBiomePalette, t: Float) {
+        val brickT = (t * 8f).roundToInt() / 8f
+        out.skyTop = blendColor(a.skyTop, b.skyTop, t)
+        out.skyMid = blendColor(a.skyMid, b.skyMid, t)
+        out.skyHorizon = blendColor(a.skyHorizon, b.skyHorizon, t)
+        out.celestialType = if (t < 0.5f) a.celestialType else b.celestialType
+        out.celestialColor = blendColor(a.celestialColor, b.celestialColor, t)
+        out.starAlpha = a.starAlpha + (b.starAlpha - a.starAlpha) * t
+        out.cloudMain = blendColor(a.cloudMain, b.cloudMain, t)
+        out.cloudShadow = blendColor(a.cloudShadow, b.cloudShadow, t)
+        out.farMountain = blendColor(a.farMountain, b.farMountain, t)
+        out.nearHill = blendColor(a.nearHill, b.nearHill, t)
+        out.ruinColor = blendColor(a.ruinColor, b.ruinColor, t)
+        out.ruinHighlight = blendColor(a.ruinHighlight, b.ruinHighlight, t)
+        out.grassTop = blendColor(a.grassTop, b.grassTop, t)
+        out.grassTrim = blendColor(a.grassTrim, b.grassTrim, t)
+        out.dirtMain = blendColor(a.dirtMain, b.dirtMain, brickT)
+        out.dirtDark = blendColor(a.dirtDark, b.dirtDark, brickT)
+        out.dirtAccent = blendColor(a.dirtAccent, b.dirtAccent, brickT)
+        out.weather = if (t < 0.5f) a.weather else b.weather
     }
 
     private fun applyDayNightCycleInPlace(biome: MutableBiomePalette, nightFactor: Float) {
@@ -1620,10 +1961,20 @@ internal class ParallaxRenderer(
 
     private fun blendColor(c1: Int, c2: Int, factor: Float): Int {
         val f = factor.coerceIn(0f, 1f)
-        val a = (Color.alpha(c1) + (Color.alpha(c2) - Color.alpha(c1)) * f).toInt()
-        val r = (Color.red(c1) + (Color.red(c2) - Color.red(c1)) * f).toInt()
-        val g = (Color.green(c1) + (Color.green(c2) - Color.green(c1)) * f).toInt()
-        val b = (Color.blue(c1) + (Color.blue(c2) - Color.blue(c1)) * f).toInt()
+        if (f <= 0.001f) return c1
+        if (f >= 0.999f) return c2
+        val inv = 1f - f
+        val a = (Color.alpha(c1) * inv + Color.alpha(c2) * f).roundToInt().coerceIn(0, 255)
+        // Perceptual gamma-2.0 linear-light RGB blend prevents muddy midpoints across contrasting skies
+        val r1 = Color.red(c1).toFloat()
+        val g1 = Color.green(c1).toFloat()
+        val b1 = Color.blue(c1).toFloat()
+        val r2 = Color.red(c2).toFloat()
+        val g2 = Color.green(c2).toFloat()
+        val b2 = Color.blue(c2).toFloat()
+        val r = kotlin.math.sqrt(r1 * r1 * inv + r2 * r2 * f).roundToInt().coerceIn(0, 255)
+        val g = kotlin.math.sqrt(g1 * g1 * inv + g2 * g2 * f).roundToInt().coerceIn(0, 255)
+        val b = kotlin.math.sqrt(b1 * b1 * inv + b2 * b2 * f).roundToInt().coerceIn(0, 255)
         return Color.argb(a, r, g, b)
     }
 }

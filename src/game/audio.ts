@@ -269,6 +269,16 @@ export class ChiptuneAudio {
     this.neonMode = active;
   }
 
+  private plasticMode = false;
+
+  public setPlasticMode(active: boolean): void {
+    this.plasticMode = active;
+  }
+
+  public isPlasticMode(): boolean {
+    return this.plasticMode;
+  }
+
   public isMuted(): boolean {
     return this.muted;
   }
@@ -410,13 +420,22 @@ export class ChiptuneAudio {
       switch (ev.type) {
         case 'jump':
           this.playTone('square', 220 * ev.pitchScale, 540 * ev.pitchScale, 0.11, 0.07);
+          if (this.plasticMode) {
+            this.playTone('triangle', 1480, 980, 0.024, 0.04);
+          }
           break;
         case 'doubleJump':
           this.playTone('square', 360 * ev.pitchScale, 780 * ev.pitchScale, 0.12, 0.065);
           this.playTone('triangle', 520 * ev.pitchScale, 920 * ev.pitchScale, 0.09, 0.05, 0.03);
           break;
         case 'land':
-          this.playTone('triangle', 120, 62, 0.055, 0.05);
+          if (this.plasticMode) {
+            // Crisp LEGO brick click-snap on landing
+            this.playTone('triangle', 1320, 620, 0.025, 0.055);
+            this.playTone('square', 860, 420, 0.022, 0.03, 0.012);
+          } else {
+            this.playTone('triangle', 120, 62, 0.055, 0.05);
+          }
           break;
         case 'slide':
           this.playNoise(0.065, 0.035);
@@ -430,6 +449,10 @@ export class ChiptuneAudio {
           this.playTone('triangle', 175, 42, 0.19, 0.11);
           this.playTone('sawtooth', 125, 48, 0.14, 0.075);
           this.playNoise(0.11, 0.075);
+          if (this.plasticMode) {
+            this.playTone('triangle', 1640, 720, 0.03, 0.05, 0.01);
+            this.playTone('square', 1120, 540, 0.03, 0.04, 0.035);
+          }
           break;
         case 'relic':
           this.playTone('square', 523.25, 523.25, 0.065, 0.06, 0);
@@ -441,6 +464,10 @@ export class ChiptuneAudio {
           const boost = 1 + (ev.combo - 1) * 0.09;
           this.playTone('square', 987.77 * boost, 987.77 * boost, 0.05, 0.06);
           this.playTone('square', 1318.51 * boost, 1318.51 * boost, 0.11, 0.06, 0.05);
+          if (this.plasticMode) {
+            // Iconic bright stud-pickup plastic clink
+            this.playTone('triangle', 2093 * boost, 1568 * boost, 0.028, 0.045, 0.015);
+          }
           break;
         }
         case 'starCoin': {
@@ -501,6 +528,12 @@ export class ChiptuneAudio {
         case 'stomp':
           this.playTone('square', 190, 520, 0.1, 0.08);
           this.playNoise(0.06, 0.05);
+          if (this.plasticMode) {
+            // Cascading loose-brick scatter clack!
+            this.playTone('triangle', 1760, 1080, 0.025, 0.045, 0.02);
+            this.playTone('triangle', 1420, 820, 0.025, 0.04, 0.05);
+            this.playTone('triangle', 1980, 1240, 0.022, 0.035, 0.08);
+          }
           break;
         case 'telegraph':
           this.playTone('square', 620, 860, 0.07, 0.035);

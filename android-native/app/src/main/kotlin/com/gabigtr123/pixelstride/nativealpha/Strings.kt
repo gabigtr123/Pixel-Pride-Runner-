@@ -76,6 +76,7 @@ object Strings {
         ThemeMode.WINTER -> if (l == AppLang.RO) "Tema Winter Wonderland activata!" else "Winter Wonderland theme enabled!"
         ThemeMode.CHRISTMAS -> if (l == AppLang.RO) "Tema de Craciun (Satul lui Mos Craciun) activata!" else "Christmas Village theme enabled!"
         ThemeMode.NEON -> if (l == AppLang.RO) "Tema Neon Overdrive activata!" else "Neon Overdrive theme enabled!"
+        ThemeMode.PLASTIC -> if (l == AppLang.RO) "Modul Plastic Brick activat!" else "Plastic Brick mode enabled!"
     }
 
     // Localized weather & UI toast messages

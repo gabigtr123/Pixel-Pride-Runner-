@@ -11,33 +11,72 @@ import type { BiomePalette, GameState, RenderViewport } from '../types';
  * - Clean linear Apex Flow Overdrive golden top/bottom cinema rim (zero circular radial blotch!)
  */
 
-export function drawBiomeAmbientMotes(
-  ctx: CanvasRenderingContext2D,
+import type { BiomeTransitionFrame } from './biomeTransition';
+
+type MoteProfile =
+  | 'plastic'
+  | 'cyber'
+  | 'atlantis'
+  | 'clockwork'
+  | 'cold'
+  | 'volcanic'
+  | 'starlight'
+  | 'canyon'
+  | 'highlands';
+
+function resolveMoteProfile(
+  zoneIndex: number,
   state: GameState,
-  _biome: BiomePalette,
-  view: RenderViewport,
   winterTheme: boolean,
   christmasTheme: boolean,
   neonTheme: boolean,
-): void {
-  const left = view.cameraX - 24;
-  const width = view.width + 48;
-  const top = -view.worldOffsetY - 12;
-  const spanY = Math.max(80, GROUND_Y - top);
-  const z = state.zoneIndex % BIOMES.length;
+  plasticTheme: boolean,
+): MoteProfile {
+  if (plasticTheme) return 'plastic';
+  const z = ((zoneIndex % BIOMES.length) + BIOMES.length) % BIOMES.length;
+  if (winterTheme || christmasTheme || z === 4 || state.weather.current === 'snow') return 'cold';
+  if (neonTheme || z === 6) return 'cyber';
+  if (z === 7) return 'atlantis';
+  if (z === 8) return 'clockwork';
+  if (z === 5) return 'volcanic';
+  if (z === 2 || z === 3 || z === 9) return 'starlight';
+  if (z === 1) return 'canyon';
+  return 'highlands';
+}
 
+function drawMoteProfile(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  profile: MoteProfile,
+  left: number,
+  top: number,
+  width: number,
+  spanY: number,
+  alpha: number,
+): void {
+  if (alpha <= 0.01) return;
   ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
   ctx.imageSmoothingEnabled = false;
 
-  const isCold = winterTheme || christmasTheme || z === 4 || state.weather.current === 'snow';
-  const isCyber = neonTheme || z === 6;
-  const isAtlantis = !isCold && !isCyber && z === 7;
-  const isClockwork = !isCold && !isCyber && z === 8;
-  const isVolcanic = !isCold && !isCyber && z === 5;
-  const isStarlight = !isCold && !isCyber && (z === 2 || z === 3 || z === 9);
-  const isCanyon = !isCold && !isCyber && z === 1;
-
-  if (isCyber) {
+  if (profile === 'plastic') {
+    const studColors = ['#FFD618', '#FF4048', '#2C88FF', '#34D058', '#FFFFFF'];
+    for (let i = 0; i < 12; i++) {
+      const x =
+        left +
+        ((((i * 67 - state.worldScroll * 0.28 + Math.sin(state.elapsed * 1.8 + i * 1.4) * 7) % width) + width) % width);
+      const y =
+        GROUND_Y - 12 - ((i * 29) % 118) + Math.sin(state.elapsed * 2.2 + i) * 5;
+      const rx = Math.round(x);
+      const ry = Math.round(y);
+      const glint = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(state.elapsed * 4.5 + i * 1.9));
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha * glint * 0.78));
+      ctx.fillStyle = studColors[i % studColors.length];
+      ctx.fillRect(rx, ry, 3, 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(rx, ry, 1, 1);
+    }
+  } else if (profile === 'cyber') {
     for (let i = 0; i < 14; i++) {
       const speedY = 34 + (i % 4) * 14;
       const x =
@@ -51,7 +90,7 @@ export function drawBiomeAmbientMotes(
           : `rgba(0, 245, 255, ${(flicker * 0.46).toFixed(3)})`;
       ctx.fillRect(Math.round(x), Math.round(y), 1, 3 + (i % 3) * 2);
     }
-  } else if (isAtlantis) {
+  } else if (profile === 'atlantis') {
     for (let i = 0; i < 14; i++) {
       const sway = Math.sin(state.elapsed * 2.4 + i * 1.3) * 4;
       const x =
@@ -66,7 +105,7 @@ export function drawBiomeAmbientMotes(
       ctx.fillStyle = 'rgba(235, 255, 255, 0.78)';
       ctx.fillRect(rx, ry, 1, 1);
     }
-  } else if (isClockwork) {
+  } else if (profile === 'clockwork') {
     for (let i = 0; i < 10; i++) {
       const cycle = (state.elapsed * (0.42 + (i % 3) * 0.12) + i * 0.31) % 1;
       const x =
@@ -77,7 +116,7 @@ export function drawBiomeAmbientMotes(
       ctx.fillStyle = `rgba(235, 224, 206, ${((1 - cycle) * 0.2).toFixed(3)})`;
       ctx.fillRect(Math.round(x), Math.round(y), sz, sz);
     }
-  } else if (isCold) {
+  } else if (profile === 'cold') {
     for (let i = 0; i < 14; i++) {
       const x =
         left +
@@ -87,7 +126,6 @@ export function drawBiomeAmbientMotes(
       ctx.fillStyle = `rgba(210, 246, 255, ${(glint * 0.55).toFixed(3)})`;
       ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
     }
-    // Subtle crisp pixel cold breath puff from hero
     if (!state.player.koActive) {
       const breathPhase = (state.elapsed * 0.85) % 1;
       if (breathPhase < 0.45) {
@@ -99,7 +137,7 @@ export function drawBiomeAmbientMotes(
         ctx.fillRect(bx, by, sz, sz);
       }
     }
-  } else if (isVolcanic) {
+  } else if (profile === 'volcanic') {
     for (let i = 0; i < 14; i++) {
       const x =
         left +
@@ -109,8 +147,7 @@ export function drawBiomeAmbientMotes(
       ctx.fillStyle = i % 2 === 0 ? `rgba(255, 196, 82, ${a.toFixed(3)})` : `rgba(255, 96, 48, ${a.toFixed(3)})`;
       ctx.fillRect(Math.round(x), Math.round(y), i % 3 === 0 ? 2 : 1, 1);
     }
-  } else if (isStarlight) {
-    // Crisp 1–2px pixel fireflies bobbing lazily (zero blurry radial circles)
+  } else if (profile === 'starlight') {
     for (let i = 0; i < 12; i++) {
       const x =
         left +
@@ -126,7 +163,7 @@ export function drawBiomeAmbientMotes(
       ctx.fillStyle = `rgba(${color}, ${(pulse * 0.92).toFixed(3)})`;
       ctx.fillRect(rx, ry, 1, 1);
     }
-  } else if (isCanyon) {
+  } else if (profile === 'canyon') {
     for (let i = 0; i < 14; i++) {
       const x =
         left +
@@ -138,7 +175,6 @@ export function drawBiomeAmbientMotes(
       ctx.fillRect(Math.round(x), Math.round(y), 2, 1);
     }
   } else {
-    // Sunlit Highlands: drifting golden sunlit pollen flecks & tiny emerald leaf specks
     for (let i = 0; i < 12; i++) {
       const x =
         left +
@@ -155,6 +191,53 @@ export function drawBiomeAmbientMotes(
   }
 
   ctx.restore();
+}
+
+export function drawBiomeAmbientMotes(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  _biome: BiomePalette,
+  view: RenderViewport,
+  winterTheme: boolean,
+  christmasTheme: boolean,
+  neonTheme: boolean,
+  plasticTheme = false,
+  transition?: BiomeTransitionFrame,
+): void {
+  const left = view.cameraX - 24;
+  const width = view.width + 48;
+  const top = -view.worldOffsetY - 12;
+  const spanY = Math.max(80, GROUND_Y - top);
+
+  const activeProfile = resolveMoteProfile(
+    state.zoneIndex,
+    state,
+    winterTheme,
+    christmasTheme,
+    neonTheme,
+    plasticTheme,
+  );
+
+  if (transition && transition.isTransitioning && transition.prevId !== null) {
+    const prevIsPlastic = transition.prevId === 'plastic';
+    const prevIsNeon = transition.prevId === 'neon';
+    const prevIsWinter = transition.prevId === 'winter';
+    const prevProfile = resolveMoteProfile(
+      transition.prevZoneIndex,
+      state,
+      prevIsWinter,
+      false,
+      prevIsNeon,
+      prevIsPlastic,
+    );
+    if (prevProfile !== activeProfile) {
+      drawMoteProfile(ctx, state, prevProfile, left, top, width, spanY, 1 - transition.moteT);
+      drawMoteProfile(ctx, state, activeProfile, left, top, width, spanY, transition.moteT);
+      return;
+    }
+  }
+
+  drawMoteProfile(ctx, state, activeProfile, left, top, width, spanY, 1);
 }
 
 /**

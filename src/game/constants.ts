@@ -107,7 +107,7 @@ export const MAX_IMPACT_RINGS = 12;
 export const CAMERA_MAX_LOOKAHEAD_X = 24;
 export const CAMERA_ZOOM_STIFFNESS = 180;
 export const CAMERA_ZOOM_DAMPING = 16;
-export const BACKDROP_CROSSFADE_SECONDS = 2.4;
+export const BACKDROP_CROSSFADE_SECONDS = 3.2;
 
 export const BASE_SPEED = 148;
 export const MAX_SPEED = 295;

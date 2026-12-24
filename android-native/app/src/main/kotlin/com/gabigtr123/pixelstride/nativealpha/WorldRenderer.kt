@@ -42,6 +42,12 @@ internal class WorldRenderer(
     private var brickCacheNextEvict = 0
     private val brickScratchPixels = IntArray(32 * 32)
 
+    private var plasticBrickShader: BitmapShader? = null
+    private val plasticBrickPaint = Paint().apply {
+        isAntiAlias = false
+        isFilterBitmap = false
+    }
+
     companion object {
         private const val BRICK_CACHE_SIZE = 16
         private val PLATFORM_BULB_COLORS = intArrayOf(
@@ -49,6 +55,30 @@ internal class WorldRenderer(
             0xFFFFE858.toInt(),
             0xFF48E888.toInt(),
             0xFF58E8FF.toInt(),
+        )
+        private val PLASTIC_BODIES = intArrayOf(
+            0xFFE02828.toInt(),
+            0xFF1E6CE0.toInt(),
+            0xFFF8C818.toInt(),
+            0xFF24B444.toInt(),
+            0xFFF47818.toInt(),
+            0xFFF2F5FA.toInt(),
+        )
+        private val PLASTIC_HIGHLIGHTS = intArrayOf(
+            0xFFFF847C.toInt(),
+            0xFF74B8FF.toInt(),
+            0xFFFFF6A8.toInt(),
+            0xFF7CF494.toInt(),
+            0xFFFFC078.toInt(),
+            0xFFFFFFFF.toInt(),
+        )
+        private val PLASTIC_SHADOWS = intArrayOf(
+            0xFF8C1414.toInt(),
+            0xFF103C88.toInt(),
+            0xFFA87408.toInt(),
+            0xFF126824.toInt(),
+            0xFF9C4208.toInt(),
+            0xFF9CB0C8.toInt(),
         )
 
         fun computeWorldOffsetY(
@@ -178,6 +208,38 @@ internal class WorldRenderer(
         illustratedEffects.drawDebrisWeatherAndLighting(c, engine, worldLeft, worldTop, worldRight, worldBottom)
     }
 
+    private fun drawPlasticStudPlate(
+        c: Canvas,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        body: Int,
+        hi: Int,
+        sh: Int,
+    ) {
+        val paint = ui.paint
+        var sx = x + 2f
+        while (sx + 5f <= x + w - 1f) {
+            paint.color = sh
+            c.drawRect(sx - 1f, y - 3f, sx + 5f, y, paint)
+            paint.color = body
+            c.drawRect(sx, y - 2f, sx + 4f, y, paint)
+            paint.color = hi
+            c.drawRect(sx, y - 2f, sx + 2f, y - 1f, paint)
+            sx += 8f
+        }
+        paint.color = sh
+        c.drawRect(x - 1f, y - 1f, x + w + 1f, y + h + 1f, paint)
+        paint.color = body
+        c.drawRect(x, y, x + w, y + h, paint)
+        paint.color = hi
+        c.drawRect(x, y, x + w - 1f, y + 2f, paint)
+        c.drawRect(x, y, x + 1f, y + h - 1f, paint)
+        paint.color = Color.argb(64, 0, 0, 0)
+        c.drawRect(x, y + h - 2f, x + w, y + h, paint)
+    }
+
     private fun drawGround(
         c: Canvas,
         engine: GameEngine,
@@ -191,6 +253,46 @@ internal class WorldRenderer(
     ) {
         val paint = ui.paint
         val groundY = engine.groundY
+
+        if (engine.plasticTheme) {
+            val pShader = ensurePlasticBrickShader()
+            val patternScroll = -(((engine.scrollX % 64f) + 64f) % 64f)
+            val startPatX = floor(worldLeft / 64f) * 64f + patternScroll
+            brickMatrix.setTranslate(startPatX, groundY + 10f)
+            pShader.setLocalMatrix(brickMatrix)
+            c.drawRect(worldLeft, groundY + 10f, worldRight, worldBottom, plasticBrickPaint)
+
+            val plateMain = if (isSnow) 0xFFF4FAFF.toInt() else 0xFF24B844.toInt()
+            val plateHi = if (isSnow) 0xFFFFFFFF.toInt() else 0xFF7CF898.toInt()
+            val plateTrim = if (isSnow) 0xFFA4D8F8.toInt() else 0xFF147A2C.toInt()
+            val plateDark = if (isSnow) 0xFF5684B0.toInt() else 0xFF0B461A.toInt()
+
+            val studStep = 8f
+            val studOff = -(((engine.scrollX % studStep) + studStep) % studStep)
+            var sx = floor(worldLeft / studStep) * studStep + studOff - studStep * 2f
+            while (sx < worldRight + studStep) {
+                val rx = sx.roundToInt().toFloat()
+                paint.color = plateDark
+                c.drawRect(rx + 1f, groundY - 3f, rx + 7f, groundY, paint)
+                paint.color = plateMain
+                c.drawRect(rx + 2f, groundY - 2f, rx + 6f, groundY, paint)
+                paint.color = plateHi
+                c.drawRect(rx + 2f, groundY - 2f, rx + 4f, groundY - 1f, paint)
+                sx += studStep
+            }
+
+            paint.color = plateDark
+            c.drawRect(worldLeft, groundY, worldRight, groundY + 10f, paint)
+            paint.color = plateMain
+            c.drawRect(worldLeft, groundY + 1f, worldRight, groundY + 7f, paint)
+            paint.color = plateHi
+            c.drawRect(worldLeft, groundY + 1f, worldRight, groundY + 2f, paint)
+            paint.color = plateTrim
+            c.drawRect(worldLeft, groundY + 7f, worldRight, groundY + 9f, paint)
+            paint.color = Color.argb(92, 0, 0, 0)
+            c.drawRect(worldLeft, groundY + 10f, worldRight, groundY + 12f, paint)
+            return
+        }
 
         val neonTheme = engine.neonTheme
         // 7. Rich 32x32 Shaded Stratified Masonry Ground + Swaying Grass Blades + Under-Lip AO Shadow
@@ -536,6 +638,12 @@ internal class WorldRenderer(
                 continue
             }
 
+            if (engine.plasticTheme) {
+                val cIdx = abs(plat.id) % 4
+                drawPlasticStudPlate(c, px, py, plat.width, plat.height, PLASTIC_BODIES[cIdx], PLASTIC_HIGHLIGHTS[cIdx], PLASTIC_SHADOWS[cIdx])
+                continue
+            }
+
             paint.color = 0xFF121526.toInt()
             c.drawRect(px - 1f, py - 1f, px + plat.width + 1f, py + plat.height + 1f, paint)
             if (christmasTheme) {
@@ -615,6 +723,21 @@ internal class WorldRenderer(
             val cy = col.y + sin(col.bobPhase) * 2.5f
             val cx = (col.x - 6f).roundToInt().toFloat()
             val drawY = (cy - 6f).roundToInt().toFloat()
+            if (engine.plasticTheme && col.type == CollectibleType.COIN) {
+                // Iconic shiny 1x1 gold LEGO stud!
+                paint.color = 0xFF8C5808.toInt()
+                c.drawRect(cx + 1f, drawY + 2f, cx + 11f, drawY + 10f, paint)
+                c.drawRect(cx + 2f, drawY + 1f, cx + 10f, drawY + 11f, paint)
+                paint.color = 0xFFFFD618.toInt()
+                c.drawRect(cx + 2f, drawY + 2f, cx + 10f, drawY + 10f, paint)
+                paint.color = 0xFFE8A410.toInt()
+                c.drawRect(cx + 3f, drawY + 3f, cx + 9f, drawY + 9f, paint)
+                paint.color = 0xFFFFD618.toInt()
+                c.drawRect(cx + 4f, drawY + 4f, cx + 8f, drawY + 8f, paint)
+                paint.color = 0xFFFFFFFF.toInt()
+                c.drawRect(cx + 3f, drawY + 2f, cx + 5f, drawY + 4f, paint)
+                continue
+            }
             if (col.type == CollectibleType.GIFT) {
                 val glowA = (44f + 30f * sin(engine.elapsed * 6f + col.bobPhase)).toInt().coerceIn(20, 90)
                 paint.color = Color.argb(glowA, 255, 224, 92)
@@ -649,7 +772,27 @@ internal class WorldRenderer(
             val hx = hz.x.roundToInt().toFloat()
             val hy = hz.y.roundToInt().toFloat()
             when (hz.type) {
-                HazardType.SPIKE -> PixelSprites.drawSpike(c, hx - 1f, hy - 1f, 1.25f, christmasTheme)
+                HazardType.SPIKE -> {
+                    if (engine.plasticTheme) {
+                        // Translucent red/orange LEGO 1x1 plastic cone piece!
+                        paint.color = 0xFF181C2E.toInt()
+                        c.drawRect(hx, hy + 11f, hx + 14f, hy + 15f, paint)
+                        paint.color = 0xFF8C1014.toInt()
+                        c.drawRect(hx + 1f, hy + 7f, hx + 13f, hy + 12f, paint)
+                        c.drawRect(hx + 3f, hy + 3f, hx + 11f, hy + 7f, paint)
+                        c.drawRect(hx + 5f, hy, hx + 9f, hy + 3f, paint)
+                        paint.color = 0xFFF02828.toInt()
+                        c.drawRect(hx + 2f, hy + 8f, hx + 12f, hy + 11f, paint)
+                        c.drawRect(hx + 4f, hy + 4f, hx + 10f, hy + 8f, paint)
+                        paint.color = 0xFFFF6C24.toInt()
+                        c.drawRect(hx + 5f, hy + 1f, hx + 9f, hy + 4f, paint)
+                        paint.color = 0xFFFFF4C8.toInt()
+                        c.drawRect(hx + 3f, hy + 8f, hx + 5f, hy + 11f, paint)
+                        c.drawRect(hx + 4f, hy + 4f, hx + 6f, hy + 7f, paint)
+                    } else {
+                        PixelSprites.drawSpike(c, hx - 1f, hy - 1f, 1.25f, christmasTheme)
+                    }
+                }
                 HazardType.HOPPER -> {
                     if (hz.stomped) {
                         c.save()
@@ -1157,6 +1300,16 @@ internal class WorldRenderer(
             )
         }
 
+        // Plastic Mode: iconic LEGO minifigure yellow cylindrical head stud
+        if (engine.plasticTheme && engine.hat == HatId.NONE) {
+            paint.color = 0xFF121324.toInt()
+            c.drawRect(pCx - 3.5f, spriteY - 3.5f, pCx + 3.5f, spriteY + 0.5f, paint)
+            paint.color = 0xFFFFD618.toInt()
+            c.drawRect(pCx - 2.5f, spriteY - 2.5f, pCx + 2.5f, spriteY, paint)
+            paint.color = 0xFFFFF8C0.toInt()
+            c.drawRect(pCx - 2.5f, spriteY - 2.5f, pCx, spriteY - 1.5f, paint)
+        }
+
         // Volt Spark / Chain Lightning electric arc from hero to target
         if (engine.voltArcTimer > 0f) {
             val arcFrac = (engine.voltArcTimer / GameEngine.VOLT_ARC_DURATION).coerceIn(0f, 1f)
@@ -1534,6 +1687,51 @@ internal class WorldRenderer(
         cachedBrickAccent = dirtAccent
         brickShader = shader
         brickPaint.shader = shader
+        return shader
+    }
+
+    private fun ensurePlasticBrickShader(): BitmapShader {
+        plasticBrickShader?.let { return it }
+        val w = 64
+        val h = 32
+        val px = IntArray(w * h)
+        fun fillRect(x0: Int, y0: Int, rw: Int, rh: Int, col: Int) {
+            for (y in y0 until (y0 + rh).coerceAtMost(h)) {
+                val off = y * w
+                for (x in x0 until (x0 + rw).coerceAtMost(w)) {
+                    px[off + x] = col
+                }
+            }
+        }
+        fun paintBrick(x: Int, y: Int, bw: Int, bh: Int, idx: Int) {
+            val ci = idx % PLASTIC_BODIES.size
+            fillRect(x, y, bw, bh, PLASTIC_SHADOWS[ci])
+            fillRect(x + 1, y + 1, bw - 2, bh - 2, PLASTIC_BODIES[ci])
+            fillRect(x + 1, y + 1, bw - 3, 1, PLASTIC_HIGHLIGHTS[ci])
+            fillRect(x + 1, y + 1, 1, minOf(3, bh - 2), PLASTIC_HIGHLIGHTS[ci])
+        }
+        // Row 0
+        paintBrick(0, 0, 24, 8, 0)
+        paintBrick(24, 0, 16, 8, 1)
+        paintBrick(40, 0, 24, 8, 2)
+        // Row 1
+        paintBrick(0, 8, 16, 8, 4)
+        paintBrick(16, 8, 24, 8, 5)
+        paintBrick(40, 8, 24, 8, 0)
+        // Row 2
+        paintBrick(0, 16, 24, 8, 1)
+        paintBrick(24, 16, 24, 8, 2)
+        paintBrick(48, 16, 16, 8, 3)
+        // Row 3
+        paintBrick(0, 24, 16, 8, 2)
+        paintBrick(16, 24, 24, 8, 0)
+        paintBrick(40, 24, 24, 8, 1)
+
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        bmp.setPixels(px, 0, w, 0, 0, w, h)
+        val shader = BitmapShader(bmp, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+        plasticBrickShader = shader
+        plasticBrickPaint.shader = shader
         return shader
     }
 }

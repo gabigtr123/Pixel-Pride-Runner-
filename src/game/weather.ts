@@ -1,7 +1,7 @@
 import { DAY_NIGHT_CYCLE_SECONDS } from './constants';
 import type { BiomePalette } from './types';
 
-export type ThemeMode = 'classic' | 'winter' | 'christmas' | 'neon';
+export type ThemeMode = 'classic' | 'winter' | 'christmas' | 'neon' | 'plastic';
 export type WeatherCondition = 'clear' | 'rain' | 'storm' | 'snow' | 'fog' | 'heat';
 export type WeatherSource = 'biome' | 'live' | 'manual';
 export type TimeOfDayMode = 'auto' | 'day' | 'night';
@@ -103,6 +103,27 @@ export const NEON_BIOME_PALETTE: BiomePalette = {
   dirtMain: '#12082A',
   dirtDark: '#070314',
   dirtAccent: '#8C2BFF',
+};
+
+export const PLASTIC_BIOME_PALETTE: BiomePalette = {
+  name: 'BRICK WORLD',
+  skyTop: '#2684F0',
+  skyMid: '#64B8FF',
+  skyHorizon: '#C8ECFF',
+  celestialColor: '#FFD618',
+  celestialType: 'sun',
+  starAlpha: 0,
+  cloudMain: '#FFFFFF',
+  cloudShadow: '#D4E4F4',
+  farMountain: '#2874CC',
+  nearHill: '#24A848',
+  ruinColor: '#E02828',
+  ruinHighlight: '#FFD618',
+  grassTop: '#28B848',
+  grassTrim: '#1A8432',
+  dirtMain: '#D82A2A',
+  dirtDark: '#8E1618',
+  dirtAccent: '#FF5C54',
 };
 
 export function createDefaultWeatherSettings(): WeatherSettings {
@@ -335,7 +356,9 @@ export function loadWeatherSettings(): WeatherSettings {
             ? 'winter'
             : parsed.theme === 'neon'
               ? 'neon'
-              : 'classic',
+              : parsed.theme === 'plastic'
+                ? 'plastic'
+                : 'classic',
       timeOfDay:
         parsed.timeOfDay === 'day' || parsed.timeOfDay === 'night' ? parsed.timeOfDay : 'auto',
       source: parsed.source === 'live' || parsed.source === 'manual' ? parsed.source : 'biome',

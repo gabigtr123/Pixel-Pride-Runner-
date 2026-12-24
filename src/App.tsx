@@ -724,6 +724,7 @@ export default function App() {
       audioRef.current?.setOmegaBossMode(false);
       audioRef.current?.setChristmasMode(weatherRef.current.theme === 'christmas');
       audioRef.current?.setNeonMode(weatherRef.current.theme === 'neon');
+      audioRef.current?.setPlasticMode(weatherRef.current.theme === 'plastic');
       audioRef.current?.setMusicTrack(jukeboxTrackRef.current);
       audioRef.current?.setBiome(next.zoneIndex);
       audioRef.current?.playEvents(next.audioQueue);
@@ -1412,6 +1413,7 @@ export default function App() {
           audio.setOmegaBossMode(st.boss?.kind === 'omega');
           audio.setChristmasMode(weatherRef.current.theme === 'christmas');
           audio.setNeonMode(weatherRef.current.theme === 'neon');
+          audio.setPlasticMode(weatherRef.current.theme === 'plastic');
           for (let i = 0; i < st.audioQueue.length; i++) {
             const ev = st.audioQueue[i];
             if (ev.type === 'stomp' || ev.type === 'dash' || ev.type === 'slam') {
@@ -1449,6 +1451,7 @@ export default function App() {
             winterTheme: weatherRef.current.theme === 'winter',
             christmasTheme: weatherRef.current.theme === 'christmas',
             neonTheme: weatherRef.current.theme === 'neon',
+            plasticTheme: weatherRef.current.theme === 'plastic',
             weatherOverride: getEffectiveWeather(weatherRef.current),
             nightFactor: computeNightFactor(weatherRef.current, cycleClock),
           };
@@ -1467,6 +1470,7 @@ export default function App() {
             winterTheme: weatherRef.current.theme === 'winter',
             christmasTheme: weatherRef.current.theme === 'christmas',
             neonTheme: weatherRef.current.theme === 'neon',
+            plasticTheme: weatherRef.current.theme === 'plastic',
             weatherOverride: getEffectiveWeather(weatherRef.current),
             nightFactor: computeNightFactor(weatherRef.current, cycleClock),
           };
@@ -1597,11 +1601,13 @@ export default function App() {
     saveWeatherSettings(next);
     const isXmas = next.theme === 'christmas';
     const isNeon = next.theme === 'neon';
+    const isPlastic = next.theme === 'plastic';
     if (stateRef.current) {
       stateRef.current.christmasTheme = isXmas;
     }
     audioRef.current?.setChristmasMode(isXmas);
     audioRef.current?.setNeonMode(isNeon);
+    audioRef.current?.setPlasticMode(isPlastic);
   }, []);
 
   // Preload 16-bit pixel-art world backdrops & silently refresh live weather if stale
@@ -1663,13 +1669,15 @@ export default function App() {
         }`
       : weather.source === 'manual'
         ? `${getWeatherEmoji(weather.manualWeather)} ${weather.manualWeather.toUpperCase()}`
-        : weather.theme === 'neon'
-          ? '⚡ NEON'
-          : weather.theme === 'christmas'
-            ? '🎄 XMAS'
-            : weather.theme === 'winter'
-              ? '❄️ WINTER'
-              : `${getWeatherEmoji(effectiveWeather ?? 'clear')} WX`;
+        : weather.theme === 'plastic'
+          ? '🧱 PLASTIC'
+          : weather.theme === 'neon'
+            ? '⚡ NEON'
+            : weather.theme === 'christmas'
+              ? '🎄 XMAS'
+              : weather.theme === 'winter'
+                ? '❄️ WINTER'
+                : `${getWeatherEmoji(effectiveWeather ?? 'clear')} WX`;
 
   return (
     <main

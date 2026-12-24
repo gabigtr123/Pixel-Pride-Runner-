@@ -833,19 +833,23 @@ export function CommandHubModal({
                     Visual Theme
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
-                    {(['classic', 'winter', 'christmas', 'neon'] as const).map((th) => (
+                    {(['classic', 'winter', 'christmas', 'neon', 'plastic'] as const).map((th) => (
                       <button
                         key={th}
                         type="button"
                         data-testid={`theme-btn-${th}`}
                         onClick={() => onWeatherChange({ ...weather, theme: th })}
-                        className={`px-2.5 py-2 rounded-lg font-pixel-display text-[8px] uppercase cursor-pointer ${
+                        className={`px-2.5 py-2 rounded-lg font-pixel-display text-[8px] uppercase cursor-pointer transition-all ${
+                          th === 'plastic' ? 'col-span-2' : ''
+                        } ${
                           weather.theme === th
-                            ? 'bg-sky-400 text-slate-950'
+                            ? th === 'plastic'
+                              ? 'bg-[#FFD618] text-slate-950 shadow-[0_0_14px_rgba(255,214,24,0.45)]'
+                              : 'bg-sky-400 text-slate-950'
                             : 'bg-white/10 text-slate-200 hover:bg-white/18'
                         }`}
                       >
-                        {th}
+                        {th === 'plastic' ? '🧱 PLASTIC BRICK' : th}
                       </button>
                     ))}
                   </div>

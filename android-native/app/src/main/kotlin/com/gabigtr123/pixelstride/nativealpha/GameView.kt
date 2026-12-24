@@ -261,6 +261,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             }
             synth.setChristmasMode(engine.christmasTheme)
             synth.setNeonMode(engine.neonTheme)
+            synth.setPlasticMode(engine.plasticTheme)
             synth.jukeboxOverride = meta.selectedMusicTrack
             val legacyMuted = prefs.getBoolean("muted", false)
             synth.musicMuted = prefs.getBoolean("music_muted", legacyMuted)
@@ -857,6 +858,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         synth.setBiome(engine.zoneIndex)
         synth.setChristmasMode(engine.christmasTheme)
         synth.setNeonMode(engine.neonTheme)
+        synth.setPlasticMode(engine.plasticTheme)
         synth.isOmegaBossActive = engine.activeBoss?.kind == BossKind.OMEGA_ECLIPSE
         synth.setBossMode(engine.activeBoss != null)
         synth.startMusic()
@@ -1390,6 +1392,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             UiAction.SET_THEME_WINTER -> setThemeModeLocked(ThemeMode.WINTER)
             UiAction.SET_THEME_CHRISTMAS -> setThemeModeLocked(ThemeMode.CHRISTMAS)
             UiAction.SET_THEME_NEON -> setThemeModeLocked(ThemeMode.NEON)
+            UiAction.SET_THEME_PLASTIC -> setThemeModeLocked(ThemeMode.PLASTIC)
             UiAction.TOGGLE_PAUSE -> {
                 resetTouchPointersLocked()
                 engine.togglePause()
@@ -1883,6 +1886,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         engine.weatherStatusMsg = Strings.themeStatus(lang, mode)
         synth.setChristmasMode(engine.christmasTheme)
         synth.setNeonMode(engine.neonTheme)
+        synth.setPlasticMode(engine.plasticTheme)
         persistSave(saveMeta = false)
         vibrate(12, 60)
     }
@@ -2327,6 +2331,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             UiAction.SET_THEME_WINTER -> "Winter theme"
             UiAction.SET_THEME_CHRISTMAS -> "Christmas theme"
             UiAction.SET_THEME_NEON -> "Neon Overdrive theme"
+            UiAction.SET_THEME_PLASTIC -> "Plastic Brick mode"
             UiAction.TOGGLE_PAUSE -> Strings.paused(lang)
             UiAction.TOGGLE_MUTE -> if (synth.muted) "Unmute audio" else "Mute audio"
             UiAction.TOGGLE_MUSIC -> if (synth.musicMuted) "Unmute music" else "Mute music"

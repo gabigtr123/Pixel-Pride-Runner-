@@ -48,6 +48,7 @@ internal class OverlayHudRenderer(
             Triple(ThemeMode.WINTER, "WINTER", UiAction.SET_THEME_WINTER),
             Triple(ThemeMode.CHRISTMAS, "XMAS", UiAction.SET_THEME_CHRISTMAS),
             Triple(ThemeMode.NEON, "NEON", UiAction.SET_THEME_NEON),
+            Triple(ThemeMode.PLASTIC, "BRICK", UiAction.SET_THEME_PLASTIC),
         )
         private val TOD_OPTIONS = arrayOf(
             TimeOfDayMode.AUTO to UiAction.SET_TOD_AUTO,
@@ -570,10 +571,12 @@ internal class OverlayHudRenderer(
                 ThemeMode.WINTER -> PixelSprites.UiIcon.SNOW
                 ThemeMode.CHRISTMAS -> PixelSprites.UiIcon.TREE
                 ThemeMode.NEON -> PixelSprites.UiIcon.STORM
+                ThemeMode.PLASTIC -> PixelSprites.UiIcon.STAR
             }
             val accent = when (mode) {
                 ThemeMode.CHRISTMAS -> 0xFF78F0A8.toInt()
                 ThemeMode.NEON -> 0xFF58F8FF.toInt()
+                ThemeMode.PLASTIC -> 0xFFFFD618.toInt()
                 else -> 0xFFFFE05C.toInt()
             }
             val selected = engine.themeMode == mode

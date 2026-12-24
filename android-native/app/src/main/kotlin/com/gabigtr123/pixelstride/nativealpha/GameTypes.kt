@@ -48,6 +48,7 @@ enum class ThemeMode(val label: String) {
     WINTER("WINTER"),
     CHRISTMAS("XMAS"),
     NEON("NEON"),
+    PLASTIC("BRICK"),
 }
 
 enum class WeatherCondition(val label: String, val badge: String) {
@@ -252,6 +253,27 @@ val CHRISTMAS_BIOME_PALETTE = BiomePalette(
     dirtDark = 0xFF2E1A22.toInt(),
     dirtAccent = 0xFFA44852.toInt(),
     weather = "snow",
+)
+
+val PLASTIC_BIOME_PALETTE = BiomePalette(
+    name = "BRICK WORLD",
+    skyTop = 0xFF2684F0.toInt(),
+    skyMid = 0xFF64B8FF.toInt(),
+    skyHorizon = 0xFFC8ECFF.toInt(),
+    celestialType = CelestialType.SUN,
+    celestialColor = 0xFFFFD618.toInt(),
+    starAlpha = 0f,
+    cloudMain = 0xFFFFFFFF.toInt(),
+    cloudShadow = 0xFFD4E4F4.toInt(),
+    farMountain = 0xFF2874CC.toInt(),
+    nearHill = 0xFF24A848.toInt(),
+    ruinColor = 0xFFE02828.toInt(),
+    ruinHighlight = 0xFFFFD618.toInt(),
+    grassTop = 0xFF28B848.toInt(),
+    grassTrim = 0xFF1A8432.toInt(),
+    dirtMain = 0xFFD82A2A.toInt(),
+    dirtDark = 0xFF8E1618.toInt(),
+    dirtAccent = 0xFFFF5C54.toInt(),
 )
 
 val BIOMES: List<BiomePalette> = listOf(

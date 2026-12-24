@@ -1,10 +1,14 @@
+import { resolveBackdropId } from './artAssets';
 import {
   BIOMES,
-  DISTANCE_PER_ZONE,
   VIRTUAL_HEIGHT,
   VIRTUAL_WIDTH,
 } from './constants';
 import { drawIllustratedBackdrop } from './render/backdropRenderer';
+import {
+  sharedBiomeTransition,
+  type VisualBackdropId,
+} from './render/biomeTransition';
 import {
   type ActiveWeather,
   drawBestDistanceFlag,
@@ -44,6 +48,7 @@ import type {
 import {
   CHRISTMAS_BIOME_PALETTE,
   NEON_BIOME_PALETTE,
+  PLASTIC_BIOME_PALETTE,
   WINTER_BIOME_PALETTE,
   type WeatherCondition,
 } from './weather';
@@ -52,6 +57,7 @@ export interface RenderEnvironment {
   winterTheme?: boolean;
   christmasTheme?: boolean;
   neonTheme?: boolean;
+  plasticTheme?: boolean;
   weatherOverride?: WeatherCondition | null;
   nightFactor?: number;
 }
@@ -93,53 +99,12 @@ export function getRenderViewport(
   };
 }
 
-function parseRgb(color: string): [number, number, number] {
-  const clean = color.replace('#', '');
-  if (clean.length !== 6) return [128, 128, 128];
-  return [
-    parseInt(clean.slice(0, 2), 16),
-    parseInt(clean.slice(2, 4), 16),
-    parseInt(clean.slice(4, 6), 16),
-  ];
-}
-
-function lerpColor(a: string, b: string, t: number): string {
-  const [ar, ag, ab] = parseRgb(a);
-  const [br, bg, bb] = parseRgb(b);
-  const r = Math.round(ar + (br - ar) * t);
-  const g = Math.round(ag + (bg - ag) * t);
-  const bl = Math.round(ab + (bb - ab) * t);
-  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${bl.toString(16).padStart(2, '0')}`;
-}
-
-function getBlendedBiome(state: GameState): BiomePalette {
-  const current = BIOMES[state.zoneIndex % BIOMES.length];
-  const next = BIOMES[(state.zoneIndex + 1) % BIOMES.length];
-  const zoneProgress = (state.distance % DISTANCE_PER_ZONE) / DISTANCE_PER_ZONE;
-  const blendStart = 0.85;
-  if (zoneProgress <= blendStart) return current;
-  const t = Math.max(0, Math.min(1, (zoneProgress - blendStart) / (1 - blendStart)));
-  return {
-    ...current,
-    skyTop: lerpColor(current.skyTop, next.skyTop, t),
-    skyMid: lerpColor(current.skyMid, next.skyMid, t),
-    skyHorizon: lerpColor(current.skyHorizon, next.skyHorizon, t),
-    farMountain: lerpColor(current.farMountain, next.farMountain, t),
-    nearHill: lerpColor(current.nearHill, next.nearHill, t),
-    grassTop: lerpColor(current.grassTop, next.grassTop, t),
-    grassTrim: lerpColor(current.grassTrim, next.grassTrim, t),
-    dirtMain: lerpColor(current.dirtMain, next.dirtMain, t),
-    dirtDark: lerpColor(current.dirtDark, next.dirtDark, t),
-    dirtAccent: lerpColor(current.dirtAccent, next.dirtAccent, t),
-  };
-}
-
 /**
- * True HD-2D Cinema Render Pipeline (v8.0 "Apex Overdrive"):
+ * True HD-2D Cinema Render Pipeline (v8.5):
  * - Dynamic camera (speed look-ahead, altitude soft-follow, micro-zoom punch, Title diorama sweep)
- * - Smooth 2.4s cross-fading high-DPI painted WebP backdrops, volumetric weather & 2D lighting
- * - Razor-sharp 16-bit pixel-art sprites, masonry ground tiles, platforms, enemies & 8 bosses
- * - Biome-tailored ambient life motes, expanding shockwave rings & peripheral velocity speed lines
+ * - Ultra-smooth C2 quintic & staggered 4-plane depth-wave biome crossfade (zero snaps, zero GC churn!)
+ * - Full LEGO-like Plastic Brick Mode (studded baseplates, interlocking ABS bricks, plastic studs & cones)
+ * - Biome-tailored crossfading ambient motes, expanding shockwave rings & peripheral velocity speed lines
  */
 export function renderGameWorld(
   ctx: CanvasRenderingContext2D,
@@ -156,13 +121,40 @@ export function renderGameWorld(
   const christmasTheme = Boolean(env?.christmasTheme ?? state.christmasTheme);
   const winterTheme = !christmasTheme && Boolean(env?.winterTheme);
   const neonTheme = !christmasTheme && !winterTheme && Boolean(env?.neonTheme);
-  const biome = christmasTheme
+  const plasticTheme = !christmasTheme && !winterTheme && !neonTheme && Boolean(env?.plasticTheme);
+
+  const targetPalette: BiomePalette = christmasTheme
     ? CHRISTMAS_BIOME_PALETTE
     : winterTheme
       ? WINTER_BIOME_PALETTE
       : neonTheme
         ? NEON_BIOME_PALETTE
-        : getBlendedBiome(state);
+        : plasticTheme
+          ? PLASTIC_BIOME_PALETTE
+          : BIOMES[state.zoneIndex % BIOMES.length];
+
+  const targetId: VisualBackdropId = plasticTheme
+    ? 'plastic'
+    : resolveBackdropId(state, winterTheme, christmasTheme, neonTheme);
+
+  const allowAnticipation =
+    !christmasTheme &&
+    !winterTheme &&
+    !neonTheme &&
+    !plasticTheme &&
+    state.gameMode !== 'odyssey';
+
+  const transition = sharedBiomeTransition.update({
+    elapsed: state.elapsed,
+    targetId,
+    targetPalette,
+    zoneIndex: state.zoneIndex,
+    isTitle: state.phase === 'title',
+    distance: state.distance,
+    allowAnticipation,
+  });
+
+  const biome = transition.palette;
   const nightFactor = typeof env?.nightFactor === 'number' ? env.nightFactor : 0;
   const activeWeather: ActiveWeather =
     env?.weatherOverride !== undefined && env.weatherOverride !== null
@@ -198,37 +190,58 @@ export function renderGameWorld(
     ctx.translate(ox, oy);
   }
 
-  // 1. High-DPI Smooth Painted HD-2D Backdrop (2.4s cross-fade + twinkling stars + sky birds) + God-Rays
-  drawIllustratedBackdrop(ctx, state, biome, view, nightFactor, winterTheme, christmasTheme, neonTheme);
-  drawSunbeamsAndAtmosphere(ctx, state, biome, view, nightFactor);
+  // 1. Ultra-smooth Staggered 4-Plane Parallax Backdrop (or LEGO-like Brick Diorama) + Sunbeams
+  drawIllustratedBackdrop(
+    ctx,
+    state,
+    biome,
+    view,
+    nightFactor,
+    winterTheme,
+    christmasTheme,
+    neonTheme,
+    plasticTheme,
+    transition,
+  );
+  drawSunbeamsAndAtmosphere(ctx, state, biome, view, nightFactor, transition);
 
-  // 2. Crisp 16-Bit Pixel-Art Terrain, Masonry Bricks, Weather Surface Patches & Wet Reflections
+  // 2. Crisp 16-Bit Pixel-Art Terrain / Glossy Studded Baseplate, Platforms & Reflections
   ctx.imageSmoothingEnabled = false;
-  drawGround(ctx, state, biome, view, activeWeather, christmasTheme, neonTheme);
+  drawGround(ctx, state, biome, view, activeWeather, christmasTheme, neonTheme, plasticTheme, transition);
   drawWeatherSurfacePatches(ctx, state);
   drawWetGroundReflections(ctx, state, biome, view);
   drawGeysers(ctx, state);
   drawBestDistanceFlag(ctx, state, view);
-  drawPlatforms(ctx, state, biome, activeWeather, christmasTheme, neonTheme);
+  drawPlatforms(ctx, state, biome, activeWeather, christmasTheme, neonTheme, plasticTheme);
 
   // 3. Soft Additive Glows UNDER Sprites (keeps pixel artwork razor-sharp on top!)
   drawUnderSpriteGlows(ctx, state, nightFactor, neonTheme);
 
-  // 4. Crisp 16-Bit Pixel-Art Pickups, Hazards, Bosses, Ghost, Pet, Hero & Particles/Debris
+  // 4. Crisp Pickups, Hazards, Bosses, Ghost, Pet, Hero & Particles/Debris (with Plastic Brick Mode!)
   ctx.imageSmoothingEnabled = false;
-  drawPickups(ctx, state);
-  drawHazards(ctx, state, view, christmasTheme, neonTheme);
+  drawPickups(ctx, state, plasticTheme);
+  drawHazards(ctx, state, view, christmasTheme, neonTheme, plasticTheme);
   drawBoss(ctx, state);
   drawBossProjectiles(ctx, state, christmasTheme);
   drawGhostRunner(ctx, state, view);
   drawPet(ctx, state);
-  drawPlayer(ctx, state);
-  drawParticlesAndPopups(ctx, state, view);
-  drawPixelDebris(ctx, state);
+  drawPlayer(ctx, state, plasticTheme);
+  drawParticlesAndPopups(ctx, state, view, plasticTheme);
+  drawPixelDebris(ctx, state, plasticTheme);
 
-  // 5. v8 Biome Ambient Life Motes & Expanding Radial Impact Shockwave Rings
+  // 5. Cross-fading Biome Ambient Life Motes & Expanding Radial Impact Shockwave Rings
   ctx.imageSmoothingEnabled = true;
-  drawBiomeAmbientMotes(ctx, state, biome, view, winterTheme, christmasTheme, neonTheme);
+  drawBiomeAmbientMotes(
+    ctx,
+    state,
+    biome,
+    view,
+    winterTheme,
+    christmasTheme,
+    neonTheme,
+    plasticTheme,
+    transition,
+  );
   drawImpactRings(ctx, state);
 
   // 6. High-DPI Smooth Weather Engine (3-Plane Rain/Splashes, Jagged Lightning, Snow, Fog, Thermals, Wind)

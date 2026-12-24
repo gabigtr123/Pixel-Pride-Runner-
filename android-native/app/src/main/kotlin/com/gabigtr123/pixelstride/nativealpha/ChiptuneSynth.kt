@@ -480,12 +480,19 @@ class ChiptuneSynth(context: Context? = null) {
     @Volatile
     private var neonMode: Boolean = false
 
+    @Volatile
+    private var plasticMode: Boolean = false
+
     fun setChristmasMode(active: Boolean) {
         christmasMode = active
     }
 
     fun setNeonMode(active: Boolean) {
         neonMode = active
+    }
+
+    fun setPlasticMode(active: Boolean) {
+        plasticMode = active
     }
 
     private fun resolveActiveTheme(): Theme = when (jukeboxOverride) {

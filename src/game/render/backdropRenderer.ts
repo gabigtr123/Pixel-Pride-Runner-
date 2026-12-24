@@ -2,29 +2,36 @@ import {
   getCloudsLayerImage,
   getParallaxLayerImage,
   resolveBackdropId,
-  type BackdropId,
 } from '../artAssets';
-import { BACKDROP_CROSSFADE_SECONDS, GROUND_Y } from '../constants';
+import { GROUND_Y } from '../constants';
 import type { BiomePalette, GameState, RenderViewport } from '../types';
+import {
+  sharedBiomeTransition,
+  type BiomeTransitionFrame,
+  type VisualBackdropId,
+} from './biomeTransition';
+import {
+  drawPlasticCelestial,
+  drawPlasticClouds,
+  drawPlasticFarLayer,
+  drawPlasticMidLayer,
+  drawPlasticNearLayer,
+} from './plasticBackdrop';
 
 /**
- * Pixel Stride v8.2 — True 4-Plane Crisp 16-Bit Pixel-Art Parallax World Engine.
+ * Pixel Stride v8.5 — Ultra-Smooth Staggered 4-Plane Parallax World Engine + Plastic Brick Mode.
  *
- * Replaces single-layer blurry AI wallpapers with genuine multi-plane 16-bit transparent pixel art:
- *   Plane 0 (0.00x–0.03x): Smooth Day/Golden-Hour/Night atmospheric sky, single crisp Sun/Moon/
- *                          Synthwave Sun/Ringed Planet, animated Aurora/Nebula/Caustics,
- *                          twinkling pixel stars, distant bird flocks & 16-bit drifting pixel clouds
- *   Plane 1 (0.08x):       Transparent crisp 16-bit FAR horizon layer (*-far.webp)
- *   Plane 2 (0.24x):       Transparent crisp 16-bit MIDGROUND landmark layer (*-mid.webp)
- *                          with open arches revealing Plane 1 & the live sky behind them
- *   Plane 3 (0.52x):       Transparent crisp 16-bit NEAR trackside layer (*-near.webp)
- *                          bridging smoothly into the 1.0x shaded foreground masonry & sprites
+ * Smooth Biome Transitions:
+ *   - C2 quintic smootherstep + perceptual gamma-2.0 color interpolation across ALL sky & ground tones
+ *   - Dual-biome crossfading for EVERY Plane-0 sky element: horizon glow, stars, celestial body
+ *     (gentle arc & alpha blend), drifting clouds, distant birds, aurora, nebula, and caustics!
+ *   - Staggered Horizon-First Depth Wave across Planes 1 -> 2 -> 3:
+ *       Plane 1 (0.08x Far Horizon)  transforms FIRST  (t in 0.00..0.62)
+ *       Plane 2 (0.24x Midground)    transforms SECOND (t in 0.16..0.82)
+ *       Plane 3 (0.52x Near Track)   transforms LAST   (t in 0.32..1.00)
+ *     cushioned by a subtle color-matched atmospheric bridge mist veil peaking at midpoint!
+ *   - Seamless support for 'plastic' (LEGO-like Toy Brick Diorama) with zero pop on toggle!
  */
-
-let activeBackdropId: BackdropId | null = null;
-let prevBackdropId: BackdropId | null = null;
-let crossfadeStartElapsed = 0;
-let lastObservedElapsed = 0;
 
 export function hexToRgba(hex: string, alpha: number): string {
   const clean = hex.replace('#', '');
@@ -124,10 +131,6 @@ function getSmoothLayerEntry(
   return entry;
 }
 
-/**
- * Draws a razor-sharp 16-bit transparent pixel-art layer with true sub-pixel smooth scrolling
- * and zero horizontal tile seams (Sharp-Bilinear 3x pre-upscaled repeat-x pattern).
- */
 function drawSmoothPixelLayer(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement | null,
@@ -187,7 +190,7 @@ function getCachedLinearGradient(
   }
   const existing = cachedGradients.get(key);
   if (existing) return existing;
-  if (cachedGradients.size > 48) cachedGradients.clear();
+  if (cachedGradients.size > 64) cachedGradients.clear();
   const grad = ctx.createLinearGradient(x0, y0, x1, y1);
   for (let i = 0; i < stops.length; i++) {
     grad.addColorStop(stops[i][0], stops[i][1]);
@@ -196,55 +199,162 @@ function getCachedLinearGradient(
   return grad;
 }
 
-function drawBiomeLayerStack(
+function getHorizonGlowRgb(id: VisualBackdropId, duskFactor: number): string | null {
+  if (id === 'atlantis' || id === 'starlight') return null;
+  if (id === 'neon') return '255, 52, 152';
+  if (id === 'volcanic') return '255, 112, 42';
+  if (id === 'canyon' || duskFactor > 0.25) return '255, 196, 112';
+  if (id === 'astral') return '184, 112, 255';
+  if (id === 'plastic') return '255, 248, 200';
+  return '255, 246, 212';
+}
+
+function getBackdropStarVis(
+  id: VisualBackdropId,
+  biome: BiomePalette,
+  effectiveNight: number,
+  christmasTheme: boolean,
+): number {
+  return Math.max(
+    effectiveNight > 0.22 ? (effectiveNight - 0.22) / 0.78 : 0,
+    id === 'starlight' || id === 'astral'
+      ? 0.92
+      : id === 'neon'
+        ? 0.78
+        : christmasTheme || id === 'winter'
+          ? 0.62
+          : biome.starAlpha * 0.75,
+  );
+}
+
+function getCloudAlphaForId(
+  id: VisualBackdropId,
+  effectiveNight: number,
+  christmasTheme: boolean,
+): number {
+  if (
+    id === 'atlantis' ||
+    id === 'neon' ||
+    id === 'astral' ||
+    id === 'volcanic' ||
+    id === 'plastic'
+  ) {
+    return 0;
+  }
+  if (id === 'starlight') return 0.22;
+  if (effectiveNight > 0.45) return 0.34;
+  if (id === 'winter' || christmasTheme) return 0.48;
+  return 0.88;
+}
+
+function hasBirdsForId(id: VisualBackdropId): boolean {
+  return id === 'highlands' || id === 'dawn' || id === 'canyon';
+}
+
+function drawSingleFarPlane(
   ctx: CanvasRenderingContext2D,
   smoothScroll: number,
-  smoothElapsed: number,
-  id: BackdropId,
-  skyHorCol: string,
+  id: VisualBackdropId,
   left: number,
   right: number,
   alpha: number,
 ): void {
   if (alpha <= 0.005) return;
-  const farImg = getParallaxLayerImage(id, 'far');
-  const midImg = getParallaxLayerImage(id, 'mid');
-  const nearImg = getParallaxLayerImage(id, 'near');
-
-  // Plane 1: Far Horizon (0.08x parallax — sub-pixel smooth!)
-  drawSmoothPixelLayer(ctx, farImg, smoothScroll * 0.08, left, right, GROUND_Y - 12, alpha, 1);
-
-  // Subtle atmospheric perspective mist veil separating Far (0.08x) from Midground (0.24x)
-  if (alpha > 0.25) {
-    ctx.save();
-    ctx.globalAlpha = alpha * (id === 'neon' || id === 'volcanic' ? 0.14 : 0.24);
-    ctx.fillStyle = getCachedLinearGradient(
-      ctx,
-      `mist|${skyHorCol}`,
-      0,
-      GROUND_Y - 108,
-      0,
-      GROUND_Y - 18,
-      [
-        [0, 'rgba(0,0,0,0)'],
-        [0.6, skyHorCol],
-        [1, 'rgba(0,0,0,0)'],
-      ],
-    );
-    ctx.fillRect(left, GROUND_Y - 108, right - left, 90);
-    ctx.restore();
+  if (id === 'plastic') {
+    drawPlasticFarLayer(ctx, smoothScroll, left, right, alpha);
+    return;
   }
+  const farImg = getParallaxLayerImage(id, 'far');
+  drawSmoothPixelLayer(ctx, farImg, smoothScroll * 0.08, left, right, GROUND_Y - 12, alpha, 1);
+}
 
-  // Clockwork Skyship bonus: giant slowly rotating brass sky-gears turning between Far and Mid!
-  if (id === 'clockwork' && alpha > 0.2) {
+function drawSingleMidPlane(
+  ctx: CanvasRenderingContext2D,
+  smoothScroll: number,
+  smoothElapsed: number,
+  id: VisualBackdropId,
+  left: number,
+  right: number,
+  alpha: number,
+): void {
+  if (alpha <= 0.005) return;
+  if (id === 'plastic') {
+    drawPlasticMidLayer(ctx, smoothScroll, left, right, alpha);
+    return;
+  }
+  if (id === 'clockwork' && alpha > 0.06) {
     drawClockworkMidGears(ctx, smoothScroll, smoothElapsed, left, right, alpha);
   }
-
-  // Plane 2: Midground Landmarks (0.24x parallax — arches/bridges/villages/viaducts)
+  const midImg = getParallaxLayerImage(id, 'mid');
   drawSmoothPixelLayer(ctx, midImg, smoothScroll * 0.24, left, right, GROUND_Y + 2, alpha, 1);
+}
 
-  // Plane 3: Near Trackside Foreground (0.52x parallax — bushes, fences, lanterns, cacti, crystals)
+function drawSingleNearPlane(
+  ctx: CanvasRenderingContext2D,
+  smoothScroll: number,
+  id: VisualBackdropId,
+  left: number,
+  right: number,
+  effectiveNight: number,
+  alpha: number,
+): void {
+  if (alpha <= 0.005) return;
+  if (id === 'plastic') {
+    drawPlasticNearLayer(ctx, smoothScroll, left, right, effectiveNight, alpha);
+    return;
+  }
+  const nearImg = getParallaxLayerImage(id, 'near');
   drawSmoothPixelLayer(ctx, nearImg, smoothScroll * 0.52, left, right, GROUND_Y + 2, alpha, 1);
+}
+
+function drawHorizonGlowForId(
+  ctx: CanvasRenderingContext2D,
+  id: VisualBackdropId,
+  duskFactor: number,
+  left: number,
+  width: number,
+  weight: number,
+): void {
+  if (weight <= 0.01) return;
+  const glowRgb = getHorizonGlowRgb(id, duskFactor);
+  if (!glowRgb) return;
+  const qW = Math.round(weight * 25) / 25;
+  ctx.fillStyle = getCachedLinearGradient(
+    ctx,
+    `hglow|${glowRgb}|${qW}`,
+    0,
+    GROUND_Y - 118,
+    0,
+    GROUND_Y,
+    [
+      [0, `rgba(${glowRgb}, 0)`],
+      [0.68, `rgba(${glowRgb}, ${(0.22 * qW).toFixed(3)})`],
+      [1, `rgba(${glowRgb}, 0)`],
+    ],
+  );
+  ctx.fillRect(left, GROUND_Y - 118, width, 118);
+}
+
+function drawUpperSkyPhenomena(
+  ctx: CanvasRenderingContext2D,
+  state: GameState,
+  id: VisualBackdropId,
+  left: number,
+  top: number,
+  width: number,
+  spanH: number,
+  winterTheme: boolean,
+  christmasTheme: boolean,
+  weight: number,
+): void {
+  if (weight <= 0.01) return;
+  if (christmasTheme || winterTheme || id === 'winter') {
+    drawAuroraRibbons(ctx, state, left, top, width, GROUND_Y - 122, (christmasTheme ? 1.0 : 0.76) * weight);
+  } else if (id === 'astral') {
+    drawAstralNebulaBands(ctx, state, left, top, width, GROUND_Y - 98, weight);
+  } else if (id === 'atlantis') {
+    drawAtlantisCausticRays(ctx, state, left, top, width, spanH, weight);
+  }
 }
 
 export function drawIllustratedBackdrop(
@@ -256,6 +366,8 @@ export function drawIllustratedBackdrop(
   winterTheme: boolean,
   christmasTheme: boolean,
   neonTheme: boolean,
+  plasticTheme = false,
+  transition?: BiomeTransitionFrame,
 ): void {
   const left = view.cameraX - 64;
   const width = view.width + 128;
@@ -266,33 +378,32 @@ export function drawIllustratedBackdrop(
   const smoothScroll = getSmoothWorldScroll(state);
   const smoothElapsed = getSmoothElapsed(state);
 
-  const backdropId = resolveBackdropId(state, winterTheme, christmasTheme, neonTheme);
+  const fallbackId: VisualBackdropId = plasticTheme
+    ? 'plastic'
+    : resolveBackdropId(state, winterTheme, christmasTheme, neonTheme);
+
+  const tr =
+    transition ??
+    sharedBiomeTransition.update({
+      elapsed: state.elapsed,
+      targetId: fallbackId,
+      targetPalette: biome,
+      zoneIndex: state.zoneIndex,
+      isTitle: state.phase === 'title',
+      distance: state.distance,
+      allowAnticipation: false,
+    });
+
+  const backdropId = tr.activeId;
+  const prevId = tr.prevId;
+  const isTransitioning = tr.isTransitioning && prevId !== null;
+  const skyT = tr.skyT;
+  const farT = tr.farT;
+  const midT = tr.midT;
+  const nearT = tr.nearT;
+
   const effectiveNight = christmasTheme || neonTheme ? 0 : Math.max(0, Math.min(1, nightFactor));
   const duskFactor = Math.sin(effectiveNight * Math.PI);
-
-  // Track smooth cross-fade transitions between biomes/themes
-  if (state.elapsed < lastObservedElapsed - 0.5) {
-    activeBackdropId = backdropId;
-    prevBackdropId = null;
-    crossfadeStartElapsed = state.elapsed;
-  }
-  lastObservedElapsed = state.elapsed;
-
-  if (activeBackdropId === null) {
-    activeBackdropId = backdropId;
-  } else if (activeBackdropId !== backdropId) {
-    prevBackdropId = activeBackdropId;
-    activeBackdropId = backdropId;
-    crossfadeStartElapsed = state.elapsed;
-  }
-
-  let fadeT = 1;
-  if (prevBackdropId !== null) {
-    const fadeDuration = state.phase === 'title' ? 0.45 : BACKDROP_CROSSFADE_SECONDS;
-    const dtFade = Math.max(0, state.elapsed - crossfadeStartElapsed);
-    fadeT = Math.min(1, dtFade / fadeDuration);
-    if (fadeT >= 1) prevBackdropId = null;
-  }
 
   ctx.save();
   ctx.beginPath();
@@ -300,7 +411,7 @@ export function drawIllustratedBackdrop(
   ctx.clip();
 
   // =========================================================================
-  // PLANE 0: Dynamic Atmospheric Sky + Horizon Bounce Glow + Celestial + Clouds
+  // PLANE 0: Dynamic Atmospheric Sky + Smooth Cross-Fading Glow, Celestial & Clouds
   // =========================================================================
   const skyTopCol = effectiveNight > 0.04 ? mixHex(biome.skyTop, '#080C22', effectiveNight * 0.8) : biome.skyTop;
   const skyMidCol =
@@ -334,107 +445,194 @@ export function drawIllustratedBackdrop(
   );
   ctx.fillRect(left, top, width, spanH);
 
-  // Soft natural horizon light glow
-  if (backdropId !== 'atlantis' && backdropId !== 'starlight' && effectiveNight < 0.7) {
-    const glowRgb =
-      backdropId === 'neon'
-        ? '255, 52, 152'
-        : backdropId === 'volcanic'
-          ? '255, 112, 42'
-          : backdropId === 'canyon' || duskFactor > 0.25
-            ? '255, 196, 112'
-            : backdropId === 'astral'
-              ? '184, 112, 255'
-              : '255, 246, 212';
-    ctx.fillStyle = getCachedLinearGradient(
+  // Soft natural horizon light glow (cross-fades smoothly between outgoing & incoming biome!)
+  if (effectiveNight < 0.7) {
+    if (isTransitioning && prevId) {
+      drawHorizonGlowForId(ctx, prevId, duskFactor, left, width, 1 - skyT);
+      drawHorizonGlowForId(ctx, backdropId, duskFactor, left, width, skyT);
+    } else {
+      drawHorizonGlowForId(ctx, backdropId, duskFactor, left, width, 1);
+    }
+  }
+
+  // Twinkling crisp pixel stars (interpolated star visibility — zero pop!)
+  const activeStarVis = getBackdropStarVis(backdropId, biome, effectiveNight, christmasTheme);
+  const starVis =
+    isTransitioning && prevId
+      ? getBackdropStarVis(prevId, tr.fromPalette, effectiveNight, christmasTheme) * (1 - skyT) +
+        activeStarVis * skyT
+      : activeStarVis;
+  if (starVis > 0.04 && state.weather.fogDensity < 0.7) {
+    drawTwinklingStars(
       ctx,
-      `hglow|${glowRgb}`,
-      0,
-      GROUND_Y - 118,
-      0,
-      GROUND_Y,
-      [
-        [0, `rgba(${glowRgb}, 0)`],
-        [0.68, `rgba(${glowRgb}, 0.22)`],
-        [1, `rgba(${glowRgb}, 0)`],
-      ],
+      state,
+      smoothScroll,
+      smoothElapsed,
+      left,
+      top,
+      width,
+      Math.min(134, spanH * 0.56),
+      starVis,
     );
-    ctx.fillRect(left, GROUND_Y - 118, width, 118);
   }
 
-  // Twinkling crisp pixel stars (Night, Starlight, Winter/Christmas, Neon, Astral)
-  const starVis = Math.max(
-    effectiveNight > 0.22 ? (effectiveNight - 0.22) / 0.78 : 0,
-    backdropId === 'starlight' || backdropId === 'astral'
-      ? 0.92
-      : backdropId === 'neon'
-        ? 0.78
-        : christmasTheme || backdropId === 'winter'
-          ? 0.62
-          : biome.starAlpha * 0.75,
-  );
-  if (starVis > 0.06 && state.weather.fogDensity < 0.7) {
-    drawTwinklingStars(ctx, state, smoothScroll, smoothElapsed, left, top, width, Math.min(134, spanH * 0.56), starVis);
+  // Biome upper-sky phenomena: Aurora, Nebula, Atlantis Caustics (cross-fade cleanly!)
+  if (isTransitioning && prevId) {
+    drawUpperSkyPhenomena(ctx, state, prevId, left, top, width, spanH, false, false, 1 - skyT);
+    drawUpperSkyPhenomena(
+      ctx,
+      state,
+      backdropId,
+      left,
+      top,
+      width,
+      spanH,
+      winterTheme,
+      christmasTheme,
+      skyT,
+    );
+  } else {
+    drawUpperSkyPhenomena(
+      ctx,
+      state,
+      backdropId,
+      left,
+      top,
+      width,
+      spanH,
+      winterTheme,
+      christmasTheme,
+      1,
+    );
   }
 
-  // Biome upper-sky phenomena: Aurora Borealis, Astral Nebula, Atlantis Surface Caustics
-  if (christmasTheme || winterTheme || backdropId === 'winter') {
-    drawAuroraRibbons(ctx, state, left, top, width, GROUND_Y - 122, christmasTheme ? 1.0 : 0.76);
-  } else if (backdropId === 'astral') {
-    drawAstralNebulaBands(ctx, state, left, top, width, GROUND_Y - 98);
-  } else if (backdropId === 'atlantis') {
-    drawAtlantisCausticRays(ctx, state, left, top, width, spanH);
+  // Single crisp celestial body (cross-fades smoothly with subtle arc offset during biome switch!)
+  if (isTransitioning && prevId && prevId !== backdropId) {
+    drawCelestialBody(ctx, tr.fromPalette, view, prevId, top, effectiveNight, 1 - skyT, -skyT * 10);
+    drawCelestialBody(ctx, biome, view, backdropId, top, effectiveNight, skyT, (1 - skyT) * 10);
+  } else {
+    drawCelestialBody(ctx, biome, view, backdropId, top, effectiveNight, 1, 0);
   }
 
-  // Single crisp celestial body (positioned cleanly clear of top HUD/pills!)
-  drawCelestialBody(ctx, biome, view, backdropId, top, effectiveNight);
-
-  // Drifting 16-bit pixel cumulus clouds (0.03x parallax — silky sub-pixel glide!)
-  if (
-    backdropId !== 'atlantis' &&
-    backdropId !== 'neon' &&
-    backdropId !== 'astral' &&
-    backdropId !== 'volcanic'
-  ) {
+  // Drifting clouds (16-bit pixel cumulus clouds OR brick-built plastic clouds — cross-fade smoothly!)
+  const activeCloudA = getCloudAlphaForId(backdropId, effectiveNight, christmasTheme);
+  const prevCloudA = isTransitioning && prevId ? getCloudAlphaForId(prevId, effectiveNight, false) : 0;
+  const pixelCloudAlpha = isTransitioning ? prevCloudA * (1 - skyT) + activeCloudA * skyT : activeCloudA;
+  if (pixelCloudAlpha > 0.01) {
     const cloudImg = getCloudsLayerImage();
-    const cloudAlpha =
-      backdropId === 'starlight'
-        ? 0.22
-        : effectiveNight > 0.45
-          ? 0.34
-          : backdropId === 'winter' || christmasTheme
-            ? 0.48
-            : 0.88;
     const cloudScroll = smoothScroll * 0.03 + smoothElapsed * 3.6;
     const cloudBottom = Math.max(top + 82, GROUND_Y - 118);
-    drawSmoothPixelLayer(ctx, cloudImg, cloudScroll, left, right, cloudBottom, cloudAlpha, 0.82);
+    drawSmoothPixelLayer(ctx, cloudImg, cloudScroll, left, right, cloudBottom, pixelCloudAlpha, 0.82);
+  }
+  const plasticCloudWeight =
+    backdropId === 'plastic'
+      ? isTransitioning
+        ? skyT
+        : 1
+      : isTransitioning && prevId === 'plastic'
+        ? 1 - skyT
+        : 0;
+  if (plasticCloudWeight > 0.01) {
+    drawPlasticClouds(
+      ctx,
+      smoothScroll,
+      smoothElapsed,
+      left,
+      right,
+      top,
+      effectiveNight,
+      plasticCloudWeight,
+    );
   }
 
-  // Distant pixel bird flock in clear sunlit/dawn vistas
+  // Distant pixel bird flock (smoothly fades in/out instead of snapping!)
   if (
-    (backdropId === 'highlands' || backdropId === 'dawn' || backdropId === 'canyon') &&
     effectiveNight < 0.35 &&
     state.weather.current !== 'storm' &&
     state.weather.current !== 'snow' &&
     state.weather.fogDensity < 0.45
   ) {
-    drawDistantBirdFlock(ctx, smoothScroll, smoothElapsed, left, top, width, backdropId);
+    const birdWeight =
+      (hasBirdsForId(backdropId) ? (isTransitioning ? skyT : 1) : 0) +
+      (isTransitioning && prevId && hasBirdsForId(prevId) ? 1 - skyT : 0);
+    if (birdWeight > 0.02) {
+      const birdBiomeId: VisualBackdropId = hasBirdsForId(backdropId)
+        ? backdropId
+        : (prevId ?? 'highlands');
+      drawDistantBirdFlock(
+        ctx,
+        smoothScroll,
+        smoothElapsed,
+        left,
+        top,
+        width,
+        birdBiomeId,
+        Math.min(1, birdWeight),
+      );
+    }
   }
 
   // =========================================================================
-  // PLANES 1, 2 & 3: True 3-Speed Crisp 16-Bit Pixel-Art Parallax Layers!
+  // PLANES 1, 2 & 3: Staggered Horizon-First Depth-Wave 3-Speed Parallax!
+  //   Plane 1 (0.08x Far)  transitions FIRST
+  //   Plane 2 (0.24x Mid)  transitions SECOND
+  //   Plane 3 (0.52x Near) transitions LAST
   // =========================================================================
   const hasCurrentArt =
+    backdropId === 'plastic' ||
     getParallaxLayerImage(backdropId, 'far') !== null ||
     getParallaxLayerImage(backdropId, 'mid') !== null;
 
   if (hasCurrentArt) {
-    if (prevBackdropId !== null && fadeT < 1) {
-      const smooth = fadeT * fadeT * (3 - 2 * fadeT);
-      drawBiomeLayerStack(ctx, smoothScroll, smoothElapsed, prevBackdropId, skyHorCol, left, right, 1 - smooth);
-      drawBiomeLayerStack(ctx, smoothScroll, smoothElapsed, backdropId, skyHorCol, left, right, smooth);
+    // --- Plane 1: Far Horizon (0.08x) ---
+    if (isTransitioning && prevId) {
+      drawSingleFarPlane(ctx, smoothScroll, prevId, left, right, 1 - farT);
+      drawSingleFarPlane(ctx, smoothScroll, backdropId, left, right, farT);
     } else {
-      drawBiomeLayerStack(ctx, smoothScroll, smoothElapsed, backdropId, skyHorCol, left, right, 1);
+      drawSingleFarPlane(ctx, smoothScroll, backdropId, left, right, 1);
+    }
+
+    // Subtle atmospheric perspective mist veil separating Far (0.08x) from Midground (0.24x)
+    // Plus gentle transition bridge mist swelling at midpoint to cushion silhouette crossfades!
+    const baseMist =
+      backdropId === 'neon' || backdropId === 'volcanic'
+        ? 0.14
+        : backdropId === 'plastic'
+          ? 0.12
+          : 0.24;
+    const totalMist = Math.min(0.46, baseMist + tr.bridgeMistAlpha);
+    ctx.save();
+    ctx.globalAlpha = totalMist;
+    ctx.fillStyle = getCachedLinearGradient(
+      ctx,
+      `mist|${skyHorCol}`,
+      0,
+      GROUND_Y - 114,
+      0,
+      GROUND_Y - 14,
+      [
+        [0, 'rgba(0,0,0,0)'],
+        [0.58, skyHorCol],
+        [1, 'rgba(0,0,0,0)'],
+      ],
+    );
+    ctx.fillRect(left, GROUND_Y - 114, right - left, 100);
+    ctx.restore();
+
+    // --- Plane 2: Midground Landmarks (0.24x) ---
+    if (isTransitioning && prevId) {
+      drawSingleMidPlane(ctx, smoothScroll, smoothElapsed, prevId, left, right, 1 - midT);
+      drawSingleMidPlane(ctx, smoothScroll, smoothElapsed, backdropId, left, right, midT);
+    } else {
+      drawSingleMidPlane(ctx, smoothScroll, smoothElapsed, backdropId, left, right, 1);
+    }
+
+    // --- Plane 3: Near Trackside Foreground (0.52x) ---
+    if (isTransitioning && prevId) {
+      drawSingleNearPlane(ctx, smoothScroll, prevId, left, right, effectiveNight, 1 - nearT);
+      drawSingleNearPlane(ctx, smoothScroll, backdropId, left, right, effectiveNight, nearT);
+    } else {
+      drawSingleNearPlane(ctx, smoothScroll, backdropId, left, right, effectiveNight, 1);
     }
   } else {
     drawFallbackRidges(ctx, smoothScroll, biome, left, right);
@@ -464,9 +662,11 @@ export function drawIllustratedBackdrop(
   const fogBucket = state.weather.fogDensity > 0.25 ? Math.round(state.weather.fogDensity * 20) / 20 : 0;
   const hazeBot = neonTheme
     ? 'rgba(18, 6, 44, 0.36)'
-    : fogBucket > 0
-      ? `rgba(205, 224, 240, ${(0.18 + fogBucket * 0.22).toFixed(3)})`
-      : 'rgba(8, 12, 26, 0.24)';
+    : plasticTheme
+      ? 'rgba(12, 34, 62, 0.14)'
+      : fogBucket > 0
+        ? `rgba(205, 224, 240, ${(0.18 + fogBucket * 0.22).toFixed(3)})`
+        : 'rgba(8, 12, 26, 0.24)';
   ctx.fillStyle = getCachedLinearGradient(
     ctx,
     `haze|${hazeBot}`,
@@ -523,13 +723,13 @@ function drawAuroraRibbons(
   baseY: number,
   strength: number,
 ): void {
+  if (strength <= 0.01) return;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   const step = 12;
   const startX = Math.floor(left / step) * step;
   const y0 = Math.max(top + 26, baseY - 18);
   const qStrength = Math.round(strength * 20) / 20;
-  // Single cached unit-height vertical gradient reused across all columns (0 per-frame allocations!)
   const unitGrad = getCachedLinearGradient(
     ctx,
     `aurora|${qStrength}`,
@@ -566,8 +766,11 @@ function drawAstralNebulaBands(
   top: number,
   width: number,
   baseY: number,
+  alpha = 1,
 ): void {
+  if (alpha <= 0.01) return;
   ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
   ctx.globalCompositeOperation = 'lighter';
   const y0 = Math.max(top + 28, baseY - 26);
   const qLeft = Math.round(left);
@@ -607,7 +810,9 @@ function drawAtlantisCausticRays(
   top: number,
   width: number,
   spanH: number,
+  alphaScale = 1,
 ): void {
+  if (alphaScale <= 0.01) return;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   const spacing = 84;
@@ -615,7 +820,7 @@ function drawAtlantisCausticRays(
   for (let rx = first; rx < left + width + spacing; rx += spacing) {
     const idx = Math.round(rx / spacing);
     const sway = Math.sin(state.elapsed * 1.1 + idx * 1.3) * 10;
-    const alpha = 0.05 + 0.03 * Math.sin(state.elapsed * 1.8 + idx * 0.9);
+    const alpha = (0.05 + 0.03 * Math.sin(state.elapsed * 1.8 + idx * 0.9)) * alphaScale;
     const grad = ctx.createLinearGradient(rx + sway, top, rx + sway + 34, top + spanH);
     grad.addColorStop(0, `rgba(128, 255, 244, ${(alpha * 1.5).toFixed(3)})`);
     grad.addColorStop(0.65, `rgba(72, 232, 224, ${alpha.toFixed(3)})`);
@@ -636,21 +841,31 @@ function drawCelestialBody(
   ctx: CanvasRenderingContext2D,
   biome: BiomePalette,
   view: RenderViewport,
-  id: BackdropId,
+  id: VisualBackdropId,
   top: number,
   effectiveNight: number,
+  alpha = 1,
+  driftY = 0,
 ): void {
-  if (id === 'atlantis') return;
-  // Positioned cleanly in the open mid-upper sky so it never collides with top HUD pills or HI score!
+  if (id === 'atlantis' || alpha <= 0.01) return;
+  if (id === 'plastic') {
+    ctx.save();
+    ctx.translate(0, driftY);
+    drawPlasticCelestial(ctx, view, top, effectiveNight, alpha);
+    ctx.restore();
+    return;
+  }
+
   const cx = view.cameraX + view.width * (view.mode === 'portrait' ? 0.78 : 0.72);
   const cy =
-    id === 'canyon' || id === 'volcanic'
+    (id === 'canyon' || id === 'volcanic'
       ? Math.max(top + 66, GROUND_Y - 126)
       : id === 'neon'
         ? Math.max(top + 64, GROUND_Y - 134)
-        : Math.max(top + 62, GROUND_Y - 146);
+        : Math.max(top + 62, GROUND_Y - 146)) + driftY;
 
   ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
   if (id === 'neon') {
     const r = 24;
     const halo = ctx.createRadialGradient(cx, cy, r * 0.4, cx, cy, r * 2.5);
@@ -796,9 +1011,12 @@ function drawDistantBirdFlock(
   left: number,
   top: number,
   width: number,
-  id: BackdropId,
+  id: VisualBackdropId,
+  alpha = 1,
 ): void {
+  if (alpha <= 0.01) return;
   ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
   const span = width + 80;
   const flockBaseX =
     left + (((span - ((smoothElapsed * 15 + smoothScroll * 0.05) % span)) + span) % span) - 40;
