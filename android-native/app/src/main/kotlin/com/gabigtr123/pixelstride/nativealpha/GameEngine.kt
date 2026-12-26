@@ -2,6 +2,7 @@ package com.gabigtr123.pixelstride.nativealpha
 
 import java.time.LocalDate
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
@@ -1320,9 +1321,12 @@ class GameEngine(private val feedback: EngineFeedback) {
             return
         }
 
-        val substeps = physicsEngine.consumeSubsteps(dt)
-        for (i in 0 until substeps.size) {
-            stepPlayingSubstep(substeps[i])
+        if (dt <= 0f) return
+        val substepCount = max(1, ceil(dt / PhysicsEngine.FIXED_PHYSICS_DT).toInt())
+            .coerceAtMost(PhysicsEngine.MAX_PHYSICS_SUBSTEPS)
+        val stepDt = dt / substepCount
+        for (i in 0 until substepCount) {
+            stepPlayingSubstep(stepDt)
             if (phase != GamePhase.PLAYING || hitstopTimer > 0f) break
         }
     }
