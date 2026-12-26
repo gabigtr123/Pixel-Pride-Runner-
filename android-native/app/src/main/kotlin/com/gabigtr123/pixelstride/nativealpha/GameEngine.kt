@@ -1322,8 +1322,11 @@ class GameEngine(private val feedback: EngineFeedback) {
         }
 
         if (dt <= 0f) return
-        val substepCount = max(1, ceil(dt / PhysicsEngine.FIXED_PHYSICS_DT).toInt())
-            .coerceAtMost(PhysicsEngine.MAX_PHYSICS_SUBSTEPS)
+        val substepCount = if (dt > 0.022f) {
+            ceil(dt / 0.0166667f).toInt().coerceIn(2, PhysicsEngine.MAX_PHYSICS_SUBSTEPS)
+        } else {
+            1
+        }
         val stepDt = dt / substepCount
         for (i in 0 until substepCount) {
             stepPlayingSubstep(stepDt)
