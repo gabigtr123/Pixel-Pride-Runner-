@@ -13,7 +13,7 @@ body:
     attributes:
       label: Platform
       options:
-        - Native Android 17 APK
+        - Native Android APK (Android 15–18)
         - Web / PWA (Mobile)
         - Web / PWA (Desktop)
     validations:
@@ -23,8 +23,8 @@ body:
     id: version
     attributes:
       label: App Version
-      description: Version number (e.g., v4.2.7)
-      placeholder: v4.2.7
+      description: Version number (e.g., v8.6.0)
+      placeholder: v8.6.0
 
   - type: textarea
     id: description
@@ -60,10 +60,11 @@ body:
     attributes:
       label: Affected Area
       options:
-        - Gameplay / Physics
-        - Rendering / Pixel Art
-        - Chiptune Audio
-        - UI / HUD / Touch Controls
+        - Gameplay / Physics / Weather
+        - Rendering / Parallax / Themes
+        - Chiptune Audio / Jukebox
+        - UI / HUD / Physics Lab / Touch Controls
+        - Home Screen Widgets (Android)
         - Build / Dependencies
         - Other
     validations:
@@ -73,7 +74,7 @@ body:
     id: environment
     attributes:
       label: Device, Browser & OS
-      description: e.g., Pixel 9 (Android 17), Chrome 130 on Windows 11, Safari on iOS 18
+      description: e.g., Pixel 9 (Android 16/17), Chrome 135 on Windows 11, Safari on iOS 18
       placeholder: Device / Browser / OS
 
   - type: textarea

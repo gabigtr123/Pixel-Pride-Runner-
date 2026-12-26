@@ -19,23 +19,23 @@ Cut an Android + Web GitHub Release only when you have a meaningful batch of fix
 npm run bump -- patch --dry-run
 
 # Bump version across Web, PWA Service Worker, Android Gradle, Run Cards, and README:
-npm run bump -- patch          # 4.2.7 -> 4.2.8 (stable patch batch / hotfix)
-npm run bump -- minor          # 4.2.7 -> 4.3.0 (new feature release)
-npm run bump -- beta           # 4.2.7 -> 4.2.8-beta.1 (pre-release; leaves /releases/latest untouched)
-npm run bump -- 4.3.0-rc.1     # explicit pre-release version
+npm run bump -- patch          # 8.6.0 -> 8.6.1 (stable patch batch / hotfix)
+npm run bump -- minor          # 8.6.0 -> 8.7.0 (new feature release)
+npm run bump -- beta           # 8.6.0 -> 8.6.1-beta.1 (pre-release; leaves /releases/latest untouched)
+npm run bump -- 8.7.0-rc.1     # explicit pre-release version
 ```
 
 Then verify, commit, and push the tag:
 
 ```bash
 npm run lint && npm test && npm run build
-git add -A && git commit -m "chore(release): v4.2.8"
-git tag v4.2.8
+git add -A && git commit -m "chore(release): v8.6.1"
+git tag v8.6.1
 git push origin main --tags
 ```
 
 Pushing any `v*` tag triggers [release.yml](../.github/workflows/release.yml):
-- Builds and tests Web + Native Android 17 (signed APK + Google Play AAB + Web ZIP).
-- Automatically generates categorized release notes from commits since the previous tag (you can preview locally with `npm run release-notes -- v4.2.8`).
+- Builds and tests Web + Native Android (Android 15–18 Ready signed APK + Google Play AAB + Web ZIP).
+- Automatically generates categorized release notes from commits since the previous tag (you can preview locally with `npm run release-notes -- v8.6.1`).
 - Tags containing `-alpha`, `-beta`, or `-rc` are automatically published as **GitHub Pre-releases** so `/releases/latest` stays pinned to the latest stable version.
 - Stable releases automatically dispatch [deploy-pages.yml](../.github/workflows/deploy-pages.yml) on `main` right after publishing the APK, rebuilding and deploying the signed F-Droid repository and Web/PWA bundle to GitHub Pages.

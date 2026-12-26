@@ -6,8 +6,8 @@ Security fixes and bug fixes are actively delivered on the latest stable release
 
 | Version | Supported |
 | :--- | :--- |
-| `v4.2.x` (Latest) | ✅ Yes |
-| `< v4.2.0` | ❌ No (please upgrade to the [latest release](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest)) |
+| `v8.6.x` (Latest) | ✅ Yes |
+| `< v8.6.0` | ❌ No (please upgrade to the [latest release](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest)) |
 
 ## Privacy & Permissions
 

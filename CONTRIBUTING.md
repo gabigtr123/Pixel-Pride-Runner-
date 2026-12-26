@@ -1,6 +1,6 @@
 # Contributing to Pixel Stride
 
-Thank you for your interest in contributing to **Pixel Stride**! Whether you're fixing a bug, tuning platformer physics, polishing Native Android 17 rendering, or improving documentation, your help is appreciated.
+Thank you for your interest in contributing to **Pixel Stride**! Whether you're fixing a bug, tuning scientific physics, polishing Native Android (15–18) rendering, or improving documentation, your help is appreciated.
 
 ## Getting Started
 
@@ -16,27 +16,27 @@ Thank you for your interest in contributing to **Pixel Stride**! Whether you're 
    ```
 
 ### Web & PWA (`src/`)
-Requires **Node.js 24+** and **npm 10+**:
+Requires **Node.js 22+** (CI runs Node 24) and **npm 10+**:
 ```bash
 npm install
 npm run dev      # Dev server on http://localhost:3000
 ```
 
-### Native Android 17 (`android-native/`)
-Requires **JDK 21**, **Gradle 9.8.2**, and **Android 17 SDK (API 37)**:
+### Native Android (`android-native/`)
+Requires **JDK 21**, **Gradle 9.8.2**, and **Android SDK 37** (optional Android 18 preview SDK 38 via `-Pandroid18Preview=true`):
 ```bash
 cd android-native
 gradle testDebugUnitTest
-gradle assembleRelease
+gradle lintDebug assembleRelease
 ```
 
 ## Development Guidelines
 
-- **Keep simulation deterministic**: Core Web game logic lives in `src/game/engine.ts` (injectable RNG) and Native Android game logic lives in `android-native/.../GameEngine.kt`. Keep mechanics reproducible and covered by unit tests.
-- **Maintain pixel-art fidelity & 120Hz performance**: Avoid blurry fractional coordinates and avoid per-frame object allocations inside `GameRenderer.kt` / `src/game/renderer.ts`.
+- **Keep simulation deterministic**: Core Web game logic lives in `src/game/engine.ts` and `src/game/scientificPhysics.ts` (injectable RNG); Native Android game logic lives in `android-native/.../GameEngine.kt` and `ScientificPhysics.kt`. Keep mechanics reproducible and covered by unit tests.
+- **Maintain pixel-art fidelity & 120Hz performance**: Preserve crisp Sharp-Bilinear pixel-art rendering and avoid per-frame object allocations inside `src/game/render/` (`backdropRenderer.ts`, `hd2dWorldRenderer.ts`, etc.) and `ParallaxRenderer.kt` / `WorldRenderer.kt` / `OverlayHudRenderer.kt`.
 - **Keep Android & Web in sync**: When adding gameplay features or bug fixes, check whether both `src/` and `android-native/` should receive the change.
 - **TypeScript & Kotlin strictness**: Keep all code strictly typed with zero `tsc` or Kotlin compiler warnings/errors.
-- **Write or update tests**: Any changes to physics, collision, bosses, UI layout math, or progression should include regression tests in `src/game/engine.test.ts` and/or `android-native/.../GameEngineTest.kt`.
+- **Write or update tests**: Any changes to physics, collision, bosses, UI layout math, or progression should include regression tests in `src/game/` (`engine.test.ts`, `v7.test.ts`, `v8.test.ts`, `scientificPhysics.test.ts`) and/or `android-native/app/src/test/`.
 
 ## Verification Before Opening a PR
 
@@ -45,12 +45,12 @@ Run checks locally before pushing:
 ```bash
 # Web & PWA
 npm run lint   # TypeScript type-checking
-npm test       # 32 deterministic Web/TS unit tests
+npm test       # 81 Web/TS & release-script unit tests
 npm run build  # Production bundle verification
 
-# Native Android 17
+# Native Android (Android 15–18)
 cd android-native
-gradle testDebugUnitTest   # 27 Kotlin JVM unit tests
+gradle testDebugUnitTest lintDebug   # 94 Kotlin JVM unit tests + Android Lint
 ```
 
 ## Commit Message Convention
@@ -77,7 +77,7 @@ We follow [Conventional Commits](https://www.conventionalcommits.org/):
 ## Reporting Bugs & Suggesting Features
 
 Please use the GitHub Issue Templates when opening an issue:
-- **Bug Report** — include platform (Native Android 17 APK vs Web/PWA), version, reproduction steps, and expected vs. actual behavior.
+- **Bug Report** — include platform (Native Android APK vs Web/PWA), version, reproduction steps, and expected vs. actual behavior.
 - **Feature Request** — describe the gameplay or developer experience improvement and why it fits Pixel Stride.
 
 ## Releasing

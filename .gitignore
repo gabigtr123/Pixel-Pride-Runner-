@@ -3,10 +3,14 @@ build/
 dist/
 coverage/
 .DS_Store
+Thumbs.db
+.idea/
+*.iml
 *.log
 .env*
 /android/
 android-native/.gradle/
+android-native/.kotlin/
 android-native/build/
 android-native/app/build/
 android-native/local.properties

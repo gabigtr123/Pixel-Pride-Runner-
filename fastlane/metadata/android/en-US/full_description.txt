@@ -1,8 +1,9 @@
 Pixel Stride is a fast-paced, ultra-lightweight (~960 KB) 16-bit parallax runner built in pure Kotlin for Android 15–18 with zero ads, zero trackers, and procedural retro chiptune music. 100% offline.
 
 Features:
-- 4-Plane 16-Bit Sharp-Bilinear Parallax: Silky sub-pixel scrolling across 8 handcrafted worlds with dynamic Day/Night lighting, Aurora Borealis, drifting pixel clouds, and 120Hz tactile physics.
-- Neon Overdrive Mode & Seasonal Themes: Switch anytime between Classic, Winter, Christmas, and Neon Overdrive (synthwave skyline, electric cyan ground rail, Cyber Skyway soundtrack & Neon Run Cards).
+- 4-Plane 16-Bit Sharp-Bilinear Parallax & Smooth Transitions: Silky sub-pixel scrolling across 8 handcrafted worlds (10 biomes) with ultra-smooth staggered horizon-first biome transitions, dynamic Day/Night lighting, Aurora Borealis, and drifting pixel clouds.
+- Scientific 120Hz Mathematical Physics & Dynamic Weather: Exact closed-form harmonic oscillators, symplectic Velocity-Verlet fluid & rigid-body debris dynamics (buoyancy, drag, Coulomb friction), Verlet cloth capes, and live Open-Meteo weather physics.
+- 5 Visual Themes (Classic, Winter, Christmas, Neon Overdrive & Plastic Brick): Switch anytime to Neon Overdrive (synthwave skyline & Cyber Skyway soundtrack) or Plastic Brick Mode (molded ABS toy-brick world, studded baseplates, 1x1 gold coin studs & plastic click audio).
 - 2 Native Material You Home Screen Widgets: Live-rendered Hero & Run Card (4x2) and Daily Quest & Streak (2x2) with 1-tap launch.
 - Odyssey Campaign: Travel a world map across 8 worlds (Highland Meadows to Astral Citadel), collect 3 Star Coins per stage, unlock Odyssey+ Remix, and defeat 8 bosses including 3-phase Final Boss Omega Eclipse.
 - 8 Playable Heroes & Hero Creator v2: Stride, Lily, Pixel Knight, Shadow Ninja, Astro Bot, Volt Spark, Terra Golem, or your own Custom Hero with passive perks and victory emotes.

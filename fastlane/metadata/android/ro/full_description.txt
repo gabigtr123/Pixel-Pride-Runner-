@@ -1,8 +1,9 @@
 Pixel Stride este un runner 16-bit parallax rapid și ultra-ușor (~960 KB), construit nativ în Kotlin pentru Android 15–18, fără reclame, fără trackere și cu muzică chiptune retro generată procedural. 100% offline.
 
 Funcționalități:
-- Parallax 16-Bit pe 4 Planuri (Sharp-Bilinear): Derulare ultra-fluidă sub-pixel prin 8 lumi artizanale cu ciclu Zi/Noapte, Auroră Boreală, nori pixel și fizică tactilă la 120Hz.
-- Mod Neon Overdrive și Teme Sezoniere: Comută instant între Classic, Winter, Christmas și Neon Overdrive (orizont synthwave, șină cyan electric, coloană sonoră Cyber Skyway și Run Cards Neon).
+- Parallax 16-Bit pe 4 Planuri și Tranziții Fluide: Derulare sub-pixel ultra-lină prin 8 lumi artizanale (10 biomuri) cu tranziții etapizate dinspre orizont, ciclu Zi/Noapte, Auroră Boreală și nori pixel.
+- Fizică Matematică Științifică 120Hz și Vreme Dinamică: Oscilatoare armonice analitice exacte, solver symplectic Velocity-Verlet cu flotabilitate, frecare Coulomb și rezistență aerodinamică, pelerine Verlet și sincronizare meteo live Open-Meteo.
+- 5 Teme Vizuale (Classic, Winter, Christmas, Neon Overdrive și Plastic Brick): Comută instant între Neon Overdrive (orizont synthwave și coloană sonoră Cyber Skyway) și Modul Plastic Brick (lume din cărămizi ABS lucioase, plăci cu pini, monede 1x1 aurii și sunete tactile de plastic).
 - 2 Widgeturi Native Material You pe Ecranul Principal: Card Erou & Record (4x2) randat live și Misiuni Zilnice & Serie (2x2) cu lansare dintr-o atingere.
 - Campania Odyssey: Călătorește prin 8 lumi (de la Highland Meadows la Astral Citadel), adună 3 Star Coins pe etapă, deblochează Odyssey+ Remix și înfruntă 8 boși, inclusiv Omega Eclipse în 3 faze.
 - 8 eroi jucabili și Hero Creator v2: Stride, Lily, Pixel Knight, Shadow Ninja, Astro Bot, Volt Spark, Terra Golem sau propriul erou cu perk-uri pasive și emote-uri.
