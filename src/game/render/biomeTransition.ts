@@ -136,7 +136,7 @@ export class BiomeTransitionController {
       input;
 
     // Reset smoothly if simulation clock rewound (new run or test reset)
-    if (elapsed < this.lastObservedElapsed - 0.5) {
+    if (elapsed < this.lastObservedElapsed - 1e-4) {
       this.activeId = targetId;
       this.prevId = null;
       this.activeZoneIndex = zoneIndex;
@@ -166,15 +166,22 @@ export class BiomeTransitionController {
       this.fromPalette = effectiveTarget;
       this.discreteFromPalette = targetPalette;
       this.lastRenderedPalette = effectiveTarget;
-    } else if (this.activeId !== targetId || this.activeZoneIndex !== zoneIndex) {
+    } else if (
+      this.activeId !== targetId ||
+      (allowAnticipation && this.activeZoneIndex !== zoneIndex)
+    ) {
       this.prevId = this.activeId;
       this.prevZoneIndex = this.activeZoneIndex;
       this.fromPalette = this.lastRenderedPalette ?? effectiveTarget;
-      this.discreteFromPalette = this.discreteFromPalette ?? this.fromPalette;
+      this.discreteFromPalette = this.lastRenderedPalette ?? this.fromPalette;
       this.activeId = targetId;
       this.activeZoneIndex = zoneIndex;
       this.transitionStartElapsed = elapsed;
       this.transitionDuration = isTitle ? 0.65 : BACKDROP_CROSSFADE_SECONDS;
+    } else if (this.activeZoneIndex !== zoneIndex) {
+      // Fixed theme override (plastic/neon/winter/christmas): keep zoneIndex synced without ghost self-crossfade
+      this.activeZoneIndex = zoneIndex;
+      this.prevZoneIndex = zoneIndex;
     }
 
     let rawT = 1;

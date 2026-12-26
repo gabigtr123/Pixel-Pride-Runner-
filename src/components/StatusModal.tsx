@@ -174,7 +174,9 @@ export function StatusModal({
     encodeChallengeCode({
       seed: challengeSeed ?? hud.activeChallenge?.seed ?? 20261205,
       mode: summary.gameMode,
-      startLevel: hud.activeChallenge?.startLevel ?? Math.max(1, Math.min(8, summary.level)),
+      startLevel:
+        hud.activeChallenge?.startLevel ??
+        Math.max(1, Math.min(8, hud.odysseyStage ?? 1)),
       hero: hud.characterId,
       targetScore: Math.max(1, Math.round(summary.score)),
     });

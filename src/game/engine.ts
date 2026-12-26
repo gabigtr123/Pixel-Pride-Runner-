@@ -18,10 +18,17 @@ import {
 } from './physics';
 import {
   createInitialWeatherState,
+  getWeatherWindSpeedMult,
   resolveBiomeWeatherRegime,
   stepWeatherEngine,
   type WeatherStepContext,
 } from './weatherEngine';
+import {
+  createInitialPhysicsTelemetry,
+  stepVerticalKinematics,
+  sweptVerticalLandingTOI,
+  updatePhysicsTelemetry,
+} from './scientificPhysics';
 import {
   AIR_DASH_COOLDOWN,
   AIR_DASH_DURATION,
@@ -90,6 +97,7 @@ import {
   SPRING_LAUNCH_VELOCITY,
   STOMP_BOUNCE_VELOCITY,
   STOMP_HIGH_BOUNCE_VELOCITY,
+  SURFACE_TRACTION,
   VAULT_BOOST_DURATION,
   VAULT_JUMP_IMPULSE,
   VIRTUAL_HEIGHT,
@@ -123,7 +131,27 @@ import type {
   PlayableHeroId,
   PlayerState,
   RelicId,
+  VisualTheme,
 } from './types';
+
+function resolveEffectiveVisualTheme(
+  state: Pick<GameState, 'christmasTheme' | 'visualTheme'>,
+): VisualTheme {
+  if (state.visualTheme) return state.visualTheme;
+  return state.christmasTheme ? 'christmas' : 'classic';
+}
+
+export function resolveZoneDisplayName(
+  state: Pick<GameState, 'zoneIndex' | 'christmasTheme' | 'visualTheme'>,
+): string {
+  const theme = resolveEffectiveVisualTheme(state);
+  if (theme === 'plastic') return 'BRICK WORLD';
+  if (theme === 'christmas') return "SANTA'S VILLAGE";
+  if (theme === 'winter') return 'WINTER WONDERLAND';
+  if (theme === 'neon') return 'NEON OVERDRIVE';
+  const z = ((Math.floor(state.zoneIndex) % BIOMES.length) + BIOMES.length) % BIOMES.length;
+  return BIOMES[z].name;
+}
 
 function getBiomeIndexForLevel(level: number): number {
   const safeIdx = (((Math.round(level) - 1) % ODYSSEY_STAGES.length) + ODYSSEY_STAGES.length) % ODYSSEY_STAGES.length;
@@ -372,6 +400,7 @@ export function createInitialState(
     phase,
     gameMode: 'endless',
     christmasTheme: false,
+    visualTheme: 'classic',
     characterId,
     trailId: 'classic',
     hatId: 'none',
@@ -410,8 +439,10 @@ export function createInitialState(
     flowMeter: 0,
     flowOverdriveTimer: 0,
     zoneIndex: 0,
+    startZoneIndex: 0,
     zoneBannerTimer: phase === 'playing' ? 2.2 : 0,
     level: 1,
+    startLevel: 1,
     dayCycleCount: 0,
     levelBannerTimer: 0,
     boss: null,
@@ -461,6 +492,9 @@ export function createInitialState(
     ghostRecordedFrames: [],
     ghostSeed: 0,
     hitstopTimer: 0,
+    hitstopDashQueued: false,
+    hitstopDuckQueued: false,
+    hitstopJumpReleaseQueued: false,
     shakeTrauma: 0,
     gameOverDelayTimer: 0,
     nextEntityId: 1,
@@ -471,6 +505,7 @@ export function createInitialState(
     camera: createInitialCameraState(phase === 'title'),
     player: createInitialPlayer(characterId),
     weather: createInitialWeatherState('clear', true),
+    physicsTelemetry: createInitialPhysicsTelemetry(),
     platforms: [],
     hazards: [],
     pickups: [],
@@ -508,6 +543,7 @@ function finalizeRunSnapshot(state: GameState): void {
     state.ghostRecordedFrames.length > 0 || state.distance > 0
       ? encodeGhostCode(buildRecordedGhost(state))
       : undefined;
+  const effectiveTheme = resolveEffectiveVisualTheme(state);
   state.finalRun = {
     score: finalScore,
     bestScore,
@@ -520,8 +556,9 @@ function finalizeRunSnapshot(state: GameState): void {
     automatonDefeated: state.automatonDefeated,
     omegaDefeated: state.omegaDefeated,
     christmasTheme: state.christmasTheme,
+    visualTheme: effectiveTheme,
     gameMode: state.gameMode,
-    zoneName: state.christmasTheme ? "SANTA'S VILLAGE" : BIOMES[state.zoneIndex].name,
+    zoneName: resolveZoneDisplayName(state),
     zoneIndex: state.zoneIndex,
     level: state.level,
     isNewBest,
@@ -564,12 +601,28 @@ export function startNewRun(
   }
   next.customCharacter = state.customCharacter;
   next.player = createInitialPlayer(runCharacterId, next.customCharacter);
+  next.trailId = state.trailId;
   next.hatId = state.hatId;
   next.capeId = state.capeId;
   next.petId = state.petId;
   next.gameMode = state.gameMode;
   next.christmasTheme = state.christmasTheme;
+  next.visualTheme = resolveEffectiveVisualTheme(state);
   next.gadgets = [...state.gadgets];
+  // Carry over continuous ambient weather so runs don't flash to dry 'clear' on start/restart,
+  // while leaving transient stage hazards (puddles, lightning, thermals, hydroplane) cleanly reset!
+  next.weather.current = state.weather.current;
+  next.weather.target = state.weather.target;
+  next.weather.intensity = state.weather.intensity;
+  next.weather.physicsEnabled = state.weather.physicsEnabled;
+  next.weather.wetness = state.weather.wetness;
+  next.weather.snowAccumulation = state.weather.snowAccumulation;
+  next.weather.fogDensity = state.weather.fogDensity;
+  next.weather.heatShimmer = state.weather.heatShimmer;
+  next.weather.windVx = state.weather.windVx;
+  next.weather.targetWindVx = state.weather.targetWindVx;
+  next.weather.liveWindKmh = state.weather.liveWindKmh;
+  next.weather.livePrecipMm = state.weather.livePrecipMm;
   if (modifiers) {
     if (modifiers.trailId) {
       next.trailId = modifiers.trailId;
@@ -638,7 +691,9 @@ export function startNewRun(
     if (modifiers.startLevel && modifiers.startLevel > 1) {
       const clampedLv = Math.max(1, Math.min(8, Math.round(modifiers.startLevel)));
       next.level = clampedLv;
+      next.startLevel = clampedLv;
       next.zoneIndex = getBiomeIndexForLevel(clampedLv);
+      next.startZoneIndex = next.zoneIndex;
     }
     if (modifiers.odysseyStage && modifiers.odysseyStage >= 1) {
       const stageDef = getOdysseyStage(modifiers.odysseyStage);
@@ -646,7 +701,9 @@ export function startNewRun(
       next.odysseyStage = stageDef.stage;
       next.odysseyRemix = Boolean(modifiers.odysseyRemix);
       next.level = stageDef.stage;
+      next.startLevel = stageDef.stage;
       next.zoneIndex = stageDef.biomeIndex;
+      next.startZoneIndex = stageDef.biomeIndex;
       next.ghostSeed = (modifiers.seed ?? (next.odysseyRemix ? stageDef.seed + 10000 : stageDef.seed)) >>> 0;
     }
     if (modifiers.seed !== undefined && Number.isFinite(modifiers.seed)) {
@@ -670,11 +727,14 @@ export function startNewRun(
     next.gameMode = challenge.mode;
     const startLv = Math.max(1, Math.min(8, Math.round(challenge.startLevel)));
     next.level = startLv;
+    next.startLevel = startLv;
     next.zoneIndex = getBiomeIndexForLevel(startLv);
+    next.startZoneIndex = next.zoneIndex;
     if (challenge.mode === 'odyssey') {
       const stageDef = getOdysseyStage(startLv);
       next.odysseyStage = stageDef.stage;
       next.zoneIndex = stageDef.biomeIndex;
+      next.startZoneIndex = stageDef.biomeIndex;
     }
     spawnFloatingText(
       next,
@@ -856,6 +916,9 @@ export function tryAirDash(
   p.dashCooldown = effectiveCooldown;
   p.dashMaxCooldown = effectiveCooldown;
   p.vy = 0;
+  p.grinding = false;
+  p.isDucking = false;
+  p.height = p.standHeight;
   p.invulnTimer = Math.max(p.invulnTimer, AIR_DASH_DURATION + 0.06);
   p.slamArmed = false;
   p.scaleX = 1.28;
@@ -957,7 +1020,20 @@ export function returnToTitle(state: GameState): GameState {
   next.trailId = state.trailId;
   next.gameMode = state.gameMode;
   next.christmasTheme = state.christmasTheme;
+  next.visualTheme = resolveEffectiveVisualTheme(state);
   next.gadgets = [...state.gadgets];
+  next.weather.current = state.weather.current;
+  next.weather.target = state.weather.target;
+  next.weather.intensity = state.weather.intensity;
+  next.weather.physicsEnabled = state.weather.physicsEnabled;
+  next.weather.wetness = state.weather.wetness;
+  next.weather.snowAccumulation = state.weather.snowAccumulation;
+  next.weather.fogDensity = state.weather.fogDensity;
+  next.weather.heatShimmer = state.weather.heatShimmer;
+  next.weather.windVx = state.weather.windVx;
+  next.weather.targetWindVx = state.weather.targetWindVx;
+  next.weather.liveWindKmh = state.weather.liveWindKmh;
+  next.weather.livePrecipMm = state.weather.livePrecipMm;
   return next;
 }
 
@@ -1945,8 +2021,8 @@ export function stepSimulation(
       {
         targetRegime,
         physicsEnabled: weatherCtx?.physicsEnabled ?? true,
-        liveWindKmh: weatherCtx?.liveWindKmh ?? null,
-        livePrecipMm: weatherCtx?.livePrecipMm ?? null,
+        liveWindKmh: weatherCtx?.liveWindKmh,
+        livePrecipMm: weatherCtx?.livePrecipMm,
       },
       {
         onLightningHitPlayer: () => {},
@@ -1955,6 +2031,19 @@ export function stepSimulation(
       },
       rng,
     );
+    updatePhysicsTelemetry(state.physicsTelemetry, {
+      vxPx: previewSpeed,
+      vyPx: 0,
+      axPx: 0,
+      ayPx: 0,
+      windVxPx: state.weather.windVx,
+      altitudePx: 0,
+      onGround: true,
+      surface: state.player.surface,
+      zoneIndex: state.zoneIndex,
+      visualTheme: resolveEffectiveVisualTheme(state),
+      gravityPx: GRAVITY,
+    });
     updateVisualTimers(state, dt);
     return;
   }
@@ -1984,20 +2073,49 @@ export function stepSimulation(
 function stepSimulationSubstep(
   state: GameState,
   dt: number,
-  input: InputFrame,
+  rawInput: InputFrame,
   rng: () => number,
   weatherCtx?: Partial<WeatherStepContext>,
 ): void {
   state.elapsed += dt;
   updateVisualTimers(state, dt);
 
-  // Hitstop freezes physics briefly on heavy impact while visuals tick
+  const p = state.player;
+
+  // Hitstop freezes physics briefly on heavy impact while visuals tick —
+  // latch edge-triggered inputs so jumps/dashes/ducks pressed during hitstop are NEVER swallowed!
   if (state.hitstopTimer > 0) {
+    if (rawInput.jumpJustPressed) {
+      p.jumpBufferTimer = JUMP_BUFFER_TIME;
+    }
+    if (rawInput.dashJustPressed) {
+      state.hitstopDashQueued = true;
+    }
+    if (rawInput.duckJustPressed) {
+      state.hitstopDuckQueued = true;
+    }
+    if (rawInput.jumpJustReleased) {
+      state.hitstopJumpReleaseQueued = true;
+    }
     state.hitstopTimer = Math.max(0, state.hitstopTimer - dt);
     return;
   }
 
-  const p = state.player;
+  const input: InputFrame =
+    state.hitstopDashQueued || state.hitstopDuckQueued || state.hitstopJumpReleaseQueued
+      ? {
+          jumpHeld: rawInput.jumpHeld,
+          jumpJustPressed: rawInput.jumpJustPressed,
+          jumpJustReleased: rawInput.jumpJustReleased || state.hitstopJumpReleaseQueued,
+          duckHeld: rawInput.duckHeld,
+          duckJustPressed: rawInput.duckJustPressed || state.hitstopDuckQueued,
+          dashJustPressed: Boolean(rawInput.dashJustPressed) || state.hitstopDashQueued,
+        }
+      : rawInput;
+  state.hitstopDashQueued = false;
+  state.hitstopDuckQueued = false;
+  state.hitstopJumpReleaseQueued = false;
+
   const effectivePerk = getEffectiveHeroPerk(state);
 
   // Handle KO tumble final beat before freezing Game Over snapshot
@@ -2101,17 +2219,34 @@ function stepSimulationSubstep(
       : 1;
   const scoreMult = getScoreMult(state);
   p.surface = resolvePlayerSurface(state);
+  const prevSpeed = state.speed + p.vxImpulse;
+  const weatherPhysicsEnabled = weatherCtx?.physicsEnabled ?? state.weather.physicsEnabled;
+  const weatherWindMult = getWeatherWindSpeedMult(state, weatherPhysicsEnabled);
+  const targetSpeed =
+    diff.speed *
+    slowMult *
+    dashMult *
+    hardcoreSpeedMult *
+    zipRailMult *
+    remixSpeedMult *
+    windMult *
+    weatherWindMult;
+  const momentumSpeed = integrateHorizontalMomentum(state, targetSpeed, dt);
+  const effectiveSpeed = momentumSpeed + (p.dashTimer > 0 ? AIR_DASH_SPEED_BOOST : 0);
+  const horizontalAccelPx = dt > 1e-6 ? (effectiveSpeed - prevSpeed) / dt : 0;
+  const scrollDx = effectiveSpeed * dt;
+
   const prevHydroplane = state.weather.hydroplaneTimer > 0;
   const targetRegime = weatherCtx?.targetRegime ?? resolveBiomeWeatherRegime(state);
-  const weatherStep = stepWeatherEngine(
+  stepWeatherEngine(
     state,
     dt,
-    state.speed * dt,
+    scrollDx,
     {
       targetRegime,
-      physicsEnabled: weatherCtx?.physicsEnabled ?? state.weather.physicsEnabled,
-      liveWindKmh: weatherCtx?.liveWindKmh ?? state.weather.liveWindKmh,
-      livePrecipMm: weatherCtx?.livePrecipMm ?? state.weather.livePrecipMm,
+      physicsEnabled: weatherPhysicsEnabled,
+      liveWindKmh: weatherCtx?.liveWindKmh,
+      livePrecipMm: weatherCtx?.livePrecipMm,
     },
     {
       onLightningHitPlayer: () => {
@@ -2126,6 +2261,7 @@ function stepSimulationSubstep(
             h.stomped = true;
             h.koTimer = 0.55;
             h.koVx = 65;
+            h.vy = -170;
             h.koVy = -170;
             h.hitFlash = 0.25;
             spawnDebris(state, hCenter, h.y + h.height * 0.5, 5, ['#FFE85C', '#78F0FF', '#FFFFFF'], 'spark', 60, 140, 0.4, rng);
@@ -2140,23 +2276,14 @@ function stepSimulationSubstep(
     },
     rng,
   );
+  if (p.koActive || state.phase !== 'playing') {
+    return;
+  }
   if (!prevHydroplane && state.weather.hydroplaneTimer > 0) {
     triggerCameraPunch(state, -0.022, 0.14);
     spawnImpactRing(state, p.x + p.width * 0.5, p.y - 2, 24, '#68F0FF', 2.0, 0.28);
     addFlow(state, 16);
   }
-  const targetSpeed =
-    diff.speed *
-    slowMult *
-    dashMult *
-    hardcoreSpeedMult *
-    zipRailMult *
-    remixSpeedMult *
-    windMult *
-    weatherStep.windSpeedMult;
-  const momentumSpeed = integrateHorizontalMomentum(state, targetSpeed, dt);
-  const effectiveSpeed = momentumSpeed + (p.dashTimer > 0 ? AIR_DASH_SPEED_BOOST : 0);
-  const scrollDx = effectiveSpeed * dt;
   state.worldScroll += scrollDx;
   const distDelta = scrollDx * 0.085; // ~12-25m per second
   state.distance += distDelta;
@@ -2265,7 +2392,7 @@ function stepSimulationSubstep(
       }
     }
   } else {
-    const targetLevel = 1 + Math.floor(completedCycles / CYCLES_PER_LEVEL);
+    const targetLevel = Math.max(1, state.startLevel) + Math.floor(completedCycles / CYCLES_PER_LEVEL);
     if (targetLevel > state.level && !state.boss) {
       spawnBoss(state, targetLevel);
     }
@@ -2274,10 +2401,15 @@ function stepSimulationSubstep(
     state.levelBannerTimer = Math.max(0, state.levelBannerTimer - dt);
   }
 
-  if (state.gameMode !== 'odyssey' && diff.zoneIndex !== state.zoneIndex) {
-    state.zoneIndex = diff.zoneIndex;
-    state.zoneBannerTimer = 2.4;
-    state.audioQueue.push({ type: 'zoneUp' });
+  const computedZoneIndex =
+    (Math.max(0, state.startZoneIndex) + Math.floor(state.distance / DISTANCE_PER_ZONE)) %
+    BIOMES.length;
+  if (state.gameMode !== 'odyssey' && computedZoneIndex !== state.zoneIndex) {
+    state.zoneIndex = computedZoneIndex;
+    if (resolveEffectiveVisualTheme(state) === 'classic') {
+      state.zoneBannerTimer = 2.4;
+      state.audioQueue.push({ type: 'zoneUp' });
+    }
   }
   if (state.zoneBannerTimer > 0) {
     state.zoneBannerTimer = Math.max(0, state.zoneBannerTimer - dt);
@@ -2431,7 +2563,8 @@ function stepSimulationSubstep(
     p.jumpCutActive = true;
   }
 
-  // Zip-Rail duck-drop: pressing/holding duck drops cleanly below the rail
+  // Zip-Rail duck-drop & One-Way Platform Drop-Through
+  let droppedThroughThisStep = false;
   if (p.grinding && input.duckHeld) {
     p.grinding = false;
     p.onGround = false;
@@ -2439,6 +2572,7 @@ function stepSimulationSubstep(
     p.dropThroughTimer = DROP_THROUGH_DURATION;
     p.y += 6;
     p.vy = Math.max(p.vy, 60);
+    droppedThroughThisStep = true;
   } else if (p.onGround && p.onPlatform && !p.grinding && input.duckJustPressed) {
     // v8.0 Drop-Through One-Way Platforms: tap Down on any elevated platform to drop smoothly
     p.onGround = false;
@@ -2450,6 +2584,7 @@ function stepSimulationSubstep(
     p.scaleX = 0.88;
     p.scaleY = 1.14;
     state.audioQueue.push({ type: 'slide' });
+    droppedThroughThisStep = true;
   }
 
   // Ducking on ground / Fast-fall & Ground Slam arming in air
@@ -2492,7 +2627,7 @@ function stepSimulationSubstep(
   } else {
     p.isDucking = false;
     p.height = p.standHeight;
-    if (p.dashTimer <= 0) {
+    if (p.dashTimer <= 0 && !droppedThroughThisStep) {
       if (input.duckHeld) {
         if (input.duckJustPressed || (!p.slamArmed && (p.slamFallStartY <= 0 || p.slamFallStartY > p.y))) {
           p.slamFallStartY = p.y;
@@ -2601,10 +2736,10 @@ function stepSimulationSubstep(
     }
   }
 
-  // Vertical integration: Air Dash zero-G OR Bubble Geyser updraft OR Astro Bot Low-G Glide OR 3-phase gravity
+  // Vertical integration: Air Dash zero-G OR Bubble Geyser updraft OR Astro Bot Low-G Glide OR exact 3-phase kinematics
   const prevY = p.y;
   const isDashing = p.dashTimer > 0;
-  const isFastFalling = !p.onGround && !isDashing && input.duckHeld;
+  const isFastFalling = !p.onGround && !isDashing && !droppedThroughThisStep && input.duckHeld;
   const isAstroGliding =
     effectivePerk === 'astro' &&
     input.jumpHeld &&
@@ -2620,14 +2755,18 @@ function stepSimulationSubstep(
     !p.jumpCutActive &&
     Math.abs(p.vy) < APEX_VELOCITY_THRESHOLD;
 
+  let verticalAccelPx = 0;
   if (isDashing) {
     p.vy = 0;
+    verticalAccelPx = 0;
   } else if (inActiveGeyser && !input.duckHeld) {
     p.onGround = false;
     p.onPlatform = false;
     p.grinding = false;
+    const prevGeyserVy = p.vy;
     p.vy = Math.max(GEYSER_MAX_UP_VY, p.vy - GEYSER_LIFT_ACCEL * dt);
-    p.y += p.vy * dt;
+    p.y += 0.5 * (prevGeyserVy + p.vy) * dt;
+    verticalAccelPx = dt > 1e-6 ? (p.vy - prevGeyserVy) / dt : 0;
   } else {
     const activeGravity = isFastFalling
       ? FAST_FALL_GRAVITY
@@ -2644,8 +2783,10 @@ function stepSimulationSubstep(
         ? ASTRO_GLIDE_MAX_FALL
         : MAX_FALL_SPEED;
 
-    p.y += p.vy * dt + 0.5 * activeGravity * dt * dt;
-    p.vy = Math.min(maxFallSpeed, p.vy + activeGravity * dt);
+    const kin = stepVerticalKinematics(p.y, p.vy, activeGravity, maxFallSpeed, dt);
+    p.y = kin.y;
+    p.vy = kin.vy;
+    verticalAccelPx = kin.effectiveAccel;
   }
 
   // Ceiling clamp matching Native Android (prevents multi-jump clipping off top edge)
@@ -2666,7 +2807,7 @@ function stepSimulationSubstep(
   p.onPlatform = false;
   p.grinding = false;
 
-  // Check one-way elevated platforms (solid, spring, crumbling, moving, zipRail)
+  // Check one-way elevated platforms using continuous swept vertical TOI (zero tunneling!)
   if (p.vy >= 0 && !isDashing) {
     const edgeCatch = !wasOnGround ? EDGE_CATCH_MARGIN_PX : 0;
     for (let i = 0; i < state.platforms.length; i++) {
@@ -2678,7 +2819,7 @@ function stepSimulationSubstep(
       const horizontalOverlap =
         p.x + p.width - 3 + edgeCatch > plat.x && p.x + 3 - edgeCatch < plat.x + plat.width;
       const snapMargin = (plat.kind === 'zipRail' ? 6 : 4) + (edgeCatch > 0 ? 3 : 0);
-      if (horizontalOverlap && prevY <= plat.y + snapMargin && p.y >= plat.y) {
+      if (horizontalOverlap && sweptVerticalLandingTOI(prevY, p.y, plat.y, snapMargin) >= 0) {
         // Ground Slam shatters crumbling platforms immediately even while holding Duck!
         if (input.duckHeld) {
           if (p.slamArmed && plat.kind === 'crumbling') {
@@ -2733,11 +2874,13 @@ function stepSimulationSubstep(
           p.jumpCutActive = false;
           p.airStompChain = 0;
           p.coyoteTimer = 0;
+          p.jumpBufferTimer = 0; // Prevent buffered jump from slashing spring velocity on next substep!
           p.jumpsRemaining = p.maxJumps - 1;
           p.slamArmed = false;
           p.slamFallStartY = plat.y;
           p.scaleX = 0.74;
           p.scaleY = 1.32;
+          applyPlayerSpringImpulse(p, -2.2, 2.8, -0.35);
           plat.springAnimTimer = 0.35;
           spawnParticles(
             state,
@@ -2792,6 +2935,26 @@ function stepSimulationSubstep(
     p.jumpsRemaining = p.maxJumps;
     landedThisFrame = !wasOnGround;
   }
+
+  // Update real-time SI Scientific Physics Telemetry (speed, E_k, E_p, drag, Re, G-load, mu, rho)
+  if (landedThisFrame && dt > 1e-6) {
+    verticalAccelPx = -landingVy / dt; // Real deceleration impulse G-spike on landing!
+  } else if (p.onGround) {
+    verticalAccelPx = 0; // Supported by ground normal force N = mg -> 1.00G!
+  }
+  updatePhysicsTelemetry(state.physicsTelemetry, {
+    vxPx: effectiveSpeed,
+    vyPx: p.vy,
+    axPx: horizontalAccelPx,
+    ayPx: verticalAccelPx,
+    windVxPx: state.weather.windVx,
+    altitudePx: Math.max(0, GROUND_Y - p.y),
+    onGround: p.onGround,
+    surface: p.surface,
+    zoneIndex: state.zoneIndex,
+    visualTheme: resolveEffectiveVisualTheme(state),
+    gravityPx: GRAVITY,
+  });
 
   if (landedThisFrame) {
     if (p.slamArmed) {
@@ -2895,16 +3058,22 @@ function stepSimulationSubstep(
         }
       }
     } else {
-      const impact = Math.max(0, Math.min(1, (landingVy - 140) / 480));
+      const cushion = SURFACE_TRACTION[p.surface].landingCushion;
+      const impact = Math.max(0, Math.min(1, (landingVy - 140) / 480)) * cushion;
       p.scaleX = 1.12 + impact * 0.24;
       p.scaleY = 0.88 - impact * 0.21;
+      applyPlayerSpringImpulse(p, 1.4 + impact * 2.2, -(1.4 + impact * 2.2), impact * 0.22);
       const dustCount = Math.round(3 + impact * 7);
       spawnParticles(
         state,
         p.x + p.width * 0.5,
         p.y - 1,
         dustCount,
-        ['#E8E0D0', '#A89880'],
+        p.surface === 'snow' || p.surface === 'ice'
+          ? ['#E8F6FF', '#C4E4F8']
+          : p.surface === 'wet'
+            ? ['#8CE8FF', '#D8F8FF']
+            : ['#E8E0D0', '#A89880'],
         18 + impact * 24,
         54 + impact * 58,
         180,
@@ -3350,10 +3519,12 @@ function stepSimulationSubstep(
         p.vy = bossBounceVy * 1.08;
         p.onGround = false;
         p.jumpCutActive = false;
+        p.jumpBufferTimer = 0; // Prevent buffered jump from slashing boss stomp bounce!
         p.airStompChain += 1;
         p.jumpsRemaining = p.maxJumps - 1;
         p.scaleX = 1.24;
         p.scaleY = 0.78;
+        applyPlayerSpringImpulse(p, 1.8, -1.6, -0.3);
         if (isSlamHit) {
           const baseRadius =
             effectivePerk === 'golem' ? GOLEM_GROUND_SLAM_RADIUS : GROUND_SLAM_RADIUS;
@@ -3440,6 +3611,13 @@ function stepSimulationSubstep(
               state.odysseyHitsTaken,
               state.runStarCoins,
             );
+            if (
+              state.activeChallenge &&
+              !state.challengeBeaten &&
+              state.score >= state.activeChallenge.targetScore
+            ) {
+              state.challengeBeaten = true;
+            }
             if (state.activeGhost) {
               const sample = sampleGhostPlayback(state.activeGhost, state.runTime);
               state.ghostState = sample;
@@ -3544,7 +3722,9 @@ function stepSimulationSubstep(
           );
         }
       } else if (boss.stompCooldown <= 0) {
-        applyDamageToPlayer(state, rng);
+        if (applyDamageToPlayer(state, rng)) {
+          if (p.koActive || state.phase !== 'playing') return;
+        }
       }
     }
   }
@@ -3676,10 +3856,12 @@ function stepSimulationSubstep(
         p.vy = input.jumpHeld ? STOMP_HIGH_BOUNCE_VELOCITY : STOMP_BOUNCE_VELOCITY;
         p.onGround = false;
         p.jumpCutActive = false;
+        p.jumpBufferTimer = 0; // Prevent buffered jump from overwriting stomp bounce on next substep!
         p.airStompChain += 1;
         p.jumpsRemaining = p.maxJumps - 1;
         p.scaleX = 1.24;
         p.scaleY = 0.78;
+        applyPlayerSpringImpulse(p, 1.6, -1.5, -0.25);
         state.stomps += 1;
         state.combo = Math.min(5, state.combo + 1);
         state.comboTimer = getComboDuration(state);
@@ -4043,10 +4225,12 @@ function stepSimulationSubstep(
 }
 
 export function extractHudSnapshot(state: GameState): HudSnapshot {
+  const pt = state.physicsTelemetry;
   return {
     phase: state.phase,
     gameMode: state.gameMode,
     characterId: state.characterId,
+    visualTheme: resolveEffectiveVisualTheme(state),
     score: Math.round(state.score),
     bestScore: Math.round(state.bestScore),
     distance: Math.round(state.distance),
@@ -4071,7 +4255,7 @@ export function extractHudSnapshot(state: GameState): HudSnapshot {
     pendingRelicChoices: [...state.pendingRelicChoices],
     activeChallenge: state.activeChallenge ?? null,
     challengeBeaten: state.challengeBeaten,
-    zoneName: BIOMES[state.zoneIndex].name,
+    zoneName: resolveZoneDisplayName(state),
     zoneIndex: state.zoneIndex,
     zoneBannerTimer: state.zoneBannerTimer,
     level: state.level,
@@ -4102,6 +4286,21 @@ export function extractHudSnapshot(state: GameState): HudSnapshot {
     flowOverdriveActive: state.flowOverdriveTimer > 0,
     flowOverdriveSeconds: Math.ceil(state.flowOverdriveTimer),
     vaultActive: state.player.vaultBoostTimer > 0,
+    physics: {
+      speedMs: Math.round(pt.speedMs * 10) / 10,
+      vxMs: Math.round(pt.vxMs * 10) / 10,
+      vyMs: Math.round(pt.vyMs * 10) / 10,
+      altitudeM: Math.round(pt.altitudeM * 10) / 10,
+      kineticEnergyJ: Math.round(pt.kineticEnergyJ),
+      potentialEnergyJ: Math.round(pt.potentialEnergyJ),
+      mechanicalEnergyJ: Math.round(pt.mechanicalEnergyJ),
+      dragForceN: Math.round(pt.dragForceN * 10) / 10,
+      frictionCoeff: pt.frictionCoeff,
+      airDensityKgM3: pt.airDensityKgM3,
+      reynoldsNumber: Math.round(pt.reynoldsNumber),
+      gForce: Math.round(pt.gForce * 100) / 100,
+      atmosphereLabel: pt.atmosphereLabel,
+    },
     finalRun: state.finalRun,
   };
 }

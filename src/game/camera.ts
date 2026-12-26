@@ -7,6 +7,7 @@ import {
   MAX_IMPACT_RINGS,
   MAX_SPEED,
 } from './constants';
+import { expSmooth, stepAnalyticalOscillator } from './scientificPhysics';
 import type { CameraState, GameState, ImpactRing } from './types';
 
 function createImpactRingPool(): ImpactRing[] {
@@ -82,20 +83,21 @@ export function spawnImpactRing(
 }
 
 /**
- * Advances the v8.0 Dynamic Camera:
+ * Advances the v8.0 Dynamic Camera using exact exponential relaxation and analytical ODE zoom:
  * - Seamless Title -> Playing launch sweep
  * - Speed & boost look-ahead so fast runs grant extra reaction visibility ahead
  * - Gentle vertical altitude tracking with deadzone when jumping/gliding high
- * - Spring-damper micro-zoom punch settling smoothly to 1.0
+ * - Closed-form analytical damped harmonic oscillator for micro-zoom punch settling to 1.0
  * - Pooled impact ring expansion & chromatic flash decay
  */
 export function stepCamera(state: GameState, dt: number): void {
+  if (!Number.isFinite(dt) || dt <= 0) return;
   const cam = state.camera;
   const p = state.player;
 
   // 1. Launch sweep progress (0 on Title -> 1 in Playing)
   const targetLaunch = state.phase === 'title' ? 0 : 1;
-  cam.launchProgress += (targetLaunch - cam.launchProgress) * Math.min(1, dt * 4.5);
+  cam.launchProgress = expSmooth(cam.launchProgress, targetLaunch, 4.5, dt);
 
   // 2. Speed-based horizontal look-ahead (shifts world gently left so player sees further right)
   let targetLookAhead = 0;
@@ -108,7 +110,7 @@ export function stepCamera(state: GameState, dt: number): void {
       (state.flowOverdriveTimer > 0 ? 4 : 0);
     targetLookAhead = Math.min(CAMERA_MAX_LOOKAHEAD_X, speedRatio * 14 + boostExtra);
   }
-  cam.lookAheadX += (targetLookAhead - cam.lookAheadX) * Math.min(1, dt * 4.2);
+  cam.lookAheadX = expSmooth(cam.lookAheadX, targetLookAhead, 4.2, dt);
 
   // 3. Soft vertical altitude deadzone tracking (shifts camera slightly up when hero leaps high)
   let targetOffsetY = 0;
@@ -118,18 +120,25 @@ export function stepCamera(state: GameState, dt: number): void {
       targetOffsetY = Math.min(14, (altitude - 54) * 0.22);
     }
   }
-  cam.offsetY += (targetOffsetY - cam.offsetY) * Math.min(1, dt * 5.0);
+  cam.offsetY = expSmooth(cam.offsetY, targetOffsetY, 5.0, dt);
 
-  // 4. Spring-damper micro-zoom punch (returns cleanly to 1.000)
+  // 4. Analytical damped harmonic oscillator for micro-zoom punch (returns cleanly to 1.000)
   const targetZoom =
     state.phase === 'playing' && state.flowOverdriveTimer > 0
       ? 1.015
       : state.phase === 'playing' && p.dashTimer > 0
         ? 0.985
         : 1.0;
-  const fZoom = (targetZoom - cam.zoom) * CAMERA_ZOOM_STIFFNESS - cam.zoomVelocity * CAMERA_ZOOM_DAMPING;
-  cam.zoomVelocity += fZoom * dt;
-  cam.zoom = Math.max(0.94, Math.min(1.07, cam.zoom + cam.zoomVelocity * dt));
+  const zOsc = stepAnalyticalOscillator(
+    cam.zoom,
+    cam.zoomVelocity,
+    targetZoom,
+    CAMERA_ZOOM_STIFFNESS,
+    CAMERA_ZOOM_DAMPING,
+    dt,
+  );
+  cam.zoom = Math.max(0.94, Math.min(1.07, zOsc.x));
+  cam.zoomVelocity = zOsc.v;
 
   // 5. Decay chromatic impact flash
   cam.chromaticFlash = Math.max(0, cam.chromaticFlash - dt * 6.5);

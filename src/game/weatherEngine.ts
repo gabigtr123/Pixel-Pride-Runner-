@@ -11,6 +11,7 @@ import {
   WEATHER_TRANSITION_RATE,
 } from './constants';
 import { applyPlayerSpringImpulse, spawnDebris } from './physics';
+import { expSmooth } from './scientificPhysics';
 import type { GameState, WeatherRegime, WeatherRuntimeState } from './types';
 
 export interface WeatherStepContext {
@@ -53,17 +54,36 @@ export function createInitialWeatherState(
  * Resolves the natural biome weather regime when no manual/live override is active.
  */
 export function resolveBiomeWeatherRegime(
-  state: Pick<GameState, 'zoneIndex' | 'christmasTheme'>,
+  state: Pick<GameState, 'zoneIndex' | 'christmasTheme' | 'visualTheme'>,
 ): WeatherRegime {
-  if (state.christmasTheme) return 'snow';
-  const biome = BIOMES[state.zoneIndex % BIOMES.length];
+  if (state.visualTheme === 'plastic') return 'clear';
+  if (state.christmasTheme || state.visualTheme === 'christmas' || state.visualTheme === 'winter') {
+    return 'snow';
+  }
+  if (state.visualTheme === 'neon') return 'rain';
+  const z = ((Math.floor(state.zoneIndex) % BIOMES.length) + BIOMES.length) % BIOMES.length;
+  const biome = BIOMES[z];
   if (!biome) return 'clear';
   if (biome.weather === 'snow') return 'snow';
   if (biome.weather === 'embers') return 'heat';
-  if (state.zoneIndex === 2) return 'fog'; // Starlight Citadel mist
-  if (state.zoneIndex === 6) return 'rain'; // Cyber Neon Skyway rain
-  if (state.zoneIndex === 9) return 'storm'; // Astral Citadel storm
+  if (z === 2) return 'fog'; // Starlight Citadel mist
+  if (z === 6) return 'rain'; // Cyber Neon Skyway rain
+  if (z === 9) return 'storm'; // Astral Citadel storm
   return 'clear';
+}
+
+/**
+ * Computes the active wind-speed multiplier from the current weather wind vector
+ * (used prior to scrollDx integration so weather entities scroll in exact lockstep with terrain).
+ */
+export function getWeatherWindSpeedMult(
+  state: Pick<GameState, 'weather' | 'windActiveTimer'>,
+  physicsEnabled: boolean,
+): number {
+  if (physicsEnabled && state.windActiveTimer <= 0 && Math.abs(state.weather.windVx) > 22) {
+    return Math.max(0.91, Math.min(1.09, 1 + state.weather.windVx * 0.0011));
+  }
+  return 1;
 }
 
 export interface WeatherStepCallbacks {
@@ -74,7 +94,7 @@ export interface WeatherStepCallbacks {
 
 /**
  * Advances the v7.0 Dynamic Weather Engine:
- * - Smoothly ramps weather transitions and surface wetness / snow / fog / heat
+ * - Smoothly ramps weather transitions and surface wetness / snow / fog / heat via exact expSmooth
  * - Drives live/procedural wind gusts
  * - Spawns & scrolls puddles (hydroplane boost), ice patches, snowdrifts, thermal updrafts,
  *   and telegraphed storm lightning strikes
@@ -90,8 +110,12 @@ export function stepWeatherEngine(
   const w = state.weather;
   const p = state.player;
   w.physicsEnabled = ctx.physicsEnabled;
-  w.liveWindKmh = ctx.liveWindKmh ?? w.liveWindKmh;
-  w.livePrecipMm = ctx.livePrecipMm ?? w.livePrecipMm;
+  if (ctx.liveWindKmh !== undefined) {
+    w.liveWindKmh = ctx.liveWindKmh;
+  }
+  if (ctx.livePrecipMm !== undefined) {
+    w.livePrecipMm = ctx.livePrecipMm;
+  }
 
   // 1. Smoothly transition between weather regimes
   if (ctx.targetRegime !== w.target) {
@@ -118,16 +142,15 @@ export function stepWeatherEngine(
     }
   }
 
-  // 2. Smoothly accumulate/evaporate environmental surfaces
+  // 2. Smoothly accumulate/evaporate environmental surfaces (exact exponential relaxation)
   const targetWet = w.current === 'rain' || w.current === 'storm' ? w.intensity : 0;
   const targetSnow = w.current === 'snow' ? w.intensity : 0;
   const targetFog = w.current === 'fog' ? w.intensity : 0;
   const targetHeat = w.current === 'heat' ? w.intensity : 0;
-  const surfaceRate = dt * 0.25;
-  w.wetness += (targetWet - w.wetness) * Math.min(1, surfaceRate * 2.5);
-  w.snowAccumulation += (targetSnow - w.snowAccumulation) * Math.min(1, surfaceRate * 2.5);
-  w.fogDensity += (targetFog - w.fogDensity) * Math.min(1, surfaceRate * 2.5);
-  w.heatShimmer += (targetHeat - w.heatShimmer) * Math.min(1, surfaceRate * 2.5);
+  w.wetness = expSmooth(w.wetness, targetWet, 0.625, dt);
+  w.snowAccumulation = expSmooth(w.snowAccumulation, targetSnow, 0.625, dt);
+  w.fogDensity = expSmooth(w.fogDensity, targetFog, 0.625, dt);
+  w.heatShimmer = expSmooth(w.heatShimmer, targetHeat, 0.625, dt);
   w.lightningFlash = Math.max(0, w.lightningFlash - dt * 3.4);
   w.hydroplaneTimer = Math.max(0, w.hydroplaneTimer - dt);
 
@@ -148,13 +171,10 @@ export function stepWeatherEngine(
     const liveScale = w.liveWindKmh !== null ? Math.min(1.5, w.liveWindKmh / 25) : 0.6;
     baseWind = -26 * liveScale * w.intensity;
   }
-  w.windVx += (baseWind - w.windVx) * Math.min(1, dt * 3.2);
+  w.windVx = expSmooth(w.windVx, baseWind, 3.2, dt);
 
   // Compute subtle weather wind speed multiplier (only when physicsEnabled & outside World 8 gust)
-  let windSpeedMult = 1;
-  if (w.physicsEnabled && state.windActiveTimer <= 0 && Math.abs(w.windVx) > 22) {
-    windSpeedMult = Math.max(0.91, Math.min(1.09, 1 + w.windVx * 0.0011));
-  }
+  const windSpeedMult = getWeatherWindSpeedMult(state, w.physicsEnabled);
 
   // Only spawn interactive stage hazards during active playing phase
   if (state.phase !== 'playing') {
@@ -247,7 +267,7 @@ export function stepWeatherEngine(
         state.audioQueue.push({ type: 'thunder' });
         spawnDebris(state, bolt.x, GROUND_Y - 4, 10, ['#FFF8A8', '#78F0FF', '#FFFFFF'], 'spark', 80, 195, 0.55, rng);
 
-        if (!bolt.resolved) {
+        if (w.physicsEnabled && !bolt.resolved) {
           bolt.resolved = true;
           // Lightning can also zap nearby hazards!
           callbacks.onLightningStrikeHazard(bolt.x, WEATHER_LIGHTNING_RADIUS * 1.45);

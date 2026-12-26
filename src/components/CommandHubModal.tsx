@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ACHIEVEMENTS_CATALOG, type AchievementsStorageState } from '../game/achievements';
 import { JUKEBOX_TRACKS } from '../game/audio';
 import type { DailyProgressState } from '../game/daily';
@@ -140,16 +140,31 @@ export function CommandHubModal({
   const [cityResults, setCityResults] = useState<CitySearchResult[]>([]);
   const [weatherStatus, setWeatherStatus] = useState<string | null>(null);
   const [busyWeather, setBusyWeather] = useState(false);
+  const weatherRef = useRef(weather);
+  weatherRef.current = weather;
+  const syncSeqRef = useRef(0);
+  const syncAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      syncAbortRef.current?.abort();
+    };
+  }, []);
 
   if (!open) return null;
 
   const syncCity = async (name: string, lat: number, lon: number) => {
+    const seq = ++syncSeqRef.current;
+    syncAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    syncAbortRef.current = ctrl;
     setBusyWeather(true);
     setWeatherStatus('Syncing live weather...');
     try {
-      const live = await fetchLiveWeather(lat, lon);
+      const live = await fetchLiveWeather(lat, lon, ctrl.signal);
+      if (ctrl.signal.aborted || seq !== syncSeqRef.current) return;
       onWeatherChange({
-        ...weather,
+        ...weatherRef.current,
         source: 'live',
         liveWeather: live.weather,
         liveIsDay: live.isDay,
@@ -165,16 +180,23 @@ export function CommandHubModal({
         `${name}: ${getWeatherEmoji(live.weather)} ${live.temperatureC}°C · Wind ${live.windSpeedKmh} km/h`,
       );
     } catch {
-      setWeatherStatus('Offline — kept cached weather.');
+      if (!ctrl.signal.aborted && seq === syncSeqRef.current) {
+        setWeatherStatus('Offline — kept cached weather.');
+      }
     } finally {
-      setBusyWeather(false);
+      if (seq === syncSeqRef.current) {
+        setBusyWeather(false);
+      }
     }
   };
 
   const handleGpsSync = async () => {
+    const seq = ++syncSeqRef.current;
+    syncAbortRef.current?.abort();
     setBusyWeather(true);
     setWeatherStatus('Detecting location...');
     const loc = await detectDeviceLocation();
+    if (seq !== syncSeqRef.current) return;
     if (!loc.ok) {
       setWeatherStatus(loc.message);
       setBusyWeather(false);

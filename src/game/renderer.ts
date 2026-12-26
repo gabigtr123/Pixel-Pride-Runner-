@@ -1,6 +1,9 @@
 import { resolveBackdropId } from './artAssets';
 import {
   BIOMES,
+  FALL_GRAVITY,
+  GRAVITY,
+  GROUND_Y,
   VIRTUAL_HEIGHT,
   VIRTUAL_WIDTH,
 } from './constants';
@@ -60,6 +63,118 @@ export interface RenderEnvironment {
   plasticTheme?: boolean;
   weatherOverride?: WeatherCondition | null;
   nightFactor?: number;
+  showPhysicsVectors?: boolean;
+}
+
+function drawVectorArrow(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  dx: number,
+  dy: number,
+  color: string,
+  label?: string,
+): void {
+  const len = Math.hypot(dx, dy);
+  if (len < 3) return;
+  const x1 = x0 + dx;
+  const y1 = y0 + dy;
+  const ux = dx / len;
+  const uy = dy / len;
+  const head = Math.min(5, len * 0.35);
+
+  ctx.strokeStyle = '#080C1C';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x1 - ux * head - uy * head * 0.55, y1 - uy * head + ux * head * 0.55);
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x1 - ux * head + uy * head * 0.55, y1 - uy * head - ux * head * 0.55);
+  ctx.stroke();
+
+  if (label) {
+    ctx.font = 'bold 6px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#080C1C';
+    ctx.fillText(label, x1 + 3, y1 + 2.5);
+    ctx.fillStyle = color;
+    ctx.fillText(label, x1 + 2.5, y1 + 2);
+  }
+}
+
+/**
+ * Draws real-time scientific physics force/velocity vectors, parabolic jump trajectory
+ * preview y(t) = y_0 + v_y*t + 0.5*g*t^2, and spinning debris velocity vectors in world space.
+ */
+function drawPhysicsVectorOverlay(ctx: CanvasRenderingContext2D, state: GameState): void {
+  const p = state.player;
+  const pt = state.physicsTelemetry;
+  const cx = p.x + p.width * 0.5;
+  const cy = p.y - p.height * 0.5;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // 1. Parabolic ballistic trajectory arc when airborne: y(t) = y0 + vy*t + 0.5*g*t^2
+  if (!p.onGround && p.dashTimer <= 0 && !p.koActive) {
+    const g = p.vy < 0 ? GRAVITY : FALL_GRAVITY;
+    ctx.fillStyle = 'rgba(120, 240, 255, 0.72)';
+    for (let step = 1; step <= 10; step++) {
+      const t = step * 0.045;
+      const px = cx + state.speed * t * 0.32;
+      const py = p.y + p.vy * t + 0.5 * g * t * t;
+      if (py > GROUND_Y) break;
+      ctx.beginPath();
+      ctx.arc(px, py, step % 2 === 0 ? 1.4 : 1.0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // 2. Center-of-mass crosshair
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 1.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 3. Velocity vector v (cyan)
+  const vdx = Math.max(-42, Math.min(42, (state.speed + p.vxImpulse) * 0.14));
+  const vdy = Math.max(-36, Math.min(36, p.vy * 0.095));
+  drawVectorArrow(ctx, cx, cy, vdx, vdy, '#58F0FF', 'v');
+
+  // 4. Gravity mg (gold) & Ground Normal Force N (emerald when grounded)
+  drawVectorArrow(ctx, cx, cy, 0, 18, '#FFE05C', 'mg');
+  if (p.onGround) {
+    drawVectorArrow(ctx, cx, p.y, 0, -16, '#78F0A8', 'N');
+  }
+
+  // 5. Quadratic Aerodynamic Drag Force F_d (coral-red, opposing airflow)
+  const dragLen = Math.min(28, pt.dragForceN * 0.32);
+  if (dragLen >= 3) {
+    drawVectorArrow(ctx, cx, cy - 3, -dragLen, 0, '#FF6878', 'Fd');
+  }
+
+  // 6. Active rigid-body debris velocity vectors (visualizes Magnus curve & oblique bounce)
+  for (let i = 0; i < state.debris.length; i++) {
+    const d = state.debris[i];
+    if (!d.active) continue;
+    const ddx = Math.max(-18, Math.min(18, d.vx * 0.07));
+    const ddy = Math.max(-18, Math.min(18, d.vy * 0.07));
+    if (Math.hypot(ddx, ddy) >= 3) {
+      drawVectorArrow(ctx, d.x, d.y, ddx, ddy, 'rgba(120, 240, 168, 0.85)');
+    }
+  }
+
+  ctx.restore();
 }
 
 export function getRenderViewport(
@@ -208,7 +323,7 @@ export function renderGameWorld(
   // 2. Crisp 16-Bit Pixel-Art Terrain / Glossy Studded Baseplate, Platforms & Reflections
   ctx.imageSmoothingEnabled = false;
   drawGround(ctx, state, biome, view, activeWeather, christmasTheme, neonTheme, plasticTheme, transition);
-  drawWeatherSurfacePatches(ctx, state);
+  drawWeatherSurfacePatches(ctx, state, plasticTheme);
   drawWetGroundReflections(ctx, state, biome, view);
   drawGeysers(ctx, state);
   drawBestDistanceFlag(ctx, state, view);
@@ -247,6 +362,11 @@ export function renderGameWorld(
   // 6. High-DPI Smooth Weather Engine (3-Plane Rain/Splashes, Jagged Lightning, Snow, Fog, Thermals, Wind)
   drawWeatherEffects(ctx, state, view);
   drawLightningFlashOverlay(ctx, state, view);
+
+  // 6b. Optional Scientific Physics Vector & Parabolic Trajectory Lab Overlay
+  if (env?.showPhysicsVectors) {
+    drawPhysicsVectorOverlay(ctx, state);
+  }
 
   ctx.restore();
 

@@ -78,8 +78,8 @@ export function drawWeatherEffects(
         const seed = i * 73 + l * 191;
         const speedX = -slant * 2.4 + (i % 4) * 14;
         const x =
-          view.cameraX +
-          ((((seed * 19 - state.elapsed * speedX) % view.width) + view.width) % view.width);
+          left +
+          ((((seed * 19 - state.elapsed * speedX) % width) + width) % width);
         const y =
           top +
           ((((seed * 31 + state.elapsed * (layer.speedY + (i % 5) * 28)) % spanY) + spanY) % spanY);
@@ -97,8 +97,8 @@ export function drawWeatherEffects(
     for (let i = 0; i < splashCount; i++) {
       const cycle = (state.elapsed * 3.6 + i * 0.37) % 1;
       const sx =
-        view.cameraX +
-        ((((i * 67 + Math.floor(state.elapsed * 3.6 + i * 0.37) * 97) % view.width) + view.width) % view.width);
+        left +
+        ((((i * 67 + Math.floor(state.elapsed * 3.6 + i * 0.37) * 97) % width) + width) % width);
       const rx = 1.5 + cycle * 6.5;
       const ry = 0.6 + cycle * 1.8;
       ctx.globalAlpha = (1 - cycle) * 0.6;
@@ -209,8 +209,8 @@ export function drawWeatherEffects(
       const sway = Math.sin(state.elapsed * (1.8 + depth * 0.6) + i * 1.3) * (6 + depth * 4);
       const windX = (-w.windVx + 22) * (0.6 + depth * 0.35);
       const x =
-        view.cameraX +
-        ((((i * 47 + sway - state.elapsed * windX) % view.width) + view.width) % view.width);
+        left +
+        ((((i * 47 + sway - state.elapsed * windX) % width) + width) % width);
       const y = top + ((((i * 31 + state.elapsed * speedY) % spanY) + spanY) % spanY);
       const radius = 0.9 + depth * 0.75;
       ctx.fillStyle = depth === 2 ? 'rgba(255, 255, 255, 0.92)' : `rgba(214, 240, 255, ${(0.42 + depth * 0.22).toFixed(2)})`;
@@ -252,8 +252,8 @@ export function drawWeatherEffects(
     for (let i = 0; i < embers; i++) {
       const sway = Math.sin(state.elapsed * 3.1 + i * 1.4) * 8;
       const x =
-        view.cameraX +
-        ((((i * 53 + sway - state.elapsed * (24 + (i % 3) * 10)) % view.width) + view.width) % view.width);
+        left +
+        ((((i * 53 + sway - state.elapsed * (24 + (i % 3) * 10)) % width) + width) % width);
       const y = top + ((((i * 37 - state.elapsed * (34 + (i % 4) * 14)) % spanY) + spanY) % spanY);
       const r = 1.1 + (i % 3) * 0.55;
       ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 224, 96, 0.85)' : 'rgba(255, 108, 44, 0.78)';

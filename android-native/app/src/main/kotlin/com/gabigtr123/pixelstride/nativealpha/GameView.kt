@@ -633,6 +633,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                         engine.liveIsDay = res.isDay
                         engine.liveTemperatureC = res.temperatureC
                         engine.liveLocationName = res.locationLabel
+                        engine.weatherEngine.liveWindKmh = res.windSpeedKmh
+                        engine.weatherEngine.livePrecipMm = res.precipitationMm
                         liveWeatherFetchedAtMs = System.currentTimeMillis()
                         engine.weatherStatusMsg = Strings.liveWeatherStatus(
                             lang,
@@ -1359,6 +1361,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             UiAction.SET_TOD_NIGHT -> setTimeOfDayLocked(TimeOfDayMode.NIGHT)
             UiAction.SET_WX_AUTO -> {
                 engine.weatherSource = WeatherSource.AUTO
+                engine.weatherEngine.liveWindKmh = null
+                engine.weatherEngine.livePrecipMm = null
                 engine.weatherStatusMsg = Strings.weatherAutoStatus(lang)
                 persistSave(saveMeta = false)
                 vibrate(8, 40)
@@ -1893,6 +1897,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
 
     private fun setManualWeatherLocked(cond: WeatherCondition) {
         engine.weatherSource = WeatherSource.MANUAL
+        engine.weatherEngine.liveWindKmh = null
+        engine.weatherEngine.livePrecipMm = null
         engine.manualWeather = cond
         engine.weatherStatusMsg = Strings.manualWeatherStatus(lang, cond.label)
         persistSave(saveMeta = false)

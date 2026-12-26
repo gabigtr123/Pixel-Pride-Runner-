@@ -433,6 +433,8 @@ export interface BiomePalette {
   weather?: 'snow' | 'embers' | 'bubbles';
 }
 
+export type VisualTheme = 'classic' | 'winter' | 'christmas' | 'neon' | 'plastic';
+
 export interface RunSnapshot {
   score: number;
   bestScore: number;
@@ -448,6 +450,7 @@ export interface RunSnapshot {
   automatonDefeated?: boolean;
   omegaDefeated?: boolean;
   christmasTheme?: boolean;
+  visualTheme?: VisualTheme;
   gameMode: GameMode;
   isNewBest: boolean;
   activeRelics?: RelicId[];
@@ -469,10 +472,27 @@ export interface RunSnapshot {
 
 export type FinalRunSummary = RunSnapshot;
 
+export interface HudPhysicsSnapshot {
+  speedMs: number;
+  vxMs: number;
+  vyMs: number;
+  altitudeM: number;
+  kineticEnergyJ: number;
+  potentialEnergyJ: number;
+  mechanicalEnergyJ: number;
+  dragForceN: number;
+  frictionCoeff: number;
+  airDensityKgM3: number;
+  reynoldsNumber: number;
+  gForce: number;
+  atmosphereLabel: string;
+}
+
 export interface HudSnapshot {
   phase: GamePhase;
   characterId: CharacterId;
   gameMode: GameMode;
+  visualTheme: VisualTheme;
   score: number;
   bestScore: number;
   distance: number;
@@ -528,6 +548,7 @@ export interface HudSnapshot {
   flowOverdriveActive: boolean;
   flowOverdriveSeconds: number;
   vaultActive: boolean;
+  physics: HudPhysicsSnapshot;
   finalRun: RunSnapshot | null;
 }
 
@@ -536,6 +557,7 @@ export interface GameState {
   characterId: CharacterId;
   gameMode: GameMode;
   christmasTheme: boolean;
+  visualTheme?: VisualTheme;
   customCharacter?: CustomCharacterConfig;
   trailId: TrailId;
   hatId: HatId;
@@ -614,11 +636,16 @@ export interface GameState {
   flowMeter: number; // 0..100
   flowOverdriveTimer: number;
   zoneIndex: number;
+  startZoneIndex: number;
   zoneBannerTimer: number;
   level: number;
+  startLevel: number;
   dayCycleCount: number;
   levelBannerTimer: number;
   hitstopTimer: number;
+  hitstopDashQueued: boolean;
+  hitstopDuckQueued: boolean;
+  hitstopJumpReleaseQueued: boolean;
   shakeTrauma: number;
   gameOverDelayTimer: number;
   nextEntityId: number;
@@ -629,6 +656,7 @@ export interface GameState {
   camera: CameraState;
   player: PlayerState;
   weather: WeatherRuntimeState;
+  physicsTelemetry: import('./scientificPhysics').PhysicsTelemetry;
   platforms: PlatformEntity[];
   hazards: HazardEntity[];
   pickups: PickupEntity[];

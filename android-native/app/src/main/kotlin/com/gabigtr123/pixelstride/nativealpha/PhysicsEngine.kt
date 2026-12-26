@@ -50,6 +50,9 @@ class PhysicsEngine {
 
     val debris: Array<DebrisParticle> = Array(MAX_DEBRIS) { DebrisParticle() }
     private var debrisCursor: Int = 0
+    private val residualStepArray = FloatArray(1)
+    private val oscScratch = ScientificPhysics.OscillatorState()
+    val telemetry = ScientificPhysics.PhysicsTelemetry()
 
     fun reset(anchorX: Float = 76f, anchorY: Float = 200f) {
         accumulator = 0f
@@ -74,16 +77,22 @@ class PhysicsEngine {
     }
 
     fun consumeSubsteps(rawDt: Float): FloatArray {
-        val clamped = rawDt.coerceIn(0f, 0.05f)
+        if (!rawDt.isFinite() || rawDt <= 0f) return FIXED_STEP_ARRAYS[0]
+        val clamped = min(rawDt, 0.05f)
         accumulator += clamped
         var count = 0
         while (accumulator >= FIXED_PHYSICS_DT && count < MAX_PHYSICS_SUBSTEPS) {
             count++
             accumulator -= FIXED_PHYSICS_DT
         }
+        // Prevent 2x fast-forward spiral after transient lag spikes
+        if (count >= MAX_PHYSICS_SUBSTEPS && accumulator > FIXED_PHYSICS_DT) {
+            accumulator = FIXED_PHYSICS_DT
+        }
         if (count == 0 && clamped > 0f) {
             accumulator = 0f
-            return floatArrayOf(clamped)
+            residualStepArray[0] = clamped
+            return residualStepArray
         }
         return FIXED_STEP_ARRAYS[count]
     }
@@ -103,11 +112,13 @@ class PhysicsEngine {
     ): Pair<Float, Float> {
         val slideMult = if (isDucking && onGround) surface.slideSpeedMult else 1f
         val desired = baseTargetSpeed * slideMult
-        val blend = 1f - exp(-surface.accelRate * dt)
+        val blend = 1f - exp((-surface.accelRate * dt).toDouble()).toFloat()
         val nextSpeed = currentSpeed + (desired - currentSpeed) * blend
 
         if (abs(vxImpulse) > 0.25f) {
-            val decay = exp(-(if (surface == SurfaceType.ICE) 2.4f else 5.2f) * dt)
+            val mu = ScientificPhysics.surfaceCoulombMu(surface)
+            val decayRate = if (onGround) 1.9f + mu * 3.9f else 2.8f
+            val decay = exp((-decayRate * dt).toDouble()).toFloat()
             vxImpulse *= decay
         } else {
             vxImpulse = 0f
@@ -128,44 +139,61 @@ class PhysicsEngine {
         isDashing: Boolean,
         groundY: Float,
         dt: Float,
+        zoneIndex: Int = 0,
+        plasticTheme: Boolean = false,
+        winterTheme: Boolean = false,
+        christmasTheme: Boolean = false,
+        neonTheme: Boolean = false,
     ) {
-        val fx = (1f - scaleX) * SPRING_STIFFNESS - scaleVx * SPRING_DAMPING
-        val fy = (1f - scaleY) * SPRING_STIFFNESS - scaleVy * SPRING_DAMPING
-        scaleVx += fx * dt
-        scaleVy += fy * dt
-        scaleX = (scaleX + scaleVx * dt).coerceIn(0.62f, 1.45f)
-        scaleY = (scaleY + scaleVy * dt).coerceIn(0.58f, 1.48f)
+        if (!dt.isFinite() || dt <= 0f) return
 
+        // 1. Exact closed-form analytical damped harmonic oscillators for squash & stretch
+        ScientificPhysics.stepAnalyticalOscillator(oscScratch, scaleX, scaleVx, 1f, SPRING_STIFFNESS, SPRING_DAMPING, dt)
+        scaleX = oscScratch.x.coerceIn(0.62f, 1.45f)
+        scaleVx = oscScratch.v
+
+        ScientificPhysics.stepAnalyticalOscillator(oscScratch, scaleY, scaleVy, 1f, SPRING_STIFFNESS, SPRING_DAMPING, dt)
+        scaleY = oscScratch.x.coerceIn(0.58f, 1.48f)
+        scaleVy = oscScratch.v
+
+        // 2. Exact analytical oscillator for forward lean / air pitch tilt
         val targetTilt = when {
             isDucking -> -0.18f
             isDashing -> 0.34f
             !onGround -> (playerVy * 0.00065f).coerceIn(-0.24f, 0.28f)
             else -> 0.08f + min(0.14f, (speed - 140f) * 0.00075f)
         }
-        val fTilt = (targetTilt - tiltAngle) * TILT_STIFFNESS - tiltVelocity * TILT_DAMPING
-        tiltVelocity += fTilt * dt
-        tiltAngle = (tiltAngle + tiltVelocity * dt).coerceIn(-0.45f, 0.55f)
+        ScientificPhysics.stepAnalyticalOscillator(oscScratch, tiltAngle, tiltVelocity, targetTilt, TILT_STIFFNESS, TILT_DAMPING, dt)
+        tiltAngle = oscScratch.x.coerceIn(-0.45f, 0.55f)
+        tiltVelocity = oscScratch.v
 
-        // 5-node Verlet cloth chain
+        // 3. 5-node frame-rate-independent aerodynamic Verlet cloth with Von Karman Strouhal flutter
+        val atmo = ScientificPhysics.getBiomeAtmosphere(zoneIndex, plasticTheme, winterTheme, christmasTheme, neonTheme)
         val anchorX = playerX + if (isDucking) 3f else 5f
         val anchorY = playerY - playerHeight + if (isDucking) 5f else 8f
-        val windPush = -speed * 0.52f + windVx * 0.65f
-        val flutterPhase = elapsed * 14f
+        val relAirVx = -speed + windVx
+        val airSpeed = abs(relAirVx)
+        val aeroAccelX = (if (relAirVx >= 0f) 1f else -1f) * 0.0068f * atmo.dragScale * airSpeed * airSpeed
+        val netGravityY = 240f * (1f - atmo.buoyancyRatio)
+        val strouhalOmega = ScientificPhysics.computeStrouhalAngularFreq(airSpeed, CLOTH_SEGMENT_LEN * (CLOTH_NODES - 1))
+        val flutterPhase = elapsed * strouhalOmega
+        val verletDamping = exp((-18.1f * dt).toDouble()).toFloat()
 
         cloth[0].x = anchorX
         cloth[0].y = anchorY
         cloth[0].prevX = anchorX
         cloth[0].prevY = anchorY
 
+        val flutterAmp = (14f + airSpeed * 0.08f + abs(windVx) * 0.25f) * atmo.dragScale
         for (i in 1 until CLOTH_NODES) {
             val n = cloth[i]
-            val vx = (n.x - n.prevX) * 0.86f
-            val vy = (n.y - n.prevY) * 0.86f
+            val vx = (n.x - n.prevX) * verletDamping
+            val vy = (n.y - n.prevY) * verletDamping
             n.prevX = n.x
             n.prevY = n.y
-            val flutter = sin((flutterPhase - i * 1.1f).toDouble()).toFloat() * (16f + abs(windVx) * 0.25f)
-            n.x += vx + windPush * dt * dt * 16f
-            n.y += vy + (240f + flutter) * dt * dt
+            val flutter = sin((flutterPhase - i * 1.15f).toDouble()).toFloat() * flutterAmp
+            n.x += vx + aeroAccelX * dt * dt
+            n.y += vy + (netGravityY + flutter) * dt * dt
         }
 
         repeat(3) {
@@ -221,8 +249,23 @@ class PhysicsEngine {
         }
     }
 
-    fun stepDebris(windVx: Float, groundY: Float, dt: Float) {
-        val windForce = windVx * 1.4f
+    fun stepDebris(
+        windVx: Float,
+        groundY: Float,
+        dt: Float,
+        zoneIndex: Int = 0,
+        plasticTheme: Boolean = false,
+        winterTheme: Boolean = false,
+        christmasTheme: Boolean = false,
+        neonTheme: Boolean = false,
+    ) {
+        if (!dt.isFinite() || dt <= 0f) return
+        val atmo = ScientificPhysics.getBiomeAtmosphere(zoneIndex, plasticTheme, winterTheme, christmasTheme, neonTheme)
+        val muSurface = ScientificPhysics.surfaceCoulombMu(surface)
+        val dragCoeffPerPx = 0.0032f * atmo.dragScale
+        val spinDecay = exp((-0.85f * atmo.dragScale * dt).toDouble()).toFloat()
+        val netGrav = 540f * (1f - atmo.buoyancyRatio)
+
         for (d in debris) {
             if (!d.active) continue
             d.life -= dt
@@ -230,23 +273,23 @@ class PhysicsEngine {
                 d.active = false
                 continue
             }
-            d.vx += windForce * dt
-            d.vy += 540f * dt
-            d.x += d.vx * dt
-            d.y += d.vy * dt
+            ScientificPhysics.stepDebrisVerletFluid(
+                d = d,
+                gravityPx = 540f,
+                buoyancyRatio = atmo.buoyancyRatio,
+                windVx = windVx,
+                airDensity = atmo.airDensityKgM3,
+                dragCoeffPerPx = dragCoeffPerPx,
+                magnusScale = 0.014f,
+                dt = dt,
+            )
             d.rotation += d.vRot * dt
+            d.vRot *= spinDecay
 
-            if (d.y >= groundY - d.size * 0.5f) {
-                d.y = groundY - d.size * 0.5f
-                if (abs(d.vy) > 32f && d.restitution > 0.05f) {
-                    d.vy = -d.vy * d.restitution
-                    d.vx *= 0.72f
-                    d.vRot *= 0.65f
-                } else {
-                    d.vy = 0f
-                    d.vx *= 0.84f
-                    d.vRot *= 0.6f
-                }
+            val floorY = groundY - d.size * 0.5f
+            if (d.y >= floorY) {
+                d.y = floorY
+                ScientificPhysics.resolveDebrisGroundImpact(d, muSurface, netGrav, dt)
             }
         }
     }

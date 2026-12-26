@@ -4,17 +4,26 @@ import { getRelicDef } from './relics';
 import {
   CHARACTER_SPRITES,
   drawPixelGrid,
+  PET_CYBER_CAT_PALETTE,
+  PET_CYBER_CAT_SPRITE,
   PET_DRAGON_PALETTE,
   PET_DRAGON_SPRITE,
   PET_FOX_PALETTE,
   PET_FOX_SPRITE,
   PET_OWL_PALETTE,
   PET_OWL_SPRITE,
+  PET_PHOENIX_PALETTE,
+  PET_PHOENIX_SPRITE,
   PET_REINDEER_PALETTE,
   PET_REINDEER_SPRITE,
   type CharacterSpriteSet,
 } from './sprites';
-import { CHRISTMAS_BIOME_PALETTE } from './weather';
+import {
+  CHRISTMAS_BIOME_PALETTE,
+  NEON_BIOME_PALETTE,
+  PLASTIC_BIOME_PALETTE,
+  WINTER_BIOME_PALETTE,
+} from './weather';
 import type {
   CapeId,
   CharacterId,
@@ -218,9 +227,16 @@ export function renderRunCardToCanvas(
   ctx.imageSmoothingEnabled = false;
   const { summary, characterId, customCharacter, hatId, capeId, petId } = data;
   const rarityInfo = getCardRarity(summary);
-  const biome = summary.christmasTheme
-    ? CHRISTMAS_BIOME_PALETTE
-    : (BIOMES[Math.max(0, summary.zoneIndex) % BIOMES.length] ?? BIOMES[0]);
+  const biome =
+    summary.visualTheme === 'plastic'
+      ? PLASTIC_BIOME_PALETTE
+      : summary.visualTheme === 'winter'
+        ? WINTER_BIOME_PALETTE
+        : summary.visualTheme === 'neon'
+          ? NEON_BIOME_PALETTE
+          : summary.christmasTheme || summary.visualTheme === 'christmas'
+            ? CHRISTMAS_BIOME_PALETTE
+            : (BIOMES[Math.max(0, summary.zoneIndex) % BIOMES.length] ?? BIOMES[0]);
   const levelName = LEVEL_NAMES[Math.max(0, summary.level - 1) % LEVEL_NAMES.length];
 
   // 1. Outer trading card base & holographic pixel border
@@ -420,8 +436,8 @@ export function renderRunCardToCanvas(
       ctx.fillRect(petX + 6, groundTop - 4, 48, 8);
       drawPixelGrid(
         ctx,
-        PET_FOX_SPRITE,
-        { ...PET_FOX_PALETTE, O: '#48E8D8', o: '#1C8898', W: '#E4FFFF' },
+        PET_CYBER_CAT_SPRITE,
+        PET_CYBER_CAT_PALETTE,
         petX,
         groundTop - 54,
         petScale,
@@ -430,8 +446,8 @@ export function renderRunCardToCanvas(
     } else if (petId === 'phoenix') {
       drawPixelGrid(
         ctx,
-        PET_OWL_SPRITE,
-        { ...PET_OWL_PALETTE, W: '#FF8838', B: '#E83828', Y: '#FFE858' },
+        PET_PHOENIX_SPRITE,
+        PET_PHOENIX_PALETTE,
         petX,
         groundTop - 132,
         petScale,

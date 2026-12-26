@@ -714,7 +714,7 @@ internal class ParallaxRenderer(
         val band2Y = groundY - 74f
         when {
             engine.christmasTheme || engine.winterTheme || backdropKey == "winter" -> {
-                drawChristmasSky(c, engine.elapsed, band1Y, left, right)
+                drawChristmasSky(c, engine.elapsed, band1Y, left, right, showSleigh = engine.christmasTheme)
             }
             backdropKey == "astral" -> {
                 drawAstralNebula(c, engine.elapsed, band1Y, band2Y, left, top, right)
@@ -1091,6 +1091,8 @@ internal class ParallaxRenderer(
         worldRight: Float,
     ) {
         // Cosmic nebula bands using the static ALPHA_8 dither shader (zero allocations!)
+        if (ditherPaint1.shader == null) ditherPaint1.shader = ditherShader1
+        if (ditherPaint2.shader == null) ditherPaint2.shader = ditherShader2
         val driftX = (elapsed * 3f) % 4f
         ditherMatrix.setTranslate(driftX, worldTop)
         ditherShader1.setLocalMatrix(ditherMatrix)
@@ -1150,6 +1152,7 @@ internal class ParallaxRenderer(
         band1Y: Float,
         worldLeft: Float,
         worldRight: Float,
+        showSleigh: Boolean = true,
     ) {
         val auroraBaseY = band1Y - 36f
         var ax = floor(worldLeft / 12f) * 12f
@@ -1164,6 +1167,8 @@ internal class ParallaxRenderer(
             ax += 12f
             colIdx++
         }
+
+        if (!showSleigh) return
 
         // Santa's Sleigh + 2 Reindeer (lead Rudolph with blinking red nose!) flying left-to-right across upper sky
         val sleighSpan = (worldRight - worldLeft) + 140f
@@ -1819,7 +1824,7 @@ internal class ParallaxRenderer(
         }
 
         // Reset cleanly if simulation clock rewound (new run)
-        if (engine.elapsed < lastObservedElapsed - 0.5f) {
+        if (engine.elapsed < lastObservedElapsed - 1e-4f) {
             activeBackdropKey = targetKey
             prevBackdropKey = null
             activeZoneSnapshot = engine.zoneIndex
@@ -1832,10 +1837,8 @@ internal class ParallaxRenderer(
 
         // Gentle pre-arrival anticipation over last 22% of a classic distance zone
         targetBiomeScratch.copyFrom(baseTarget)
-        val allowAnticipation = !engine.christmasTheme &&
-            !engine.winterTheme &&
-            !engine.neonTheme &&
-            !engine.plasticTheme &&
+        val isFixedTheme = engine.christmasTheme || engine.winterTheme || engine.neonTheme || engine.plasticTheme
+        val allowAnticipation = !isFixedTheme &&
             engine.phase != GamePhase.TITLE &&
             engine.odysseyStage <= 0
         if (allowAnticipation) {
@@ -1848,14 +1851,15 @@ internal class ParallaxRenderer(
             }
         }
 
+        val zoneChanged = !isFixedTheme && activeZoneSnapshot != engine.zoneIndex
         if (activeBackdropKey == null) {
             activeBackdropKey = targetKey
             activeZoneSnapshot = engine.zoneIndex
             fromBiome.copyFrom(targetBiomeScratch)
             lastRenderedBiome.copyFrom(targetBiomeScratch)
             hasLastRenderedBiome = true
-        } else if (activeBackdropKey != targetKey || activeZoneSnapshot != engine.zoneIndex) {
-            prevBackdropKey = activeBackdropKey
+        } else if (activeBackdropKey != targetKey || zoneChanged) {
+            prevBackdropKey = if (activeBackdropKey != targetKey) activeBackdropKey else null
             if (hasLastRenderedBiome) {
                 fromBiome.copyFrom(lastRenderedBiome)
             } else {
@@ -1864,7 +1868,7 @@ internal class ParallaxRenderer(
             activeBackdropKey = targetKey
             activeZoneSnapshot = engine.zoneIndex
             transitionStartElapsed = engine.elapsed
-            transitionDuration = if (engine.phase == GamePhase.TITLE) TITLE_CROSSFADE_SECONDS else CROSSFADE_SECONDS
+            transitionDuration = if (engine.phase != GamePhase.PLAYING) TITLE_CROSSFADE_SECONDS else CROSSFADE_SECONDS
         }
 
         var rawT = 1f

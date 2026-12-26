@@ -583,9 +583,10 @@ export function drawIllustratedBackdrop(
     getParallaxLayerImage(backdropId, 'far') !== null ||
     getParallaxLayerImage(backdropId, 'mid') !== null;
 
+  const crossfadeLayers = isTransitioning && prevId !== null && prevId !== backdropId;
   if (hasCurrentArt) {
     // --- Plane 1: Far Horizon (0.08x) ---
-    if (isTransitioning && prevId) {
+    if (crossfadeLayers && prevId) {
       drawSingleFarPlane(ctx, smoothScroll, prevId, left, right, 1 - farT);
       drawSingleFarPlane(ctx, smoothScroll, backdropId, left, right, farT);
     } else {
@@ -600,7 +601,7 @@ export function drawIllustratedBackdrop(
         : backdropId === 'plastic'
           ? 0.12
           : 0.24;
-    const totalMist = Math.min(0.46, baseMist + tr.bridgeMistAlpha);
+    const totalMist = Math.min(0.46, baseMist + (crossfadeLayers ? tr.bridgeMistAlpha : 0));
     ctx.save();
     ctx.globalAlpha = totalMist;
     ctx.fillStyle = getCachedLinearGradient(
@@ -620,7 +621,7 @@ export function drawIllustratedBackdrop(
     ctx.restore();
 
     // --- Plane 2: Midground Landmarks (0.24x) ---
-    if (isTransitioning && prevId) {
+    if (crossfadeLayers && prevId) {
       drawSingleMidPlane(ctx, smoothScroll, smoothElapsed, prevId, left, right, 1 - midT);
       drawSingleMidPlane(ctx, smoothScroll, smoothElapsed, backdropId, left, right, midT);
     } else {
@@ -628,7 +629,7 @@ export function drawIllustratedBackdrop(
     }
 
     // --- Plane 3: Near Trackside Foreground (0.52x) ---
-    if (isTransitioning && prevId) {
+    if (crossfadeLayers && prevId) {
       drawSingleNearPlane(ctx, smoothScroll, prevId, left, right, effectiveNight, 1 - nearT);
       drawSingleNearPlane(ctx, smoothScroll, backdropId, left, right, effectiveNight, nearT);
     } else {

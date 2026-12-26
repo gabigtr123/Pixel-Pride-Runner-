@@ -273,6 +273,8 @@ function hudDiscreteChanged(a: HudSnapshot, b: HudSnapshot): boolean {
     a.phase !== b.phase ||
     a.gameMode !== b.gameMode ||
     a.characterId !== b.characterId ||
+    a.visualTheme !== b.visualTheme ||
+    a.zoneName !== b.zoneName ||
     a.coins !== b.coins ||
     a.combo !== b.combo ||
     a.hp !== b.hp ||
@@ -320,14 +322,26 @@ function hudDiscreteChanged(a: HudSnapshot, b: HudSnapshot): boolean {
   );
 }
 
-function hudContinuousChanged(a: HudSnapshot, b: HudSnapshot): boolean {
-  return (
+function hudContinuousChanged(a: HudSnapshot, b: HudSnapshot, includePhysics = false): boolean {
+  if (
     a.score !== b.score ||
     a.bestScore !== b.bestScore ||
     a.distance !== b.distance ||
     a.ghostSplitMeters !== b.ghostSplitMeters ||
     Math.floor(a.flowMeter / 2) !== Math.floor(b.flowMeter / 2)
-  );
+  ) {
+    return true;
+  }
+  if (includePhysics) {
+    return (
+      a.physics.speedMs !== b.physics.speedMs ||
+      a.physics.kineticEnergyJ !== b.physics.kineticEnergyJ ||
+      a.physics.potentialEnergyJ !== b.physics.potentialEnergyJ ||
+      a.physics.gForce !== b.physics.gForce ||
+      a.physics.dragForceN !== b.physics.dragForceN
+    );
+  }
+  return false;
 }
 
 export default function App() {
@@ -378,6 +392,16 @@ export default function App() {
   });
 
   const [muted, setMuted] = useState<boolean>(() => (typeof window !== 'undefined' ? loadMuted() : false));
+  const [physicsLabOpen, setPhysicsLabOpen] = useState<boolean>(false);
+  const physicsLabOpenRef = useRef<boolean>(false);
+  physicsLabOpenRef.current = physicsLabOpen;
+  const handleTogglePhysicsLab = useCallback(() => {
+    setPhysicsLabOpen((prev) => {
+      const next = !prev;
+      physicsLabOpenRef.current = next;
+      return next;
+    });
+  }, []);
   const [showTouchControls, setShowTouchControls] = useState<boolean>(() => {
     try {
       return typeof window !== 'undefined'
@@ -503,14 +527,15 @@ export default function App() {
       }
 
       // Auto-save Personal Best Offline Ghost Replay on Odyssey or Daily run end
+      // Keep Odyssey+ Remix ghosts separate so 1.12x Remix runs never overwrite normal Odyssey PB ghosts!
       if (
         nextState.finalRun.gameMode === 'odyssey' &&
         nextState.finalRun.odysseyStage !== undefined
       ) {
-        const saved = saveGhostIfBetter(
-          getOdysseyGhostKey(nextState.finalRun.odysseyStage),
-          buildRecordedGhost(nextState),
-        );
+        const ghostKey = nextState.finalRun.odysseyRemix
+          ? `odyssey_remix_${nextState.finalRun.odysseyStage}`
+          : getOdysseyGhostKey(nextState.finalRun.odysseyStage);
+        const saved = saveGhostIfBetter(ghostKey, buildRecordedGhost(nextState));
         if (saved) setGhostCodes(loadAllGhostCodes());
       } else if (nextState.finalRun.gameMode === 'daily') {
         const saved = saveGhostIfBetter(
@@ -608,8 +633,8 @@ export default function App() {
     const shouldPush =
       force ||
       hudDiscreteChanged(hudRef.current, nextHud) ||
-      (hudContinuousChanged(hudRef.current, nextHud) &&
-        now - lastHudContinuousSyncRef.current >= 95);
+      (hudContinuousChanged(hudRef.current, nextHud, physicsLabOpenRef.current) &&
+        now - lastHudContinuousSyncRef.current >= (physicsLabOpenRef.current ? 65 : 95));
     if (shouldPush) {
       lastHudContinuousSyncRef.current = now;
       hudRef.current = nextHud;
@@ -820,16 +845,30 @@ export default function App() {
       launchRunWithChallenge(curr.activeChallenge);
       return;
     }
+    if (curr && curr.phase !== 'title' && curr.activeGhost && curr.gameMode !== 'daily') {
+      const localPb =
+        curr.odysseyStage !== null
+          ? loadGhost(
+              curr.odysseyRemix
+                ? `odyssey_remix_${curr.odysseyStage}`
+                : getOdysseyGhostKey(curr.odysseyStage),
+            )
+          : null;
+      const isImportedGhost =
+        curr.odysseyStage === null ||
+        !localPb ||
+        encodeGhostCode(localPb) !== encodeGhostCode(curr.activeGhost);
+      if (isImportedGhost) {
+        handleStartGhost(curr.activeGhost);
+        return;
+      }
+    }
     if (curr && curr.phase !== 'title' && curr.odysseyStage !== null) {
       handleStartOdysseyStage(curr.odysseyStage, curr.odysseyRemix);
       return;
     }
-    if (curr && curr.phase !== 'title' && curr.activeGhost && curr.gameMode !== 'daily') {
-      handleStartGhost(curr.activeGhost);
-      return;
-    }
     launchRunWithChallenge(null);
-  }, [handleStartGhost, handleStartOdysseyStage, launchRunWithChallenge]);
+  }, [handleStartGhost, handleStartOdysseyStage, launchRunWithChallenge, openHub]);
 
   const handleStartChallenge = useCallback(
     (spec: ChallengeSpec) => {
@@ -845,6 +884,7 @@ export default function App() {
       const picked = selectRelic(curr, index, runRngRef.current);
       if (!picked) return;
       clearHeldInputs();
+      audioRef.current?.startMusic();
       audioRef.current?.playEvents(curr.audioQueue);
       triggerHaptic('powerup');
       syncDomAndHud(curr, true);
@@ -1110,8 +1150,14 @@ export default function App() {
     baseState.hatId = shopRef.current.activeHat;
     baseState.capeId = shopRef.current.activeCape;
     baseState.petId = shopRef.current.activePet;
+    baseState.trailId = shopRef.current.activeTrail;
     baseState.gameMode = gameModeRef.current;
+    baseState.visualTheme = weatherRef.current.theme;
+    baseState.christmasTheme = weatherRef.current.theme === 'christmas';
     baseState.gadgets = [...shopRef.current.equippedGadgets];
+    audio.setChristmasMode(weatherRef.current.theme === 'christmas');
+    audio.setNeonMode(weatherRef.current.theme === 'neon');
+    audio.setPlasticMode(weatherRef.current.theme === 'plastic');
     const initialState = autoStart
       ? startNewRun(baseState, {
           ...computeActiveRunBonus(dailyRef.current),
@@ -1123,9 +1169,13 @@ export default function App() {
           capeId: shopRef.current.activeCape,
           petId: shopRef.current.activePet,
           gameMode: gameModeRef.current,
+          christmasTheme: weatherRef.current.theme === 'christmas',
           gadgets: shopRef.current.equippedGadgets,
         })
       : baseState;
+    if (autoStart) {
+      audio.startMusic();
+    }
     stateRef.current = initialState;
     document.body.dataset.state = initialState.phase;
     handlersRef.current.syncDomAndHud(initialState, true);
@@ -1162,6 +1212,12 @@ export default function App() {
       if (e.code === 'KeyM') {
         e.preventDefault();
         handlersRef.current.handleToggleMute();
+        return;
+      }
+
+      if (e.code === 'KeyV' || e.code === 'F3') {
+        e.preventDefault();
+        handleTogglePhysicsLab();
         return;
       }
 
@@ -1308,6 +1364,7 @@ export default function App() {
     let persistedBestDist = initialBestDist;
     const persistedModeBests: Record<GameMode, number> = { ...initialModeBests };
     let lastRenderedPhase = '';
+    let lastVisualKey = '';
 
     const pollGamepad = (st: GameState) => {
       if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
@@ -1320,6 +1377,24 @@ export default function App() {
       const gp = pads.find((p): p is Gamepad => Boolean(p && p.connected));
       const prev = gamepadPrevRef.current;
       if (!gp) {
+        const inp = inputRef.current;
+        if (prev.jump) {
+          const stillHeld =
+            inp.keysHeld.has('Space') ||
+            inp.keysHeld.has('ArrowUp') ||
+            inp.keysHeld.has('KeyW') ||
+            inp.jumpPointerIds.size > 0;
+          if (!stillHeld && inp.jumpHeld) {
+            inp.jumpHeld = false;
+            inp.jumpReleaseQueued = true;
+          }
+        }
+        if (prev.duck) {
+          inp.duckHeld =
+            inp.keysHeld.has('ArrowDown') ||
+            inp.keysHeld.has('KeyS') ||
+            inp.duckPointerIds.size > 0;
+        }
         prev.jump = false;
         prev.duck = false;
         prev.dash = false;
@@ -1386,6 +1461,10 @@ export default function App() {
         const isFrozen =
           st.phase === 'paused' || st.phase === 'gameover' || st.phase === 'perkDraft';
         const viewportKey = syncCanvasSize(mode);
+        const wSettings = weatherRef.current;
+        st.visualTheme = wSettings.theme;
+        st.christmasTheme = wSettings.theme === 'christmas';
+        const visualKey = `${wSettings.theme}:${wSettings.timeOfDay}:${wSettings.source}:${wSettings.manualWeather}:${st.characterId}:${st.hatId}:${st.capeId}:${st.petId}:${physicsLabOpenRef.current ? 1 : 0}`;
         if (!isFrozen) {
           const inp = inputRef.current;
           const inputFrame: InputFrame = {
@@ -1401,19 +1480,18 @@ export default function App() {
           inp.duckQueued = false;
           inp.dashQueued = false;
 
-          const wSettings = weatherRef.current;
           const overrideWeather = getEffectiveWeather(wSettings);
           stepSimulation(st, rawDt, inputFrame, runRngRef.current, {
             targetRegime: overrideWeather ?? undefined,
             physicsEnabled: wSettings.weatherPhysicsEnabled,
-            liveWindKmh: wSettings.windSpeedKmh,
-            livePrecipMm: wSettings.precipitationMm,
+            liveWindKmh: wSettings.source === 'live' ? wSettings.windSpeedKmh : null,
+            livePrecipMm: wSettings.source === 'live' ? wSettings.precipitationMm : null,
           });
           audio.setBossMode(Boolean(st.boss));
           audio.setOmegaBossMode(st.boss?.kind === 'omega');
-          audio.setChristmasMode(weatherRef.current.theme === 'christmas');
-          audio.setNeonMode(weatherRef.current.theme === 'neon');
-          audio.setPlasticMode(weatherRef.current.theme === 'plastic');
+          audio.setChristmasMode(wSettings.theme === 'christmas');
+          audio.setNeonMode(wSettings.theme === 'neon');
+          audio.setPlasticMode(wSettings.theme === 'plastic');
           for (let i = 0; i < st.audioQueue.length; i++) {
             const ev = st.audioQueue[i];
             if (ev.type === 'stomp' || ev.type === 'dash' || ev.type === 'slam') {
@@ -1448,36 +1526,41 @@ export default function App() {
 
           const cycleClock = st.phase === 'playing' ? st.runTime : st.elapsed;
           const env = {
-            winterTheme: weatherRef.current.theme === 'winter',
-            christmasTheme: weatherRef.current.theme === 'christmas',
-            neonTheme: weatherRef.current.theme === 'neon',
-            plasticTheme: weatherRef.current.theme === 'plastic',
-            weatherOverride: getEffectiveWeather(weatherRef.current),
-            nightFactor: computeNightFactor(weatherRef.current, cycleClock),
+            winterTheme: wSettings.theme === 'winter',
+            christmasTheme: wSettings.theme === 'christmas',
+            neonTheme: wSettings.theme === 'neon',
+            plasticTheme: wSettings.theme === 'plastic',
+            weatherOverride: getEffectiveWeather(wSettings),
+            nightFactor: computeNightFactor(wSettings, cycleClock),
+            showPhysicsVectors: physicsLabOpenRef.current,
           };
           renderGameWorld(ctx, st, mode, env, window.innerWidth, window.innerHeight);
           lastRenderedPhase = st.phase;
           lastRenderedMode = mode;
           lastViewportKey = viewportKey;
+          lastVisualKey = visualKey;
           handlersRef.current.syncDomAndHud(st);
         } else if (
           lastRenderedPhase !== st.phase ||
           lastRenderedMode !== mode ||
-          lastViewportKey !== viewportKey
+          lastViewportKey !== viewportKey ||
+          lastVisualKey !== visualKey
         ) {
           const cycleClock = st.phase === 'playing' ? st.runTime : st.elapsed;
           const env = {
-            winterTheme: weatherRef.current.theme === 'winter',
-            christmasTheme: weatherRef.current.theme === 'christmas',
-            neonTheme: weatherRef.current.theme === 'neon',
-            plasticTheme: weatherRef.current.theme === 'plastic',
-            weatherOverride: getEffectiveWeather(weatherRef.current),
-            nightFactor: computeNightFactor(weatherRef.current, cycleClock),
+            winterTheme: wSettings.theme === 'winter',
+            christmasTheme: wSettings.theme === 'christmas',
+            neonTheme: wSettings.theme === 'neon',
+            plasticTheme: wSettings.theme === 'plastic',
+            weatherOverride: getEffectiveWeather(wSettings),
+            nightFactor: computeNightFactor(wSettings, cycleClock),
+            showPhysicsVectors: physicsLabOpenRef.current,
           };
           renderGameWorld(ctx, st, mode, env, window.innerWidth, window.innerHeight);
           lastRenderedPhase = st.phase;
           lastRenderedMode = mode;
           lastViewportKey = viewportKey;
+          lastVisualKey = visualKey;
           handlersRef.current.syncDomAndHud(st);
         }
       }
@@ -1554,6 +1637,11 @@ export default function App() {
       if (e.button !== 0) return;
       const st = stateRef.current;
       if (!st || st.phase !== 'playing') return;
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic pointer capture rejections
+      }
       canvasSwipeRef.current.set(e.pointerId, {
         startX: e.clientX,
         startY: e.clientY,
@@ -1603,6 +1691,7 @@ export default function App() {
     const isNeon = next.theme === 'neon';
     const isPlastic = next.theme === 'plastic';
     if (stateRef.current) {
+      stateRef.current.visualTheme = next.theme;
       stateRef.current.christmasTheme = isXmas;
     }
     audioRef.current?.setChristmasMode(isXmas);
@@ -1632,6 +1721,8 @@ export default function App() {
           liveWeather: live.weather,
           liveIsDay: live.isDay,
           temperatureC: live.temperatureC,
+          windSpeedKmh: live.windSpeedKmh,
+          precipitationMm: live.precipitationMm,
           lastSyncedAt: Date.now(),
         };
         weatherRef.current = next;
@@ -1694,6 +1785,7 @@ export default function App() {
           onPointerMove={handleCanvasPointerMove}
           onPointerUp={handleCanvasPointerUp}
           onPointerCancel={handleCanvasPointerUp}
+          onLostPointerCapture={handleCanvasPointerUp}
           className="w-full h-full object-fill touch-none select-none"
         />
       </div>
@@ -1741,6 +1833,8 @@ export default function App() {
           muted={muted}
           orientation={orientation}
           showTouchControls={showTouchControls}
+          physicsLabOpen={physicsLabOpen}
+          onTogglePhysicsLab={handleTogglePhysicsLab}
           onToggleMute={handleToggleMute}
           onTogglePause={handleTogglePause}
           onRestart={handleStartOrRestart}
@@ -1764,7 +1858,12 @@ export default function App() {
         {(hud.phase === 'paused' || hud.phase === 'gameover') && (
           <StatusModal
             hud={hud}
-            challengeSeed={stateRef.current?.challengeSeed ?? null}
+            challengeSeed={
+              stateRef.current?.challengeSeed ??
+              (stateRef.current && stateRef.current.ghostSeed > 0
+                ? stateRef.current.ghostSeed
+                : null)
+            }
             recordedGhostCode={recordedGhostCode}
             jukeboxTrack={jukeboxTrack}
             customCharacter={creator.config}

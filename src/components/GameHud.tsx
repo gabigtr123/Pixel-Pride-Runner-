@@ -20,6 +20,8 @@ interface GameHudProps {
   muted: boolean;
   orientation: OrientationMode;
   showTouchControls: boolean;
+  physicsLabOpen: boolean;
+  onTogglePhysicsLab: () => void;
   onToggleMute: () => void;
   onTogglePause: () => void;
   onRestart: () => void;
@@ -56,6 +58,8 @@ export const GameHud = memo(function GameHud({
   muted,
   orientation,
   showTouchControls,
+  physicsLabOpen,
+  onTogglePhysicsLab,
   onToggleMute,
   onTogglePause,
   onRestart,
@@ -339,6 +343,24 @@ export const GameHud = memo(function GameHud({
               <button
                 type="button"
                 tabIndex={-1}
+                data-testid="hud-physics-lab-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onTogglePhysicsLab();
+                }}
+                aria-label="Toggle Physics Science Lab Telemetry & Vectors (V)"
+                title="Physics Lab (V)"
+                className={`v8-pill w-9 h-9 rounded-full flex items-center justify-center cursor-pointer text-sm ${
+                  physicsLabOpen
+                    ? 'border-[#58F0FF] bg-cyan-500/30 text-[#78F8FF]'
+                    : ''
+                }`}
+              >
+                🧪
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
                 onClick={(e) => {
                   e.currentTarget.blur();
                   onToggleMute();
@@ -378,6 +400,42 @@ export const GameHud = memo(function GameHud({
             </div>
           </div>
         </div>
+
+        {/* Scientific Physics Lab Real-Time SI Telemetry Strip (toggleable via 🧪 or V key) */}
+        {physicsLabOpen && (
+          <div
+            data-testid="hud-physics-lab-panel"
+            className="self-start mt-1.5 px-2.5 py-1.5 rounded-xl bg-slate-950/72 border border-cyan-300/45 backdrop-blur-md text-[9px] font-mono text-cyan-100 shadow-lg flex flex-wrap items-center gap-x-3 gap-y-0.5 max-w-full"
+          >
+            <span className="font-pixel-display text-[7px] text-[#58F0FF] tracking-wider">
+              🧪 {hud.physics.atmosphereLabel.toUpperCase()}
+            </span>
+            <span>
+              v=<strong className="text-white">{hud.physics.speedMs.toFixed(1)}</strong>m/s
+            </span>
+            <span>
+              E<sub>k</sub>=<strong className="text-[#FFE05C]">{hud.physics.kineticEnergyJ}</strong>J
+            </span>
+            <span>
+              E<sub>p</sub>=<strong className="text-[#78F0A8]">{hud.physics.potentialEnergyJ}</strong>J
+            </span>
+            <span>
+              F<sub>d</sub>=<strong className="text-[#FF7888]">{hud.physics.dragForceN.toFixed(1)}</strong>N
+            </span>
+            <span>
+              a=<strong className="text-[#FFE05C]">{hud.physics.gForce.toFixed(2)}</strong>G
+            </span>
+            <span>
+              μ=<strong className="text-sky-200">{hud.physics.frictionCoeff.toFixed(2)}</strong>
+            </span>
+            <span>
+              ρ=<strong className="text-sky-200">{hud.physics.airDensityKgM3.toFixed(2)}</strong>kg/m³
+            </span>
+            <span className="hidden sm:inline">
+              Re=<strong className="text-violet-200">{(hud.physics.reynoldsNumber / 1e5).toFixed(1)}e5</strong>
+            </span>
+          </div>
+        )}
 
         {/* Active Mini-Boss HP Bar OR Cinematic Borderless Biome / Level Title Card */}
         {hud.bossName ? (

@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/game/engine.test.ts src/game/v7.test.ts src/game/v8.test.ts scripts/release-scripts.test.mjs",
+    "test": "tsx --test src/game/engine.test.ts src/game/v7.test.ts src/game/v8.test.ts src/game/scientificPhysics.test.ts scripts/release-scripts.test.mjs",
     "bump": "node scripts/bump-version.mjs",
     "release-notes": "node scripts/generate-release-notes.mjs"
   },

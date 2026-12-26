@@ -45,6 +45,7 @@ class CameraController {
 
     val impactRings: Array<ImpactRing> = Array(MAX_IMPACT_RINGS) { ImpactRing() }
     private var ringCursor: Int = 0
+    private val zoomOsc = ScientificPhysics.OscillatorState()
 
     fun reset(isTitle: Boolean = false, preserveLaunchFromTitle: Boolean = false) {
         lookAheadX = 0f
@@ -99,8 +100,9 @@ class CameraController {
         isHydroplane: Boolean,
         isFlowOverdrive: Boolean,
     ) {
+        if (!dt.isFinite() || dt <= 0f) return
         val targetLaunch = if (isPlaying) 1f else 0f
-        launchProgress += (targetLaunch - launchProgress) * min(1f, dt * 4.5f)
+        launchProgress = ScientificPhysics.expSmooth(launchProgress, targetLaunch, 4.5f, dt)
 
         val targetLookAhead = if (isPlaying) {
             val denom = max(1f, maxSpeed - baseSpeed)
@@ -114,23 +116,23 @@ class CameraController {
         } else {
             0f
         }
-        lookAheadX += (targetLookAhead - lookAheadX) * min(1f, dt * 4.2f)
+        lookAheadX = ScientificPhysics.expSmooth(lookAheadX, targetLookAhead, 4.2f, dt)
 
         val targetOffsetY = if (isPlaying && altitude > 54f) {
             min(14f, (altitude - 54f) * 0.22f)
         } else {
             0f
         }
-        offsetY += (targetOffsetY - offsetY) * min(1f, dt * 5.0f)
+        offsetY = ScientificPhysics.expSmooth(offsetY, targetOffsetY, 5.0f, dt)
 
         val targetZoom = when {
             isPlaying && isFlowOverdrive -> 1.015f
             isPlaying && isDashing -> 0.985f
             else -> 1.0f
         }
-        val fZoom = (targetZoom - zoom) * ZOOM_STIFFNESS - zoomVelocity * ZOOM_DAMPING
-        zoomVelocity += fZoom * dt
-        zoom = (zoom + zoomVelocity * dt).coerceIn(0.94f, 1.07f)
+        ScientificPhysics.stepAnalyticalOscillator(zoomOsc, zoom, zoomVelocity, targetZoom, ZOOM_STIFFNESS, ZOOM_DAMPING, dt)
+        zoom = zoomOsc.x.coerceIn(0.94f, 1.07f)
+        zoomVelocity = zoomOsc.v
 
         chromaticFlash = max(0f, chromaticFlash - dt * 6.5f)
 

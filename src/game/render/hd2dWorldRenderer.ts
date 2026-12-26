@@ -2074,12 +2074,37 @@ function drawParticlesAndPopups(
 export function drawWeatherSurfacePatches(
   ctx: CanvasRenderingContext2D,
   state: GameState,
+  plasticTheme = false,
 ): void {
   const patches = state.weather.puddlesAndPatches;
   for (let i = 0; i < patches.length; i++) {
     const patch = patches[i];
     const x = Math.round(patch.x);
     const w = Math.round(patch.width);
+    if (plasticTheme) {
+      // Glossy translucent LEGO tile plates snapped cleanly onto the plastic baseplate
+      const isIce = patch.kind === "ice";
+      const isPuddle = patch.kind === "puddle";
+      const rim = isPuddle ? "#1058A8" : isIce ? "#2C88CC" : "#8CC4E8";
+      const fill = isPuddle ? "#2CA4F8" : isIce ? "#88E8FF" : "#F0F8FF";
+      const hi = "#FFFFFF";
+      ctx.fillStyle = rim;
+      ctx.fillRect(x, GROUND_Y - 1, w, 5);
+      ctx.fillStyle = fill;
+      ctx.fillRect(x + 1, GROUND_Y, Math.max(2, w - 2), 3);
+      ctx.fillStyle = hi;
+      ctx.fillRect(x + 2, GROUND_Y, Math.max(2, w - 4), 1);
+      // Raised glossy micro-studs along the translucent plate
+      for (let sx = x + 3; sx < x + w - 5; sx += 8) {
+        ctx.fillStyle = rim;
+        ctx.fillRect(sx, GROUND_Y - 3, 5, 2);
+        ctx.fillStyle = fill;
+        ctx.fillRect(sx + 1, GROUND_Y - 3, 3, 1);
+        ctx.fillStyle = hi;
+        ctx.fillRect(sx + 1, GROUND_Y - 3, 2, 1);
+      }
+      continue;
+    }
     if (patch.kind === "puddle") {
       // Recessed shimmering rain puddle seated cleanly inside the top ground lip
       ctx.fillStyle = "#18466E";

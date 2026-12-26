@@ -46,7 +46,7 @@ internal class IllustratedEffectsRenderer {
         val groundY = engine.groundY
 
         // 1. Crisp wet ground top-lip reflection sheen (cached shader — 0 per-frame allocations)
-        if (w.wetness > 0.12f) {
+        if (w.wetness > 0.12f && !engine.plasticTheme) {
             val wetAlpha = ((64f * w.wetness).toInt().coerceIn(0, 255) / 4) * 4
             if (cachedWetShader == null || cachedWetGroundY != groundY || cachedWetAlpha != wetAlpha) {
                 cachedWetGroundY = groundY
@@ -58,13 +58,42 @@ internal class IllustratedEffectsRenderer {
                     Shader.TileMode.CLAMP,
                 )
             }
+            smoothPaint.color = Color.WHITE
+            smoothPaint.alpha = 255
             smoothPaint.shader = cachedWetShader
             c.drawRect(worldLeft, groundY, worldRight, groundY + 7f, smoothPaint)
             smoothPaint.shader = null
         }
 
-        // 2. Puddles, Ice Patches, and Snowdrifts
+        // 2. Puddles, Ice Patches, and Snowdrifts (translucent studded LEGO plates in Plastic Mode!)
         for (patch in w.patches) {
+            if (engine.plasticTheme) {
+                val rim = when (patch.kind) {
+                    "puddle" -> 0xFF1058A8.toInt()
+                    "ice" -> 0xFF2C88CC.toInt()
+                    else -> 0xFF8CC4E8.toInt()
+                }
+                val fill = when (patch.kind) {
+                    "puddle" -> 0xFF2CA4F8.toInt()
+                    "ice" -> 0xFF88E8FF.toInt()
+                    else -> 0xFFF0F8FF.toInt()
+                }
+                smoothPaint.color = rim
+                c.drawRect(patch.x, groundY - 1f, patch.x + patch.width, groundY + 4f, smoothPaint)
+                smoothPaint.color = fill
+                c.drawRect(patch.x + 1f, groundY, patch.x + patch.width - 1f, groundY + 3f, smoothPaint)
+                smoothPaint.color = Color.WHITE
+                c.drawRect(patch.x + 2f, groundY, patch.x + patch.width - 2f, groundY + 1f, smoothPaint)
+                var sx = patch.x + 3f
+                while (sx < patch.x + patch.width - 5f) {
+                    smoothPaint.color = rim
+                    c.drawRect(sx, groundY - 3f, sx + 5f, groundY - 1f, smoothPaint)
+                    smoothPaint.color = fill
+                    c.drawRect(sx + 1f, groundY - 3f, sx + 4f, groundY - 2f, smoothPaint)
+                    sx += 8f
+                }
+                continue
+            }
             when (patch.kind) {
                 "puddle" -> {
                     smoothPaint.color = Color.argb(215, 110, 214, 255)
@@ -90,19 +119,20 @@ internal class IllustratedEffectsRenderer {
 
     fun drawContactShadowsAndVerletCloth(c: Canvas, engine: GameEngine) {
         val groundY = engine.groundY
-        val curPlayerH = if (engine.ducking) engine.playerDuckHeight else engine.playerStandHeight
+        val curPlayerH = engine.currentPlayerHeight()
         val feetY = engine.playerY + curPlayerH
         val pCenterX = engine.playerX + engine.playerWidth * 0.5f
-        val altitude = max(0f, groundY - feetY)
+        val shadowY = if (engine.onPlatform) feetY else groundY
+        val altitude = max(0f, shadowY - feetY)
         val factor = max(0.22f, 1f - altitude / 140f)
 
-        // Soft elliptical contact shadow under hero
-        smoothPaint.color = Color.argb((108 * factor).toInt().coerceIn(0, 255), 6, 10, 24)
+        // Single platform-aware elliptical contact shadow under hero
+        smoothPaint.color = Color.argb((112 * factor).toInt().coerceIn(0, 255), 6, 10, 24)
         rect.set(
             pCenterX - engine.playerWidth * 0.68f * factor,
-            groundY - 1.5f * factor,
+            shadowY - 1.5f * factor,
             pCenterX + engine.playerWidth * 0.68f * factor,
-            groundY + 3.5f * factor,
+            shadowY + 3.2f * factor,
         )
         c.drawOval(rect, smoothPaint)
 
@@ -128,10 +158,11 @@ internal class IllustratedEffectsRenderer {
         val groundY = engine.groundY
         val spanY = (groundY - worldTop).coerceAtLeast(80f)
         val z = engine.zoneIndex % BIOMES.size
-        val isCyber = engine.themeMode == ThemeMode.NEON || z == 6
-        val isCold = engine.winterTheme || engine.christmasTheme || z == 4 || engine.effectiveWeather() == WeatherCondition.SNOW
-        val isAtlantis = !isCyber && !isCold && z == 7
-        val isStarlight = !isCyber && !isCold && (z == 2 || z == 3 || z == 9)
+        val isPlastic = engine.plasticTheme
+        val isCyber = !isPlastic && (engine.themeMode == ThemeMode.NEON || z == 6)
+        val isCold = !isPlastic && (engine.winterTheme || engine.christmasTheme || z == 4 || engine.effectiveWeather() == WeatherCondition.SNOW)
+        val isAtlantis = !isPlastic && !isCyber && !isCold && z == 7
+        val isStarlight = !isPlastic && !isCyber && !isCold && (z == 2 || z == 3 || z == 9)
 
         // 1. Biome-tailored ambient life motes (zero allocation deterministic loop)
         for (i in 0 until 14) {
@@ -144,6 +175,19 @@ internal class IllustratedEffectsRenderer {
             }
             val pulse = 0.35f + 0.65f * (0.5f + 0.5f * sin((engine.elapsed * 3.8f + i * 2.1f).toDouble()).toFloat())
             when {
+                isPlastic -> {
+                    val alpha = (pulse * 195).toInt().coerceIn(0, 255)
+                    val studCol = when (i % 4) {
+                        0 -> Color.argb(alpha, 232, 34, 48)
+                        1 -> Color.argb(alpha, 255, 214, 24)
+                        2 -> Color.argb(alpha, 24, 114, 232)
+                        else -> Color.argb(alpha, 34, 184, 72)
+                    }
+                    smoothPaint.color = studCol
+                    c.drawRect(x - 1.5f, y - 1.5f, x + 1.5f, y + 1.5f, smoothPaint)
+                    smoothPaint.color = Color.argb(alpha, 255, 255, 255)
+                    c.drawRect(x - 1.5f, y - 1.5f, x + 0.5f, y - 0.5f, smoothPaint)
+                }
                 isCyber -> {
                     smoothPaint.color = if (i % 3 == 0) {
                         Color.argb((pulse * 125).toInt(), 255, 46, 151)
@@ -208,19 +252,40 @@ internal class IllustratedEffectsRenderer {
         val w = engine.weatherEngine
         val groundY = engine.groundY
 
-        // 1. Rigid-body rotating debris particles
-        for (d in engine.physicsEngine.debris) {
+        // 1. Rigid-body rotating debris particles (or tumbling studded LEGO bricks in Plastic Mode!)
+        val debrisArr = engine.physicsEngine.debris
+        for (idx in debrisArr.indices) {
+            val d = debrisArr[idx]
             if (!d.active) continue
             val alpha = ((d.life / d.maxLife).coerceIn(0f, 1f) * 255f).toInt()
-            smoothPaint.color = Color.argb(alpha, Color.red(d.color), Color.green(d.color), Color.blue(d.color))
             c.save()
             c.translate(d.x, d.y)
             c.rotate(Math.toDegrees(d.rotation.toDouble()).toFloat())
-            c.drawRect(-d.size * 0.5f, -d.size * 0.5f, d.size * 0.5f, d.size * 0.5f, smoothPaint)
+            if (engine.plasticTheme) {
+                val bodyCol = when (idx % 4) {
+                    0 -> Color.argb(alpha, 232, 34, 48)
+                    1 -> Color.argb(alpha, 255, 214, 24)
+                    2 -> Color.argb(alpha, 24, 114, 232)
+                    else -> Color.argb(alpha, 34, 184, 72)
+                }
+                val shCol = Color.argb(alpha, 18, 22, 38)
+                val hiCol = Color.argb(alpha, 255, 255, 255)
+                // Tiny top stud + outlined glossy ABS brick
+                smoothPaint.color = shCol
+                c.drawRect(-2f, -4f, 2f, -2f, smoothPaint)
+                c.drawRect(-4f, -3f, 4f, 3f, smoothPaint)
+                smoothPaint.color = bodyCol
+                c.drawRect(-3f, -2f, 3f, 2f, smoothPaint)
+                smoothPaint.color = hiCol
+                c.drawRect(-3f, -2f, 2f, -1f, smoothPaint)
+            } else {
+                smoothPaint.color = Color.argb(alpha, Color.red(d.color), Color.green(d.color), Color.blue(d.color))
+                c.drawRect(-d.size * 0.5f, -d.size * 0.5f, d.size * 0.5f, d.size * 0.5f, smoothPaint)
+            }
             c.restore()
         }
 
-        // 2. Heat Thermal Updrafts (cached shader — 0 per-frame allocations)
+        // 2. Heat Thermal Updrafts (cached shader — 0 per-frame allocations, reset alpha before shader!)
         for (t in w.thermals) {
             if (cachedThermalShader == null || cachedThermalGroundY != groundY || cachedThermalHeight != t.height) {
                 cachedThermalGroundY = groundY
@@ -232,6 +297,8 @@ internal class IllustratedEffectsRenderer {
                     Shader.TileMode.CLAMP,
                 )
             }
+            smoothPaint.color = Color.WHITE
+            smoothPaint.alpha = 255
             smoothPaint.shader = cachedThermalShader
             c.drawRect(t.x, groundY - t.height, t.x + t.width, groundY, smoothPaint)
             smoothPaint.shader = null

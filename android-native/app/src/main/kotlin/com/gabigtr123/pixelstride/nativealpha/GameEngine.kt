@@ -222,6 +222,7 @@ class GameEngine(private val feedback: EngineFeedback) {
     var elapsed: Float = 0f
     var scrollX: Float = 0f
     var currentSpeed: Float = 165f
+    var effectiveScrollSpeed: Float = 165f
     var level: Int = 1
     var zoneIndex: Int = 0
     var screenShake: Float = 0f
@@ -232,6 +233,7 @@ class GameEngine(private val feedback: EngineFeedback) {
     val physicsEngine: PhysicsEngine = PhysicsEngine()
     val weatherEngine: WeatherEngine = WeatherEngine()
     val cameraController: CameraController = CameraController()
+    private val vertKinematicsOut = ScientificPhysics.VerticalKinematicsState()
     var flowMeter: Float = 0f
     var flowOverdriveTimer: Float = 0f
     var vaultBoostTimer: Float = 0f
@@ -379,6 +381,33 @@ class GameEngine(private val feedback: EngineFeedback) {
                 ft.x += deltaX
                 ft.y += delta
             }
+            for (n in physicsEngine.cloth) {
+                n.x += deltaX
+                n.prevX += deltaX
+                n.y += delta
+                n.prevY += delta
+            }
+            for (d in physicsEngine.debris) {
+                if (d.active) {
+                    d.x += deltaX
+                    d.y += delta
+                }
+            }
+            for (r in cameraController.impactRings) {
+                if (r.active) {
+                    r.x += deltaX
+                    r.y += delta
+                }
+            }
+            for (wp in weatherEngine.patches) {
+                wp.x += deltaX
+            }
+            for (ls in weatherEngine.lightningStrikes) {
+                ls.x += deltaX
+            }
+            for (th in weatherEngine.thermals) {
+                th.x += deltaX
+            }
         }
         activeBoss?.let {
             it.x += deltaX
@@ -450,14 +479,26 @@ class GameEngine(private val feedback: EngineFeedback) {
         ThemeMode.WINTER -> WINTER_BIOME_PALETTE
         ThemeMode.NEON -> BIOMES[6]
         ThemeMode.PLASTIC -> PLASTIC_BIOME_PALETTE
-        ThemeMode.CLASSIC -> BIOMES[zoneIndex % BIOMES.size]
+        ThemeMode.CLASSIC -> BIOMES[((zoneIndex % BIOMES.size) + BIOMES.size) % BIOMES.size]
     }
 
     fun effectiveWeather(): WeatherCondition {
         return when (weatherSource) {
             WeatherSource.MANUAL -> manualWeather
             WeatherSource.LIVE -> liveWeather ?: WeatherCondition.CLEAR
-            WeatherSource.AUTO -> if (winterTheme || christmasTheme || zoneIndex % BIOMES.size == 4) WeatherCondition.SNOW else WeatherCondition.CLEAR
+            WeatherSource.AUTO -> when {
+                plasticTheme -> WeatherCondition.CLEAR
+                winterTheme || christmasTheme -> WeatherCondition.SNOW
+                neonTheme -> WeatherCondition.RAIN
+                else -> when (((zoneIndex % BIOMES.size) + BIOMES.size) % BIOMES.size) {
+                    2 -> WeatherCondition.FOG
+                    4 -> WeatherCondition.SNOW
+                    5 -> WeatherCondition.HEAT
+                    6 -> WeatherCondition.RAIN
+                    9 -> WeatherCondition.STORM
+                    else -> WeatherCondition.CLEAR
+                }
+            }
         }
     }
 
@@ -701,7 +742,9 @@ class GameEngine(private val feedback: EngineFeedback) {
         flowMeter = 0f
         flowOverdriveTimer = 0f
         vaultBoostTimer = 0f
+        effectiveScrollSpeed = currentSpeed
         physicsEngine.reset(basePlayerX + 4f, groundY - playerStandHeight + 8f)
+        weatherEngine.reset(effectiveWeather(), true)
         cameraController.reset(isTitle = false, preserveLaunchFromTitle = true)
         bannerText = when {
             odysseySpec != null -> if (remix) "ODYSSEY+ ${odysseySpec.stage} · ${odysseySpec.name}" else "STAGE ${odysseySpec.stage} · ${odysseySpec.name}"
@@ -1035,8 +1078,15 @@ class GameEngine(private val feedback: EngineFeedback) {
         level = 1
         distance = 0f
         scrollX = 0f
+        effectiveScrollSpeed = TITLE_SCROLL_SPEED
+        flowMeter = 0f
+        flowOverdriveTimer = 0f
+        vaultBoostTimer = 0f
         zoneIndex = themeDefaultZoneIndex(themeMode)
         playerY = groundY - playerStandHeight
+        physicsEngine.reset(basePlayerX + 4f, groundY - playerStandHeight + 8f)
+        weatherEngine.reset(effectiveWeather(), true)
+        cameraController.reset(isTitle = true, preserveLaunchFromTitle = false)
         resetJumpCancelState()
     }
 
@@ -1183,7 +1233,24 @@ class GameEngine(private val feedback: EngineFeedback) {
         if (phase == GamePhase.TITLE || phase == GamePhase.WEATHER || phase == GamePhase.SHOP || phase == GamePhase.CREATOR || phase == GamePhase.DAILY || phase == GamePhase.TROPHY || phase == GamePhase.WORLD_MAP) {
             screenShake = 0f
             elapsed += dt
+            effectiveScrollSpeed = TITLE_SCROLL_SPEED
             scrollX += TITLE_SCROLL_SPEED * dt
+            weatherEngine.step(
+                dt = dt,
+                scrollDx = TITLE_SCROLL_SPEED * dt,
+                targetRegime = effectiveWeather(),
+                isPlaying = false,
+                runTime = elapsed,
+                worldWidth = worldWidth,
+                groundY = groundY,
+                playerX = playerX,
+                playerY = playerY + playerStandHeight,
+                playerWidth = playerWidth,
+                onGround = true,
+                onPlatform = false,
+                isDucking = false,
+                physics = physicsEngine,
+            )
             physicsEngine.stepBodyDynamics(
                 playerX = playerX,
                 playerY = playerY + playerStandHeight,
@@ -1197,6 +1264,28 @@ class GameEngine(private val feedback: EngineFeedback) {
                 isDashing = false,
                 groundY = groundY,
                 dt = dt,
+                zoneIndex = zoneIndex,
+                plasticTheme = plasticTheme,
+                winterTheme = winterTheme,
+                christmasTheme = christmasTheme,
+                neonTheme = neonTheme,
+            )
+            ScientificPhysics.updateTelemetry(
+                out = physicsEngine.telemetry,
+                vxPx = TITLE_SCROLL_SPEED,
+                vyPx = 0f,
+                axPx = 0f,
+                ayPx = 0f,
+                windVxPx = weatherEngine.windVx,
+                altitudePx = 0f,
+                onGround = true,
+                surface = physicsEngine.surface,
+                zoneIndex = zoneIndex,
+                plasticTheme = plasticTheme,
+                winterTheme = winterTheme,
+                christmasTheme = christmasTheme,
+                neonTheme = neonTheme,
+                gravityPx = FALL_GRAVITY,
             )
             cameraController.step(
                 dt = dt,
@@ -1230,19 +1319,27 @@ class GameEngine(private val feedback: EngineFeedback) {
             }
             return
         }
+
+        val substeps = physicsEngine.consumeSubsteps(dt)
+        for (i in 0 until substeps.size) {
+            stepPlayingSubstep(substeps[i])
+            if (phase != GamePhase.PLAYING || hitstopTimer > 0f) break
+        }
+    }
+
+    private fun stepPlayingSubstep(dt: Float) {
         if (screenShake > 0f) shakePhase += dt
 
-        // Smooth elastic spring back for Squash & Stretch
-        val springRate = (dt * SQUASH_SPRING_RATE).coerceAtMost(1f)
-        playerScaleX += (1f - playerScaleX) * springRate
-        playerScaleY += (1f - playerScaleY) * springRate
+        // Smooth analytical exponential spring-back for legacy Squash & Stretch
+        playerScaleX = ScientificPhysics.expSmooth(playerScaleX, 1f, SQUASH_SPRING_RATE, dt)
+        playerScaleY = ScientificPhysics.expSmooth(playerScaleY, 1f, SQUASH_SPRING_RATE, dt)
 
         tickTimers(dt)
         if (phase != GamePhase.PLAYING) return
 
         updateWind(dt)
 
-        // Speed ramp & smooth easing for Turbo Dash / Slow-Mo / Air Dash / Zip-Rail / Wind / Chrono surge
+        // Speed ramp & smooth Coulomb-coupled horizontal momentum integration
         val levelSpeedBonus = startLevelOffset * 20f
         val remixMult = if (odysseyStage > 0 && odysseyRemix) ODYSSEY_REMIX_SPEED_MULT else 1f
         val railMult = if (grinding) ZIP_RAIL_SPEED_MULT else 1f
@@ -1267,14 +1364,38 @@ class GameEngine(private val feedback: EngineFeedback) {
             slowMoTimer > 0f -> baseSpeed * SLOW_MO_SPEED_MULT
             else -> baseSpeed
         } + dashBoost
-        // v7.0 / v8.0 Spring-damper body dynamics, Verlet cloth, debris, camera, Flow & interactive weather step
-        val curPlayerH = if (ducking) playerDuckHeight else playerStandHeight
+
+        val curPlayerH = currentPlayerHeight()
         val playerFeetY = playerY + curPlayerH
         val prevHydroplane = weatherEngine.hydroplaneTimer > 0f
-        physicsEngine.surface = weatherEngine.resolveSurface(playerX + playerWidth * 0.5f, onGround, grinding)
+        val prevSpeed = effectiveScrollSpeed
+
+        physicsEngine.surface = weatherEngine.resolveSurface(
+            playerCenterX = playerX + playerWidth * 0.5f,
+            onGround = onGround,
+            grinding = grinding,
+            onPlatform = onPlatform,
+        )
+        val wxWindMult = weatherEngine.getWindSpeedMult(worldWindActive = windActiveTimer > 0f)
+        val (integratedSpeed, integratedEffective) = physicsEngine.integrateHorizontalMomentum(
+            currentSpeed = currentSpeed,
+            baseTargetSpeed = targetSpeed * wxWindMult,
+            isDucking = ducking,
+            onGround = onGround,
+            dt = dt,
+        )
+        currentSpeed = if (dashTimer > 0f) {
+            ScientificPhysics.expSmooth(integratedSpeed, targetSpeed * wxWindMult, SPEED_EASING_RATE * 2.5f, dt)
+        } else {
+            integratedSpeed
+        }
+        val effectiveRunSpeed = max(60f, currentSpeed + physicsEngine.vxImpulse)
+        effectiveScrollSpeed = max(effectiveRunSpeed, integratedEffective)
+        val scrollDx = effectiveScrollSpeed * dt
+
         val wxRes = weatherEngine.step(
             dt = dt,
-            scrollDx = currentSpeed * dt,
+            scrollDx = scrollDx,
             targetRegime = effectiveWeather(),
             isPlaying = true,
             runTime = elapsed,
@@ -1287,8 +1408,10 @@ class GameEngine(private val feedback: EngineFeedback) {
             onPlatform = onPlatform,
             isDucking = ducking,
             physics = physicsEngine,
+            worldWindActive = windActiveTimer > 0f,
+            worldWindDirection = windDirection,
         )
-        if (!prevHydroplane && weatherEngine.hydroplaneTimer > 0f) {
+        if (wxRes.triggeredHydroplane || (!prevHydroplane && weatherEngine.hydroplaneTimer > 0f)) {
             cameraController.triggerPunch(-0.022f)
             cameraController.spawnImpactRing(
                 playerX + playerWidth * 0.5f,
@@ -1298,13 +1421,34 @@ class GameEngine(private val feedback: EngineFeedback) {
                 2.0f,
                 0.28f,
             )
+            addFloatingText(playerX + 4f, playerY - 14f, "HYDROPLANE!", 0xFF68F0FF.toInt())
             addFlow(16f)
         }
         if (wxRes.inThermalUpdraft && dashTimer <= 0f) {
             playerVy = max(WeatherEngine.THERMAL_MAX_UP_VY, playerVy - WeatherEngine.THERMAL_LIFT * dt)
         }
+        val strikeX = wxRes.lightningStrikeX
+        if (strikeX != null) {
+            screenShake = max(screenShake, 3.2f)
+            val zapRadius = WeatherEngine.LIGHTNING_RADIUS * 1.45f
+            for (i in 0 until hazards.size) {
+                val h = hazards[i]
+                if (h.defeated || h.stomped) continue
+                val hCx = h.x + h.width * 0.5f
+                if (abs(hCx - strikeX) <= zapRadius) {
+                    h.stomped = true
+                    h.defeated = true
+                    h.vy = -170f
+                    score += 50f * currentScoreMult()
+                    spawnDust(hCx, h.y + h.height * 0.5f, 10, 0xFFFFFF98.toInt())
+                    addFloatingText(h.x, h.y - 10f, "ZAPPED! +50", 0xFFFFFF98.toInt())
+                    feedback.onZap()
+                }
+            }
+        }
         if (wxRes.lightningHitPlayer) {
             damagePlayer()
+            if (phase != GamePhase.PLAYING) return
         }
         if (vaultBoostTimer > 0f) {
             vaultBoostTimer = max(0f, vaultBoostTimer - dt)
@@ -1324,7 +1468,7 @@ class GameEngine(private val feedback: EngineFeedback) {
             playerY = playerFeetY,
             playerHeight = curPlayerH,
             playerVy = playerVy,
-            speed = currentSpeed,
+            speed = effectiveScrollSpeed,
             windVx = weatherEngine.windVx,
             elapsed = elapsed,
             onGround = onGround,
@@ -1332,12 +1476,26 @@ class GameEngine(private val feedback: EngineFeedback) {
             isDashing = dashTimer > 0f,
             groundY = groundY,
             dt = dt,
+            zoneIndex = zoneIndex,
+            plasticTheme = plasticTheme,
+            winterTheme = winterTheme,
+            christmasTheme = christmasTheme,
+            neonTheme = neonTheme,
         )
-        physicsEngine.stepDebris(weatherEngine.windVx, groundY, dt)
+        physicsEngine.stepDebris(
+            windVx = weatherEngine.windVx,
+            groundY = groundY,
+            dt = dt,
+            zoneIndex = zoneIndex,
+            plasticTheme = plasticTheme,
+            winterTheme = winterTheme,
+            christmasTheme = christmasTheme,
+            neonTheme = neonTheme,
+        )
         cameraController.step(
             dt = dt,
             isPlaying = true,
-            speed = currentSpeed,
+            speed = effectiveScrollSpeed,
             baseSpeed = BASE_RUN_SPEED,
             maxSpeed = MAX_BASE_SPEED,
             altitude = max(0f, groundY - playerFeetY),
@@ -1347,13 +1505,9 @@ class GameEngine(private val feedback: EngineFeedback) {
             isFlowOverdrive = flowOverdriveTimer > 0f,
         )
 
-        val easingRate = if (dashTimer > 0f) SPEED_EASING_RATE * 2.5f else SPEED_EASING_RATE
-        val speedBlend = 1f - exp(-easingRate * dt)
-        currentSpeed += (targetSpeed * wxRes.windSpeedMult - currentSpeed) * speedBlend
-        val effectiveRunSpeed = max(60f, currentSpeed + physicsEngine.vxImpulse)
-
-        scrollX += effectiveRunSpeed * dt
-        distance += (effectiveRunSpeed * dt) / PIXELS_PER_METER
+        val horizAccelPx = if (dt > 1e-5f) (effectiveScrollSpeed - prevSpeed) / dt else 0f
+        scrollX += scrollDx
+        distance += scrollDx / PIXELS_PER_METER
         val distInt = distance.toInt()
         if (distInt > bestDistance) {
             bestDistance = distInt
@@ -1378,7 +1532,7 @@ class GameEngine(private val feedback: EngineFeedback) {
             else -> 1.10f
         }
         val scoreMult = currentScoreMult()
-        score += (currentSpeed * dt * SCORE_DISTANCE_FACTOR) * scoreMult
+        score += (scrollDx * SCORE_DISTANCE_FACTOR) * scoreMult
 
         // Level & biome progression + retro banners (locked to stage biome in Odyssey mode)
         if (odysseyStage == 0) {
@@ -1457,8 +1611,8 @@ class GameEngine(private val feedback: EngineFeedback) {
                 onGround = false
                 onPlatform = false
                 standingPlatformId = -1
-                runGrindMeters += (currentSpeed * dt) / PIXELS_PER_METER
-                score += (currentSpeed * dt * 0.08f) * scoreMult
+                runGrindMeters += scrollDx / PIXELS_PER_METER
+                score += (scrollDx * 0.08f) * scoreMult
                 addFlow(8f * dt)
                 railSparkTimer -= dt
                 if (railSparkTimer <= 0f) {
@@ -1466,7 +1620,7 @@ class GameEngine(private val feedback: EngineFeedback) {
                     spawnParticle(
                         x = playerX + 6f,
                         y = rail.y,
-                        vx = -currentSpeed * 0.5f - Random.nextFloat() * 35f,
+                        vx = -effectiveScrollSpeed * 0.5f - Random.nextFloat() * 35f,
                         vy = -30f - Random.nextFloat() * 40f,
                         life = 0.22f,
                         maxLife = 0.22f,
@@ -1492,6 +1646,7 @@ class GameEngine(private val feedback: EngineFeedback) {
             false
         }
 
+        var vertAccelPx = 0f
         if (grinding) {
             playerVy = 0f
         } else if (isDashing) {
@@ -1500,13 +1655,15 @@ class GameEngine(private val feedback: EngineFeedback) {
             onGround = false
             onPlatform = false
             standingPlatformId = -1
+            val prevVy = playerVy
             playerVy = max(GEYSER_MAX_UP_VY, playerVy - GEYSER_LIFT_ACCEL * dt)
+            vertAccelPx = if (dt > 1e-5f) (playerVy - prevVy) / dt else 0f
             playerY += playerVy * dt
             if (Random.nextFloat() < 0.35f) {
                 spawnParticle(
                     x = playerX + Random.nextFloat() * playerWidth,
                     y = playerY + currentPlayerHeight(),
-                    vx = -currentSpeed * 0.15f,
+                    vx = -effectiveScrollSpeed * 0.15f,
                     vy = -90f - Random.nextFloat() * 50f,
                     life = 0.32f,
                     maxLife = 0.32f,
@@ -1534,8 +1691,17 @@ class GameEngine(private val feedback: EngineFeedback) {
                 astroGliding -> ASTRO_GLIDE_MAX_FALL
                 else -> MAX_FALL_SPEED
             }
-            playerY += playerVy * dt + 0.5f * gravity * dt * dt
-            playerVy = min(maxFall, playerVy + gravity * dt)
+            ScientificPhysics.stepVerticalKinematics(
+                out = vertKinematicsOut,
+                y = playerY,
+                vy = playerVy,
+                gravity = gravity,
+                maxFallSpeed = maxFall,
+                dt = dt,
+            )
+            playerY = vertKinematicsOut.y
+            playerVy = vertKinematicsOut.vy
+            vertAccelPx = vertKinematicsOut.effectiveAccel
         }
         val minPlayerY = ceilingY()
         if (playerY < minPlayerY) {
@@ -1612,6 +1778,7 @@ class GameEngine(private val feedback: EngineFeedback) {
                         onGround = false
                         onPlatform = false
                         standingPlatformId = -1
+                        jumpBufferTimer = 0f
                         jumpCutActive = false
                         slamArmed = false
                         wasFastFalling = false
@@ -1620,6 +1787,7 @@ class GameEngine(private val feedback: EngineFeedback) {
                         coyoteTimer = 0f
                         playerScaleX = 0.74f
                         playerScaleY = 1.32f
+                        physicsEngine.applySpringImpulse(-2.1f, 2.4f, -0.35f)
                         plat.springAnimTimer = 0.35f
                         spawnDust(playerX + playerWidth * 0.5f, plat.y, 12, 0xFFFFE05C.toInt())
                         addFloatingText(playerX + 4f, plat.y - 16f, "BOING!", 0xFFFFE05C.toInt())
@@ -1670,6 +1838,24 @@ class GameEngine(private val feedback: EngineFeedback) {
                 onGround = false
             }
         }
+
+        ScientificPhysics.updateTelemetry(
+            out = physicsEngine.telemetry,
+            vxPx = effectiveScrollSpeed,
+            vyPx = playerVy,
+            axPx = horizAccelPx,
+            ayPx = if (onGround) 0f else vertAccelPx,
+            windVxPx = weatherEngine.windVx,
+            altitudePx = max(0f, groundY - (playerY + currentPlayerHeight())),
+            onGround = onGround,
+            surface = physicsEngine.surface,
+            zoneIndex = zoneIndex,
+            plasticTheme = plasticTheme,
+            winterTheme = winterTheme,
+            christmasTheme = christmasTheme,
+            neonTheme = neonTheme,
+            gravityPx = FALL_GRAVITY,
+        )
 
         val effectiveStompVy = if (wasOnGroundAtStart && onGround) 0f else preClampVy
 
@@ -2094,7 +2280,7 @@ class GameEngine(private val feedback: EngineFeedback) {
             val plat = platforms[i]
             if (plat.kind == PlatformKind.MOVING && !plat.collapsed) {
                 val oldSin = sin(plat.patrolPhase)
-                plat.originX -= currentSpeed * dt
+                plat.originX -= effectiveScrollSpeed * dt
                 plat.patrolPhase += dt * plat.patrolSpeed
                 val newSin = sin(plat.patrolPhase)
                 val patrolDelta = (newSin - oldSin) * plat.patrolAmp
@@ -2112,8 +2298,8 @@ class GameEngine(private val feedback: EngineFeedback) {
                     }
                 }
             } else {
-                plat.x -= currentSpeed * dt
-                plat.originX -= currentSpeed * dt
+                plat.x -= effectiveScrollSpeed * dt
+                plat.originX -= effectiveScrollSpeed * dt
             }
             if (plat.springAnimTimer > 0f) {
                 plat.springAnimTimer = max(0f, plat.springAnimTimer - dt)
@@ -2162,7 +2348,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         }
         for (i in geysers.lastIndex downTo 0) {
             val g = geysers[i]
-            g.x -= currentSpeed * dt
+            g.x -= effectiveScrollSpeed * dt
             g.cycleTimer += dt
             if (g.active && g.cycleTimer >= GEYSER_ACTIVE_DURATION) {
                 g.active = false
@@ -2277,9 +2463,11 @@ class GameEngine(private val feedback: EngineFeedback) {
             triggerGroundSlam(surfaceY, scoreMult)
             return
         }
-        val impact = ((playerVy - 140f) / 480f).coerceIn(0f, 1f)
+        val cushion = physicsEngine.surface.landingCushion
+        val impact = (((playerVy - 140f) / 480f) * cushion).coerceIn(0f, 1f)
         playerScaleX = 1.12f + impact * 0.24f
         playerScaleY = 0.88f - impact * 0.21f
+        physicsEngine.applySpringImpulse(1.5f + impact * 2.0f, -(1.6f + impact * 2.2f), impact * 0.22f)
         spawnDust(playerX + 10f, surfaceY, 3 + (impact * maxExtraDust).toInt(), 0xFFD8E4F8.toInt())
         if (impact >= 0.72f) screenShake = max(screenShake, 2.4f)
     }
@@ -2317,13 +2505,17 @@ class GameEngine(private val feedback: EngineFeedback) {
         val allowRails = level >= 7 || zoneIndex == 8 || odysseyStage == 7
         val allowMoving = level >= 4 || zoneIndex == 3 || odysseyStage == 4 || odysseyStage >= 6
         val kind = if (elapsed >= 10f || odysseyStage >= 4) {
-            val roll = runRng.nextFloat()
-            when {
-                allowRails && roll < 0.32f -> PlatformKind.ZIP_RAIL
-                allowMoving && roll < 0.56f -> PlatformKind.MOVING
-                roll < 0.25f -> PlatformKind.SPRING
-                roll < 0.50f -> PlatformKind.CRUMBLING
-                else -> PlatformKind.SOLID
+            if (allowRails && runRng.nextFloat() < 0.30f) {
+                PlatformKind.ZIP_RAIL
+            } else if (allowMoving && runRng.nextFloat() < 0.34f) {
+                PlatformKind.MOVING
+            } else {
+                val roll = runRng.nextFloat()
+                when {
+                    roll < 0.25f -> PlatformKind.SPRING
+                    roll < 0.50f -> PlatformKind.CRUMBLING
+                    else -> PlatformKind.SOLID
+                }
             }
         } else {
             PlatformKind.SOLID
@@ -2610,7 +2802,7 @@ class GameEngine(private val feedback: EngineFeedback) {
                 continue
             }
 
-            h.x -= currentSpeed * dt
+            h.x -= effectiveScrollSpeed * dt
             when (h.type) {
                 HazardType.SWOOPER -> {
                     h.y = h.baseY + sin(h.animPhase) * 10f
@@ -3114,7 +3306,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         for (i in collectibles.lastIndex downTo 0) {
             val c = collectibles[i]
             c.bobPhase += dt * 5f
-            c.x -= currentSpeed * dt
+            c.x -= effectiveScrollSpeed * dt
 
             if (c.type == CollectibleType.COIN || c.type == CollectibleType.GIFT) {
                 val basePull = when {

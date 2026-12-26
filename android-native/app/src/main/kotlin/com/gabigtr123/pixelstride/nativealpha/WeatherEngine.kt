@@ -71,23 +71,36 @@ class WeatherEngine {
         thermals.clear()
     }
 
-    fun resolveSurface(playerCenterX: Float, onGround: Boolean, grinding: Boolean): SurfaceType {
+    fun resolveSurface(
+        playerCenterX: Float,
+        onGround: Boolean,
+        grinding: Boolean,
+        onPlatform: Boolean = false,
+    ): SurfaceType {
         if (grinding) return SurfaceType.RAIL
         if (!onGround) return SurfaceType.NORMAL
         if (!physicsEnabled) return SurfaceType.NORMAL
-        for (p in patches) {
-            if (playerCenterX >= p.x && playerCenterX <= p.x + p.width) {
-                return when (p.kind) {
-                    "ice" -> SurfaceType.ICE
-                    "puddle" -> SurfaceType.WET
-                    "snowdrift" -> SurfaceType.SNOW
-                    else -> SurfaceType.NORMAL
+        if (!onPlatform) {
+            for (p in patches) {
+                if (playerCenterX >= p.x && playerCenterX <= p.x + p.width) {
+                    return when (p.kind) {
+                        "ice" -> SurfaceType.ICE
+                        "puddle" -> SurfaceType.WET
+                        "snowdrift" -> SurfaceType.SNOW
+                        else -> SurfaceType.NORMAL
+                    }
                 }
             }
         }
         if (wetness > 0.35f) return SurfaceType.WET
         if (snowAccumulation > 0.45f) return SurfaceType.SNOW
         return SurfaceType.NORMAL
+    }
+
+    fun getWindSpeedMult(worldWindActive: Boolean = false): Float {
+        return if (physicsEnabled && !worldWindActive && abs(windVx) > 22f) {
+            (1f + windVx * 0.0011f).coerceIn(0.91f, 1.09f)
+        } else 1f
     }
 
     data class StepResult(
@@ -114,6 +127,8 @@ class WeatherEngine {
         isDucking: Boolean,
         physics: PhysicsEngine,
         rng: () -> Float = { Math.random().toFloat() },
+        worldWindActive: Boolean = false,
+        worldWindDirection: Int = 0,
     ): StepResult {
         if (targetRegime != target) target = targetRegime
         if (current != target) {
@@ -141,16 +156,16 @@ class WeatherEngine {
         val targetSnow = if (current == WeatherCondition.SNOW) intensity else 0f
         val targetFog = if (current == WeatherCondition.FOG) intensity else 0f
         val targetHeat = if (current == WeatherCondition.HEAT) intensity else 0f
-        val rate = min(1f, dt * 0.62f)
-        wetness += (targetWet - wetness) * rate
-        snowAccumulation += (targetSnow - snowAccumulation) * rate
-        fogDensity += (targetFog - fogDensity) * rate
-        heatShimmer += (targetHeat - heatShimmer) * rate
+        wetness = ScientificPhysics.expSmooth(wetness, targetWet, 0.625f, dt)
+        snowAccumulation = ScientificPhysics.expSmooth(snowAccumulation, targetSnow, 0.625f, dt)
+        fogDensity = ScientificPhysics.expSmooth(fogDensity, targetFog, 0.625f, dt)
+        heatShimmer = ScientificPhysics.expSmooth(heatShimmer, targetHeat, 0.625f, dt)
         lightningFlash = max(0f, lightningFlash - dt * 3.4f)
         hydroplaneTimer = max(0f, hydroplaneTimer - dt)
 
-        val baseWind = when (current) {
-            WeatherCondition.STORM -> {
+        val baseWind = when {
+            worldWindActive && worldWindDirection != 0 -> worldWindDirection * 78f
+            current == WeatherCondition.STORM -> {
                 gustTimer -= dt
                 if (gustTimer <= 0f) {
                     gustTimer = 3.2f + rng() * 2.6f
@@ -160,17 +175,15 @@ class WeatherEngine {
                 }
                 targetWindVx * intensity
             }
-            WeatherCondition.RAIN, WeatherCondition.SNOW -> {
+            current == WeatherCondition.RAIN || current == WeatherCondition.SNOW -> {
                 val liveScale = liveWindKmh?.let { (it / 25f).coerceAtMost(1.5f) } ?: 0.6f
                 -26f * liveScale * intensity
             }
             else -> 0f
         }
-        windVx += (baseWind - windVx) * min(1f, dt * 3.2f)
+        windVx = ScientificPhysics.expSmooth(windVx, baseWind, 3.2f, dt)
 
-        val windSpeedMult = if (physicsEnabled && abs(windVx) > 22f) {
-            (1f + windVx * 0.0011f).coerceIn(0.91f, 1.09f)
-        } else 1f
+        val windSpeedMult = getWindSpeedMult(worldWindActive)
 
         if (!isPlaying) {
             return StepResult(1f, false, false, false, null)
@@ -236,7 +249,7 @@ class WeatherEngine {
                 if (bolt.telegraphTimer <= 0f) {
                     bolt.active = true
                     lightningFlash = 0.92f
-                    if (!bolt.resolved) {
+                    if (physicsEnabled && !bolt.resolved) {
                         bolt.resolved = true
                         struckX = bolt.x
                         physics.spawnDebris(bolt.x, groundY - 4f, 8, 0xFFFFF8A8.toInt(), 120f, 0.5f, rng)

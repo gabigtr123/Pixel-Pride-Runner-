@@ -1084,8 +1084,9 @@ internal class WorldRenderer(
         val displayPaint = ui.displayPaint
         val spriteScale = 1.35f
         val onGround = engine.ghostFeetY >= engine.groundY - 2f
+        val ghostHero = engine.ghostPlayback?.ghost?.hero ?: engine.hero
         val frame = PixelSprites.heroFrame(
-            hero = engine.hero,
+            hero = ghostHero,
             onGround = onGround,
             ducking = engine.ghostDucking,
             animTime = engine.elapsed,
@@ -1111,7 +1112,7 @@ internal class WorldRenderer(
         // Translucent cyan ghost silhouette (direct bitmap alpha = 115, zero saveLayerAlpha!)
         PixelSprites.drawGhostHero(
             canvas = c,
-            hero = engine.hero,
+            hero = ghostHero,
             x = gx,
             y = gy,
             scale = spriteScale,
@@ -1135,14 +1136,7 @@ internal class WorldRenderer(
     private fun drawHero(c: Canvas, engine: GameEngine) {
         val paint = ui.paint
         val strokePaint = ui.strokePaint
-        val groundY = engine.groundY
         val pH = engine.currentPlayerHeight()
-        val shadowY = if (engine.onPlatform) engine.playerY + pH else groundY
-        val altitude = maxOf(0f, shadowY - (engine.playerY + pH))
-        val shadowW = maxOf(6f, (16f - altitude * 0.08f).roundToInt().toFloat())
-        paint.color = Color.argb(115, 12, 14, 30)
-        val shadowX = (engine.playerX + (engine.playerWidth - shadowW) * 0.5f).roundToInt().toFloat()
-        c.drawRect(shadowX, shadowY - 1f, shadowX + shadowW, shadowY + 2f, paint)
 
         val pCx = (engine.playerX + engine.playerWidth * 0.5f).roundToInt().toFloat()
         val pCy = (engine.playerY + pH * 0.5f).roundToInt().toFloat()
@@ -1244,7 +1238,7 @@ internal class WorldRenderer(
             c.drawRect(pCx - 1f, spriteY - 15f, pCx + 1f, spriteY - 2f, paint)
         }
 
-        // Compute Backflip emote rotation & hop if active
+        // Combine analytical oscillator spring scale & pitch tilt with legacy squash/backflip
         val emoteActive = engine.emoteTimer > 0f && engine.activeEmote != null
         val emoteProg = if (emoteActive) {
             (1f - engine.emoteTimer / GameEngine.EMOTE_DURATION).coerceIn(0f, 1f)
@@ -1252,7 +1246,15 @@ internal class WorldRenderer(
             0f
         }
         val isBackflip = emoteActive && engine.activeEmote == EmoteId.BACKFLIP
-        val needsTransform = engine.playerScaleX != 1f || engine.playerScaleY != 1f || isBackflip
+        val physScaleX = (engine.playerScaleX * engine.physicsEngine.scaleX).coerceIn(0.68f, 1.42f)
+        val physScaleY = (engine.playerScaleY * engine.physicsEngine.scaleY).coerceIn(0.64f, 1.44f)
+        val tiltDeg = Math.toDegrees(engine.physicsEngine.tiltAngle.coerceIn(-0.28f, 0.36f).toDouble()).toFloat()
+        val needsTransform =
+            kotlin.math.abs(physScaleX - 1f) > 0.005f ||
+                kotlin.math.abs(physScaleY - 1f) > 0.005f ||
+                kotlin.math.abs(tiltDeg) > 0.35f ||
+                isBackflip
+
         if (needsTransform) {
             c.save()
             val footX = engine.playerX + engine.playerWidth * 0.5f
@@ -1263,51 +1265,41 @@ internal class WorldRenderer(
                 c.rotate(-360f * emoteProg)
                 c.translate(-pCx, -pCy)
             }
-            if (engine.playerScaleX != 1f || engine.playerScaleY != 1f) {
-                c.translate(footX, footY)
-                c.scale(engine.playerScaleX, engine.playerScaleY)
-                c.translate(-footX, -footY)
+            c.translate(footX, footY)
+            if (kotlin.math.abs(tiltDeg) > 0.35f) {
+                c.rotate(tiltDeg)
             }
-            PixelSprites.drawHero(
-                canvas = c,
-                hero = engine.hero,
-                x = heroX,
-                y = spriteY,
-                scale = spriteScale,
-                onGround = engine.onGround,
-                ducking = isDuck,
-                animTime = engine.elapsed,
-                custom = engine.customHero,
-                hat = engine.hat,
-                cape = engine.cape,
-                alpha = heroAlpha,
-            )
-            c.restore()
-        } else {
-            PixelSprites.drawHero(
-                canvas = c,
-                hero = engine.hero,
-                x = heroX,
-                y = spriteY,
-                scale = spriteScale,
-                onGround = engine.onGround,
-                ducking = isDuck,
-                animTime = engine.elapsed,
-                custom = engine.customHero,
-                hat = engine.hat,
-                cape = engine.cape,
-                alpha = heroAlpha,
-            )
+            c.scale(physScaleX, physScaleY)
+            c.translate(-footX, -footY)
         }
 
-        // Plastic Mode: iconic LEGO minifigure yellow cylindrical head stud
-        if (engine.plasticTheme && engine.hat == HatId.NONE) {
-            paint.color = 0xFF121324.toInt()
+        PixelSprites.drawHero(
+            canvas = c,
+            hero = engine.hero,
+            x = heroX,
+            y = spriteY,
+            scale = spriteScale,
+            onGround = engine.onGround,
+            ducking = isDuck,
+            animTime = engine.elapsed,
+            custom = engine.customHero,
+            hat = engine.hat,
+            cape = engine.cape,
+            alpha = heroAlpha,
+        )
+
+        // Plastic Mode: iconic LEGO minifigure yellow cylindrical head stud (inside hero transform + heroAlpha!)
+        if (engine.plasticTheme && (engine.hat == HatId.NONE || engine.hat == HatId.VISOR || engine.hat == HatId.HALO)) {
+            paint.color = Color.argb(heroAlpha, 18, 19, 36)
             c.drawRect(pCx - 3.5f, spriteY - 3.5f, pCx + 3.5f, spriteY + 0.5f, paint)
-            paint.color = 0xFFFFD618.toInt()
+            paint.color = Color.argb(heroAlpha, 255, 214, 24)
             c.drawRect(pCx - 2.5f, spriteY - 2.5f, pCx + 2.5f, spriteY, paint)
-            paint.color = 0xFFFFF8C0.toInt()
+            paint.color = Color.argb(heroAlpha, 255, 248, 192)
             c.drawRect(pCx - 2.5f, spriteY - 2.5f, pCx, spriteY - 1.5f, paint)
+        }
+
+        if (needsTransform) {
+            c.restore()
         }
 
         // Volt Spark / Chain Lightning electric arc from hero to target

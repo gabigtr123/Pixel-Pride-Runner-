@@ -11,6 +11,14 @@ import {
   TILT_DAMPING,
   TILT_STIFFNESS,
 } from './constants';
+import {
+  computeStrouhalAngularFreq,
+  getBiomeAtmosphere,
+  resolveRigidBodyGroundImpact,
+  stepAnalyticalOscillator,
+  stepVelocityVerletFluid2D,
+  SURFACE_COULOMB_MU,
+} from './scientificPhysics';
 import type { ClothNode, DebrisParticle, GameState, PlayerState, SurfaceType } from './types';
 
 /**
@@ -48,7 +56,7 @@ export function createDebrisPool(): DebrisParticle[] {
 }
 
 /**
- * Spawns physically simulated rotating debris with ground bounce and wind advection.
+ * Spawns physically simulated rotating debris with ground bounce, Magnus spin, and wind advection.
  */
 export function spawnDebris(
   state: GameState,
@@ -100,10 +108,11 @@ export function applyPlayerSpringImpulse(
 
 /**
  * Computes how many 120Hz fixed physics substeps to run for a frame dt while preserving
- * exact accumulator remainder (deterministic across 60Hz, 120Hz, and 144Hz monitors).
+ * exact accumulator remainder and bounding excess backlog after lag spikes (no 2x spiral).
  */
 export function consumePhysicsSubsteps(state: GameState, rawDt: number): number[] {
-  const clamped = Math.min(Math.max(rawDt, 0), 0.05);
+  if (!Number.isFinite(rawDt) || rawDt <= 0) return [];
+  const clamped = Math.min(rawDt, 0.05);
   state.physicsAccumulator += clamped;
   const steps: number[] = [];
   let count = 0;
@@ -111,6 +120,10 @@ export function consumePhysicsSubsteps(state: GameState, rawDt: number): number[
     steps.push(FIXED_PHYSICS_DT);
     state.physicsAccumulator -= FIXED_PHYSICS_DT;
     count++;
+  }
+  // Prevent spiral-of-death / 2x fast-forward backlog after transient frame drops (< 30 FPS)
+  if (count >= MAX_PHYSICS_SUBSTEPS && state.physicsAccumulator > FIXED_PHYSICS_DT) {
+    state.physicsAccumulator = FIXED_PHYSICS_DT;
   }
   // If frame dt was smaller than 1/120s (e.g. 144Hz/240Hz or unit test micro-steps),
   // avoid stalling by stepping residual dt directly when accumulator is tiny.
@@ -122,8 +135,8 @@ export function consumePhysicsSubsteps(state: GameState, rawDt: number): number[
 }
 
 /**
- * Resolves the player's current surface traction profile based on grinding, surface patches,
- * and active weather wetness/snow cover.
+ * Resolves the player's current surface traction profile based on grinding, ground-level
+ * surface patches (ignoring ground patches while elevated on a platform), and weather state.
  */
 export function resolvePlayerSurface(state: GameState): SurfaceType {
   const p = state.player;
@@ -132,13 +145,15 @@ export function resolvePlayerSurface(state: GameState): SurfaceType {
 
   const w = state.weather;
   if (w.physicsEnabled) {
-    const pxCenter = p.x + p.width * 0.5;
-    for (let i = 0; i < w.puddlesAndPatches.length; i++) {
-      const patch = w.puddlesAndPatches[i];
-      if (pxCenter >= patch.x && pxCenter <= patch.x + patch.width) {
-        if (patch.kind === 'ice') return 'ice';
-        if (patch.kind === 'puddle') return 'wet';
-        if (patch.kind === 'snowdrift') return 'snow';
+    if (!p.onPlatform) {
+      const pxCenter = p.x + p.width * 0.5;
+      for (let i = 0; i < w.puddlesAndPatches.length; i++) {
+        const patch = w.puddlesAndPatches[i];
+        if (pxCenter >= patch.x && pxCenter <= patch.x + patch.width) {
+          if (patch.kind === 'ice') return 'ice';
+          if (patch.kind === 'puddle') return 'wet';
+          if (patch.kind === 'snowdrift') return 'snow';
+        }
       }
     }
     if (w.wetness > 0.35) return 'wet';
@@ -148,7 +163,7 @@ export function resolvePlayerSurface(state: GameState): SurfaceType {
 }
 
 /**
- * Integrates horizontal speed with surface traction, slide glide, and decaying momentum impulses.
+ * Integrates horizontal speed with surface traction, slide glide, and Coulomb-coupled impulse decay.
  */
 export function integrateHorizontalMomentum(
   state: GameState,
@@ -163,9 +178,11 @@ export function integrateHorizontalMomentum(
   const blend = 1 - Math.exp(-profile.accelRate * dt);
   state.speed += (desired - state.speed) * blend;
 
-  // Decay transient horizontal momentum impulse (hydroplane boost / wind burst / knockback)
+  // Decay transient horizontal momentum impulse proportionally to Coulomb surface friction mu_k
   if (Math.abs(p.vxImpulse) > 0.25) {
-    const impulseDecay = Math.exp(-(p.surface === 'ice' ? 2.4 : 5.2) * dt);
+    const mu = SURFACE_COULOMB_MU[p.surface];
+    const decayRate = p.onGround ? 1.9 + mu * 3.9 : 2.8;
+    const impulseDecay = Math.exp(-decayRate * dt);
     p.vxImpulse *= impulseDecay;
   } else {
     p.vxImpulse = 0;
@@ -175,20 +192,22 @@ export function integrateHorizontalMomentum(
 }
 
 /**
- * Updates spring-damper squash/stretch, dynamic body tilt, and 5-node Verlet cape/scarf cloth.
+ * Updates exact closed-form damped harmonic oscillators (squash/stretch & body pitch)
+ * and frame-rate-independent aerodynamic Verlet cloth with Von Karman Strouhal flutter.
  */
 export function stepPlayerBodyDynamics(state: GameState, dt: number): void {
+  if (!Number.isFinite(dt) || dt <= 0) return;
   const p = state.player;
 
-  // 1. Damped harmonic oscillator for squash & stretch (scaleX, scaleY -> 1.0)
-  const fx = (1 - p.scaleX) * SPRING_STIFFNESS - p.scaleVx * SPRING_DAMPING;
-  const fy = (1 - p.scaleY) * SPRING_STIFFNESS - p.scaleVy * SPRING_DAMPING;
-  p.scaleVx += fx * dt;
-  p.scaleVy += fy * dt;
-  p.scaleX = Math.max(0.62, Math.min(1.45, p.scaleX + p.scaleVx * dt));
-  p.scaleY = Math.max(0.58, Math.min(1.48, p.scaleY + p.scaleVy * dt));
+  // 1. Exact analytical damped harmonic oscillators for squash & stretch (unconditionally stable)
+  const sx = stepAnalyticalOscillator(p.scaleX, p.scaleVx, 1, SPRING_STIFFNESS, SPRING_DAMPING, dt);
+  const sy = stepAnalyticalOscillator(p.scaleY, p.scaleVy, 1, SPRING_STIFFNESS, SPRING_DAMPING, dt);
+  p.scaleX = Math.max(0.62, Math.min(1.45, sx.x));
+  p.scaleVx = sx.v;
+  p.scaleY = Math.max(0.58, Math.min(1.48, sy.x));
+  p.scaleVy = sy.v;
 
-  // 2. Dynamic forward lean / air pitch tilt
+  // 2. Exact analytical damped harmonic oscillator for forward lean / air pitch tilt
   let targetTilt = 0.08 + Math.min(0.14, (state.speed - 140) * 0.00075);
   if (p.isDucking) {
     targetTilt = -0.18;
@@ -197,18 +216,35 @@ export function stepPlayerBodyDynamics(state: GameState, dt: number): void {
   } else if (!p.onGround) {
     targetTilt = Math.max(-0.24, Math.min(0.28, p.vy * 0.00065));
   }
-  const fTilt = (targetTilt - p.tiltAngle) * TILT_STIFFNESS - p.tiltVelocity * TILT_DAMPING;
-  p.tiltVelocity += fTilt * dt;
-  p.tiltAngle = Math.max(-0.45, Math.min(0.55, p.tiltAngle + p.tiltVelocity * dt));
+  const tilt = stepAnalyticalOscillator(
+    p.tiltAngle,
+    p.tiltVelocity,
+    targetTilt,
+    TILT_STIFFNESS,
+    TILT_DAMPING,
+    dt,
+  );
+  p.tiltAngle = Math.max(-0.45, Math.min(0.55, tilt.x));
+  p.tiltVelocity = tilt.v;
 
-  // 3. 5-Node Verlet cloth chain for flowing scarf/cape
+  // 3. 5-Node frame-rate-independent Verlet cloth chain with quadratic air drag & Strouhal vortex flutter
   if (!p.cloth || p.cloth.length !== CLOTH_NODES) {
     p.cloth = createInitialCloth(p.x + 4, p.y - p.height + 8);
   }
+  const atmo = getBiomeAtmosphere(state.zoneIndex, state.visualTheme);
   const anchorX = p.x + (p.isDucking ? 3 : 5);
   const anchorY = p.y - p.height + (p.isDucking ? 5 : 8);
-  const windPush = -state.speed * 0.52 + state.weather.windVx * 0.65;
-  const flutterPhase = state.elapsed * 14;
+
+  // Relative airflow velocity past the hero (negative X = trailing behind hero)
+  const relAirVx = -state.speed + state.weather.windVx;
+  const airSpeed = Math.abs(relAirVx);
+  // Quadratic aerodynamic force F_d = 0.5 * rho * C_d * v * |v| scaled to cloth mass
+  const aeroAccelX = Math.sign(relAirVx) * 0.0068 * atmo.dragScale * airSpeed * airSpeed;
+  const netGravityY = 240 * (1 - atmo.buoyancyRatio);
+  const strouhalOmega = computeStrouhalAngularFreq(airSpeed, CLOTH_SEGMENT_LEN * (CLOTH_NODES - 1));
+  const flutterPhase = state.elapsed * strouhalOmega;
+  // Exact dt-independent viscous damping exp(-c * dt) (equivalent to 0.86 at 120Hz: -ln(0.86)*120 ~= 18.1/s)
+  const verletDamping = Math.exp(-18.1 * dt);
 
   p.cloth[0].x = anchorX;
   p.cloth[0].y = anchorY;
@@ -217,16 +253,18 @@ export function stepPlayerBodyDynamics(state: GameState, dt: number): void {
 
   for (let i = 1; i < p.cloth.length; i++) {
     const node = p.cloth[i];
-    const vx = (node.x - node.prevX) * 0.86;
-    const vy = (node.y - node.prevY) * 0.86;
+    const vx = (node.x - node.prevX) * verletDamping;
+    const vy = (node.y - node.prevY) * verletDamping;
     node.prevX = node.x;
     node.prevY = node.y;
-    const flutter = Math.sin(flutterPhase - i * 1.1) * (16 + Math.abs(state.weather.windVx) * 0.25);
-    node.x += vx + windPush * dt * dt * 16;
-    node.y += vy + (240 + flutter) * dt * dt;
+    // Von Karman vortex-shedding transverse lift wave along scarf nodes
+    const flutterAmp = (14 + airSpeed * 0.08 + Math.abs(state.weather.windVx) * 0.25) * atmo.dragScale;
+    const flutter = Math.sin(flutterPhase - i * 1.15) * flutterAmp;
+    node.x += vx + aeroAccelX * dt * dt;
+    node.y += vy + (netGravityY + flutter) * dt * dt;
   }
 
-  // Distance constraint relaxation (3 iterations for crisp cloth silhouette)
+  // Position-Based Distance Constraint relaxation (3 iterations for crisp cloth silhouette)
   for (let iter = 0; iter < 3; iter++) {
     p.cloth[0].x = anchorX;
     p.cloth[0].y = anchorY;
@@ -254,10 +292,16 @@ export function stepPlayerBodyDynamics(state: GameState, dt: number): void {
 }
 
 /**
- * Steps rigid-body debris particles with gravity, wind advection, spin, and ground bounce.
+ * Steps rigid-body debris particles using Symplectic Velocity-Verlet fluid integration
+ * (gravity + Archimedes buoyancy + quadratic aerodynamic drag + Magnus spin lift)
+ * and 2D rigid-body oblique ground collision impulse with Coulomb friction cone & spin coupling.
  */
 export function stepDebrisPhysics(state: GameState, dt: number): void {
-  const windForce = state.weather.windVx * 1.4;
+  if (!Number.isFinite(dt) || dt <= 0) return;
+  const atmo = getBiomeAtmosphere(state.zoneIndex, state.visualTheme);
+  const muSurface = SURFACE_COULOMB_MU[state.player.surface];
+  const windVx = state.weather.windVx;
+
   for (let i = 0; i < state.debris.length; i++) {
     const d = state.debris[i];
     if (!d.active) continue;
@@ -266,24 +310,47 @@ export function stepDebrisPhysics(state: GameState, dt: number): void {
       d.active = false;
       continue;
     }
-    const grav = d.shape === 'leaf' ? 140 : d.shape === 'spark' ? 240 : 540;
-    d.vx += windForce * dt;
-    d.vy += grav * dt;
-    d.x += d.vx * dt;
-    d.y += d.vy * dt;
-    d.rotation += d.vRot * dt;
 
-    if (d.y >= GROUND_Y - d.size * 0.5) {
-      d.y = GROUND_Y - d.size * 0.5;
-      if (Math.abs(d.vy) > 32 && d.restitution > 0.05) {
-        d.vy = -d.vy * d.restitution;
-        d.vx *= 0.72;
-        d.vRot *= 0.65;
-      } else {
-        d.vy = 0;
-        d.vx *= 0.84;
-        d.vRot *= 0.6;
-      }
+    const grav = d.shape === 'leaf' ? 140 : d.shape === 'spark' ? 240 : 540;
+    const baseDrag =
+      d.shape === 'leaf' ? 0.012 : d.shape === 'spark' ? 0.005 : d.shape === 'droplet' ? 0.004 : 0.0032;
+    const dragCoeffPerPx = baseDrag * atmo.dragScale;
+    const buoyancy = d.shape === 'leaf' ? Math.min(0.65, atmo.buoyancyRatio + 0.15) : atmo.buoyancyRatio;
+
+    stepVelocityVerletFluid2D(
+      d,
+      {
+        gravityPx: grav,
+        buoyancyRatio: buoyancy,
+        windVx,
+        windVy: 0,
+        airDensity: atmo.airDensityKgM3,
+        dragCoeffPerPx,
+        omegaRadS: d.vRot,
+        magnusScale: d.shape === 'shard' ? 0.014 : 0.006,
+      },
+      dt,
+    );
+    d.rotation += d.vRot * dt;
+    // Aerodynamic rotational drag decays spin exponentially
+    d.vRot *= Math.exp(-(0.85 * atmo.dragScale) * dt);
+
+    const floorY = GROUND_Y - d.size * 0.5;
+    if (d.y >= floorY) {
+      d.y = floorY;
+      const impact = resolveRigidBodyGroundImpact(
+        d.vx,
+        d.vy,
+        d.vRot,
+        d.size,
+        d.restitution,
+        muSurface,
+        grav * (1 - buoyancy),
+        dt,
+      );
+      d.vx = impact.vx;
+      d.vy = impact.vy;
+      d.vRot = impact.omega;
     }
   }
 }
