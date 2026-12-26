@@ -1,0 +1,2 @@
+- Motor de Fizică Științifică: Oscilatoare armonice analitice exacte, solver Velocity-Verlet (flotabilitate Arhimede, rezistență pătratică și efect Magnus), coliziuni rigide 2D cu frecare Coulomb, pelerină Strouhal și 10 atmosfere de biom.
+- Corecții Majore Gameplay & Grafică: Sub-pași ficși 120Hz și viteză unificată, platforme Spring/Crumbling corectate, sprite Ghost corect, shader Skia, nebuloasă Astral, Auroră de Iarnă și tranziții fluide!

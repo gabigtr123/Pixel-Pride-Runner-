@@ -26,7 +26,7 @@
 | Platform | Download | Notes |
 | :--- | :--- | :--- |
 | **F-Droid (Android)** | [Add Official F-Droid Repo](https://gabigtr123.github.io/Pixel-Pride-Runner-/fdroid/) | 1-tap setup & QR code for automatic Android updates via **F-Droid**, **Droid-ify**, or **Obtainium** |
-| **Android (Direct APK)** | [Download Latest APK (`v8.5.0`)](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest) | Ultra-lightweight **~960 KB** native Kotlin APK (**Android 15–18 Ready**, 2 Home Screen Widgets, zero ads/trackers) |
+| **Android (Direct APK)** | [Download Latest APK (`v8.6.0`)](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest) | Ultra-lightweight **~960 KB** native Kotlin APK (**Android 15–18 Ready**, 2 Home Screen Widgets, zero ads/trackers) |
 | **Web / Mobile Browser** | [Play Now](https://gabigtr123.github.io/Pixel-Pride-Runner-/) | Instant play in any browser; code-split offline PWA with full touch, keyboard & gamepad support |
 | **Static Web Bundle** | [Download Web ZIP](https://github.com/gabigtr123/Pixel-Pride-Runner-/releases/latest) | Self-hostable bundle for Netlify, Vercel, or any static server |
 

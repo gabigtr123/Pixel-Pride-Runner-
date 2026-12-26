@@ -1,0 +1,2 @@
+- Scientific Physics Engine: Exact analytical damped harmonic oscillators, Velocity-Verlet fluid dynamics (Archimedes buoyancy, quadratic drag & Magnus spin lift), 2D rigid-body ground bounce impulses with Coulomb friction, Strouhal cloth flutter & 10 biome atmospheres.
+- Major Gameplay & Visual Fixes: 120Hz fixed-timestep momentum & unified scroll speed, fixed Spring/Crumbling platform spawns, Ghost hero sprite, Skia shader alpha, Astral nebula, Winter Aurora & smooth fixed-theme transitions!
