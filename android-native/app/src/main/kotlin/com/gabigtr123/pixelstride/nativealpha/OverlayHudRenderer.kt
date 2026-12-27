@@ -532,7 +532,7 @@ internal class OverlayHudRenderer(
             leftSafe = leftSafe,
             rightSafe = rightSafe,
             designW = 336f,
-            designH = 396f,
+            designH = 444f,
             scrimColor = 0xC80B0D1A.toInt(),
             innerPadH = 16f,
             registerModalRect = true,
@@ -552,8 +552,39 @@ internal class OverlayHudRenderer(
         val leftX = frame.leftX
         val displayPaint = ui.displayPaint
 
-        // Section 0: World Theme (CLASSIC / WINTER / XMAS / NEON)
-        var curY = topY + 56f * dp
+        // Section -1: 3D Voxel Mode (Beta) + Camera Angle Selector
+        var curY = topY + 54f * dp
+        displayPaint.textAlign = Paint.Align.LEFT
+        displayPaint.textSize = 8.2f * dp
+        displayPaint.color = 0xFF78FAFF.toInt()
+        c.drawText(if (lang == AppLang.RO) "MOD 3D VOXEL (BETA)" else "3D VOXEL MODE (BETA)", leftX, curY, displayPaint)
+        curY += 7f * dp
+        val mode3dGap = 6f * dp
+        val toggle3dW = (innerW - mode3dGap) * 0.52f
+        val cam3dW = innerW - mode3dGap - toggle3dW
+        val toggle3dRect = RectF(leftX, curY, leftX + toggle3dW, curY + 30f * dp)
+        val toggle3dLabel = if (engine.render3D) "3D ON" else "3D BETA"
+        ui.drawModePill(c, toggle3dRect, toggle3dLabel, engine.render3D, dp, icon = PixelSprites.UiIcon.STAR, accentColor = 0xFF58F0FF.toInt())
+        ui.buttons.add(
+            HitButton(
+                action = UiAction.TOGGLE_3D,
+                rect = ui.expandHitRect(toggle3dRect, 38f * dp, maxPadX = 2.5f * dp, maxPadY = 3f * dp),
+                contentDescription = if (engine.render3D) "3D Voxel Mode enabled, tap for 2D" else "Enable 3D Voxel Mode Beta",
+            ),
+        )
+        val cam3dRect = RectF(toggle3dRect.right + mode3dGap, curY, leftX + innerW, curY + 30f * dp)
+        val camLabel = "CAM: ${engine.camera3D.label}"
+        ui.drawModePill(c, cam3dRect, camLabel, engine.render3D, dp, accentColor = 0xFFE878FF.toInt())
+        ui.buttons.add(
+            HitButton(
+                action = UiAction.CYCLE_CAMERA_3D,
+                rect = ui.expandHitRect(cam3dRect, 38f * dp, maxPadX = 2.5f * dp, maxPadY = 3f * dp),
+                contentDescription = "3D Camera mode ${engine.camera3D.label}",
+            ),
+        )
+
+        // Section 0: World Theme (CLASSIC / WINTER / XMAS / NEON / BRICK)
+        curY += 44f * dp
         displayPaint.textAlign = Paint.Align.LEFT
         displayPaint.textSize = 8.2f * dp
         displayPaint.color = 0xFFFFE05C.toInt()
@@ -1196,9 +1227,25 @@ internal class OverlayHudRenderer(
             }
         }
 
-        // Top-right Pause & Audio buttons with crisp 8-bit pixel icons!
+        // Top-right 3D, Audio & Pause buttons with crisp 8-bit pixel icons!
         val pauseRect = hudPauseRect.apply { set(hudRight - 40f * dp, topSafe, hudRight, topSafe + 38f * dp) }
         val muteRect = hudMuteRect.apply { set(hudRight - 86f * dp, topSafe, hudRight - 46f * dp, topSafe + 38f * dp) }
+        val toggle3dHudRect = RectF(hudRight - 132f * dp, topSafe, hudRight - 92f * dp, topSafe + 38f * dp)
+        ui.drawPixelButtonSecondary(
+            c,
+            toggle3dHudRect,
+            if (engine.render3D) "3D" else "2D",
+            8.5f * dp,
+            dp,
+            textColor = if (engine.render3D) 0xFF78FAFF.toInt() else 0xFFFFE05C.toInt(),
+        )
+        ui.buttons.add(
+            HitButton(
+                action = UiAction.TOGGLE_3D,
+                rect = ui.expandHitRect(toggle3dHudRect, 44f * dp, maxPadX = 3f * dp, maxPadY = 4f * dp),
+                contentDescription = if (engine.render3D) "Switch to 2D mode" else "Switch to 3D mode beta",
+            ),
+        )
         ui.drawPixelButtonSecondary(c, pauseRect, "", 11f * dp, dp, icon = PixelSprites.UiIcon.PAUSE)
         ui.drawPixelButtonSecondary(
             c,

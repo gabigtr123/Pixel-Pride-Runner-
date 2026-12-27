@@ -5,9 +5,12 @@ export type ThemeMode = 'classic' | 'winter' | 'christmas' | 'neon' | 'plastic';
 export type WeatherCondition = 'clear' | 'rain' | 'storm' | 'snow' | 'fog' | 'heat';
 export type WeatherSource = 'biome' | 'live' | 'manual';
 export type TimeOfDayMode = 'auto' | 'day' | 'night';
+export type Camera3DMode = 'diorama' | 'chase';
 
 export interface WeatherSettings {
   theme: ThemeMode;
+  render3D: boolean;
+  camera3D: Camera3DMode;
   timeOfDay: TimeOfDayMode;
   source: WeatherSource;
   manualWeather: WeatherCondition;
@@ -129,6 +132,8 @@ export const PLASTIC_BIOME_PALETTE: BiomePalette = {
 export function createDefaultWeatherSettings(): WeatherSettings {
   return {
     theme: 'classic',
+    render3D: false,
+    camera3D: 'diorama',
     timeOfDay: 'auto',
     source: 'biome',
     manualWeather: 'rain',
@@ -359,6 +364,8 @@ export function loadWeatherSettings(): WeatherSettings {
               : parsed.theme === 'plastic'
                 ? 'plastic'
                 : 'classic',
+      render3D: typeof parsed.render3D === 'boolean' ? parsed.render3D : false,
+      camera3D: parsed.camera3D === 'chase' ? 'chase' : 'diorama',
       timeOfDay:
         parsed.timeOfDay === 'day' || parsed.timeOfDay === 'night' ? parsed.timeOfDay : 'auto',
       source: parsed.source === 'live' || parsed.source === 'manual' ? parsed.source : 'biome',

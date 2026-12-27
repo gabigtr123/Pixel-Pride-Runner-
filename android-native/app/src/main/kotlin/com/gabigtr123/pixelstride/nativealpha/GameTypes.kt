@@ -51,6 +51,11 @@ enum class ThemeMode(val label: String) {
     PLASTIC("BRICK"),
 }
 
+enum class Camera3DMode(val label: String) {
+    DIORAMA("DIORAMA"),
+    CHASE("CHASE"),
+}
+
 enum class WeatherCondition(val label: String, val badge: String) {
     CLEAR("CLEAR", "SUN"),
     RAIN("RAIN", "RAIN"),

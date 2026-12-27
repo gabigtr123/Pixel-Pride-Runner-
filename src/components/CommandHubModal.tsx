@@ -689,6 +689,78 @@ export function CommandHubModal({
 
           {activeTab === 'weather' && (
             <>
+              {/* 3D Voxel Mode (Beta) */}
+              <section className="rounded-xl border border-cyan-400/40 bg-gradient-to-br from-cyan-500/14 via-slate-900/60 to-fuchsia-500/12 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-pixel-display text-[10px] text-[#78FAFF]">
+                        🧊 3D Voxel Mode
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-300/50 font-pixel-display text-[7px] text-[#FFE05C]">
+                        BETA
+                      </span>
+                    </div>
+                    <div className="font-pixel-ui text-[10px] text-slate-300 mt-0.5">
+                      Real-time WebGL2 sculpted voxel sprites, 1024px PCF soft shadows &amp; 3D biomes · Keys <span className="text-cyan-200">3</span> / <span className="text-cyan-200">C</span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="hub-3d-toggle"
+                    onClick={() =>
+                      onWeatherChange({
+                        ...weather,
+                        render3D: !weather.render3D,
+                      })
+                    }
+                    className={`px-3 py-2 rounded-xl font-pixel-display text-[8px] transition cursor-pointer shrink-0 ${
+                      weather.render3D
+                        ? 'bg-[#58F0FF] text-slate-950 shadow-[0_0_16px_rgba(88,240,255,0.45)]'
+                        : 'bg-slate-700 text-slate-200 hover:bg-slate-600'
+                    }`}
+                  >
+                    {weather.render3D ? '3D ON' : '2D CLASSIC'}
+                  </button>
+                </div>
+
+                {weather.render3D && (
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    {(
+                      [
+                        {
+                          id: 'diorama' as const,
+                          label: '🎥 3D DIORAMA',
+                          desc: 'Elevated 3/4 oblique · crisp platforming',
+                        },
+                        {
+                          id: 'chase' as const,
+                          label: '🚀 3D CHASE',
+                          desc: 'Angled behind-runner corridor view',
+                        },
+                      ] as const
+                    ).map((cam) => (
+                      <button
+                        key={cam.id}
+                        type="button"
+                        data-testid={`camera-3d-${cam.id}`}
+                        onClick={() => onWeatherChange({ ...weather, camera3D: cam.id })}
+                        className={`p-2 rounded-xl border text-left cursor-pointer transition-all ${
+                          weather.camera3D === cam.id
+                            ? 'border-fuchsia-300 bg-fuchsia-500/25 shadow-[0_0_12px_rgba(232,121,249,0.28)]'
+                            : 'border-white/10 bg-white/5 hover:bg-white/10'
+                        }`}
+                      >
+                        <div className="font-pixel-display text-[8px] text-white">{cam.label}</div>
+                        <div className="font-pixel-ui text-[10px] text-slate-300 mt-0.5 leading-tight">
+                          {cam.desc}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+
               {/* Weather Physics Gameplay Toggle */}
               <section className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-sky-400/35 bg-sky-500/12">
                 <div>

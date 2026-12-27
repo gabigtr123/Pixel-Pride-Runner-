@@ -24,6 +24,7 @@ internal class WorldRenderer(
     private val parallax: ParallaxRenderer,
 ) {
     private val illustratedEffects = IllustratedEffectsRenderer()
+    private val world3D = World3DRenderer(ui)
     // Bounded brick BitmapShader ring cache (quantized biome blends + static biomes -> zero steady-state churn)
     private val brickPaint = Paint().apply {
         isAntiAlias = false
@@ -110,41 +111,46 @@ internal class WorldRenderer(
     ) {
         val isPortrait = vh >= vw
         val scale = minOf(vw / engine.worldWidth, vh / engine.worldHeight)
-        val visibleWorldW = vw / scale
-        val visibleWorldH = vh / scale
-        val offsetX = (vw - engine.worldWidth * scale) / 2f
-        val offsetY = computeWorldOffsetY(vw, vh, isPortrait, engine, scale)
 
-        c.save()
-        c.translate(offsetX, offsetY)
-        c.scale(scale, scale)
+        if (engine.render3D) {
+            world3D.renderWorld3D(c, vw, vh, engine)
+        } else {
+            val visibleWorldW = vw / scale
+            val visibleWorldH = vh / scale
+            val offsetX = (vw - engine.worldWidth * scale) / 2f
+            val offsetY = computeWorldOffsetY(vw, vh, isPortrait, engine, scale)
 
-        // v8.0 Dynamic Camera: subtle Title diorama zoom -> Playing sweep + look-ahead + altitude + micro-zoom punch
-        val cam = engine.cameraController
-        val titleBlend = 1f - cam.launchProgress.coerceIn(0f, 1f)
-        val dioramaZoom = 1f + titleBlend * 0.032f
-        val effectiveZoom = (cam.zoom * dioramaZoom).coerceIn(0.95f, 1.07f)
-        if (abs(effectiveZoom - 1f) > 0.001f) {
-            val pivotX = engine.worldWidth * 0.36f
-            val pivotY = engine.worldHeight * 0.56f
-            c.translate(pivotX, pivotY)
-            c.scale(effectiveZoom, effectiveZoom)
-            c.translate(-pivotX, -pivotY)
+            c.save()
+            c.translate(offsetX, offsetY)
+            c.scale(scale, scale)
+
+            // v8.0 Dynamic Camera: subtle Title diorama zoom -> Playing sweep + look-ahead + altitude + micro-zoom punch
+            val cam = engine.cameraController
+            val titleBlend = 1f - cam.launchProgress.coerceIn(0f, 1f)
+            val dioramaZoom = 1f + titleBlend * 0.032f
+            val effectiveZoom = (cam.zoom * dioramaZoom).coerceIn(0.95f, 1.07f)
+            if (abs(effectiveZoom - 1f) > 0.001f) {
+                val pivotX = engine.worldWidth * 0.36f
+                val pivotY = engine.worldHeight * 0.56f
+                c.translate(pivotX, pivotY)
+                c.scale(effectiveZoom, effectiveZoom)
+                c.translate(-pivotX, -pivotY)
+            }
+            c.translate(-cam.lookAheadX, cam.offsetY - titleBlend * 3f)
+
+            if ((engine.phase == GamePhase.PLAYING || engine.phase == GamePhase.GAME_OVER) && engine.screenShake > 0.2f) {
+                val sx = ((engine.shakePhase * 90f).toInt() % 3 - 1) * engine.screenShake * 0.5f
+                val sy = ((engine.shakePhase * 70f).toInt() % 3 - 1) * engine.screenShake * 0.4f
+                c.translate(sx, sy)
+            }
+
+            val worldLeft = -offsetX / scale - 56f
+            val worldTop = -offsetY / scale - 44f
+            val worldRight = worldLeft + visibleWorldW + 112f
+            val worldBottom = worldTop + visibleWorldH + 88f
+            drawWorld(c, engine, isPortrait, worldLeft, worldTop, worldRight, worldBottom)
+            c.restore()
         }
-        c.translate(-cam.lookAheadX, cam.offsetY - titleBlend * 3f)
-
-        if ((engine.phase == GamePhase.PLAYING || engine.phase == GamePhase.GAME_OVER) && engine.screenShake > 0.2f) {
-            val sx = ((engine.shakePhase * 90f).toInt() % 3 - 1) * engine.screenShake * 0.5f
-            val sy = ((engine.shakePhase * 70f).toInt() % 3 - 1) * engine.screenShake * 0.4f
-            c.translate(sx, sy)
-        }
-
-        val worldLeft = -offsetX / scale - 56f
-        val worldTop = -offsetY / scale - 44f
-        val worldRight = worldLeft + visibleWorldW + 112f
-        val worldBottom = worldTop + visibleWorldH + 88f
-        drawWorld(c, engine, isPortrait, worldLeft, worldTop, worldRight, worldBottom)
-        c.restore()
 
         // Screen-space v8 Speed Lines, Apex Flow Overdrive rim & impact edge pulse
         illustratedEffects.drawScreenSpeedLinesAndFlowRim(c, vw, vh, engine)

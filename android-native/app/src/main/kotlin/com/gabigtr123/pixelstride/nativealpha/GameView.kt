@@ -259,6 +259,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 prefs.getBoolean("winter_theme", false) -> ThemeMode.WINTER
                 else -> ThemeMode.CLASSIC
             }
+            engine.render3D = prefs.getBoolean("render_3d", false)
+            engine.camera3D = loadEnum("camera_3d_name", "camera_3d_ordinal", Camera3DMode.DIORAMA)
             synth.setChristmasMode(engine.christmasTheme)
             synth.setNeonMode(engine.neonTheme)
             synth.setPlasticMode(engine.plasticTheme)
@@ -300,6 +302,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 .putString("wx_man_name", engine.manualWeather.name)
                 .putString("theme_mode_name", engine.themeMode.name)
                 .putBoolean("winter_theme", engine.winterTheme)
+                .putBoolean("render_3d", engine.render3D)
+                .putString("camera_3d_name", engine.camera3D.name)
                 .putBoolean("muted", synth.muted)
                 .putBoolean("music_muted", synth.musicMuted)
                 .putBoolean("sfx_muted", synth.sfxMuted)
@@ -1397,6 +1401,23 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             UiAction.SET_THEME_CHRISTMAS -> setThemeModeLocked(ThemeMode.CHRISTMAS)
             UiAction.SET_THEME_NEON -> setThemeModeLocked(ThemeMode.NEON)
             UiAction.SET_THEME_PLASTIC -> setThemeModeLocked(ThemeMode.PLASTIC)
+            UiAction.TOGGLE_3D -> {
+                engine.render3D = !engine.render3D
+                showToastLocked(Strings.mode3dStatus(lang, engine.render3D))
+                persistSave(saveMeta = false)
+                synth.playCoin(if (engine.render3D) 4 else 2)
+                vibrate(10, 48)
+            }
+            UiAction.CYCLE_CAMERA_3D -> {
+                engine.camera3D = if (engine.camera3D == Camera3DMode.DIORAMA) Camera3DMode.CHASE else Camera3DMode.DIORAMA
+                if (!engine.render3D) {
+                    engine.render3D = true
+                }
+                showToastLocked(Strings.camera3dStatus(lang, engine.camera3D))
+                persistSave(saveMeta = false)
+                synth.playCoin(3)
+                vibrate(8, 40)
+            }
             UiAction.TOGGLE_PAUSE -> {
                 resetTouchPointersLocked()
                 engine.togglePause()
@@ -2229,6 +2250,44 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 requestRender()
                 true
             }
+            KeyEvent.KEYCODE_3 -> {
+                val handled = synchronized(engine) {
+                    if (engine.phase == GamePhase.PERK_DRAFT) {
+                        false
+                    } else {
+                        engine.render3D = !engine.render3D
+                        showToastLocked(Strings.mode3dStatus(lang, engine.render3D))
+                        persistSave(saveMeta = false)
+                        renderDirty = true
+                        true
+                    }
+                }
+                if (handled) {
+                    requestRender()
+                    true
+                } else {
+                    super.onKeyDown(keyCode, event)
+                }
+            }
+            KeyEvent.KEYCODE_C -> {
+                val handled = synchronized(engine) {
+                    if (!engine.render3D) {
+                        false
+                    } else {
+                        engine.camera3D = if (engine.camera3D == Camera3DMode.DIORAMA) Camera3DMode.CHASE else Camera3DMode.DIORAMA
+                        showToastLocked(Strings.camera3dStatus(lang, engine.camera3D))
+                        persistSave(saveMeta = false)
+                        renderDirty = true
+                        true
+                    }
+                }
+                if (handled) {
+                    requestRender()
+                    true
+                } else {
+                    super.onKeyDown(keyCode, event)
+                }
+            }
             else -> super.onKeyDown(keyCode, event)
         }
     }
@@ -2338,6 +2397,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             UiAction.SET_THEME_CHRISTMAS -> "Christmas theme"
             UiAction.SET_THEME_NEON -> "Neon Overdrive theme"
             UiAction.SET_THEME_PLASTIC -> "Plastic Brick mode"
+            UiAction.TOGGLE_3D -> if (engine.render3D) "3D Voxel Mode enabled" else "Enable 3D Voxel Mode Beta"
+            UiAction.CYCLE_CAMERA_3D -> "3D camera ${engine.camera3D.label}"
             UiAction.TOGGLE_PAUSE -> Strings.paused(lang)
             UiAction.TOGGLE_MUTE -> if (synth.muted) "Unmute audio" else "Mute audio"
             UiAction.TOGGLE_MUSIC -> if (synth.musicMuted) "Unmute music" else "Mute music"

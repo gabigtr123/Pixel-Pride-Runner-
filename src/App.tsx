@@ -98,6 +98,7 @@ import {
   type OdysseyProgress,
 } from './game/odyssey';
 import { getRenderViewport, renderGameWorld } from './game/renderer';
+import { renderGameWorld3D, WebGL3DRenderer } from './game/render/voxel3d';
 import {
   addCoinsToBank,
   buyHeroCharacter,
@@ -346,6 +347,9 @@ function hudContinuousChanged(a: HudSnapshot, b: HudSnapshot, includePhysics = f
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const glRendererRef = useRef<WebGL3DRenderer | null>(null);
+  const glInitAttemptedRef = useRef(false);
   const audioRef = useRef<ChiptuneAudio | null>(null);
   const stateRef = useRef<GameState | null>(null);
   const runRngRef = useRef<() => number>(Math.random);
@@ -1104,11 +1108,37 @@ export default function App() {
     }
   }, []);
 
+  const handleToggle3D = useCallback(() => {
+    const curr = weatherRef.current;
+    const next: WeatherSettings = {
+      ...curr,
+      render3D: !curr.render3D,
+    };
+    weatherRef.current = next;
+    setWeather(next);
+    saveWeatherSettings(next);
+    audioRef.current?.playEvents([{ type: 'coin', combo: next.render3D ? 4 : 2 }]);
+  }, []);
+
+  const handleCycleCamera3D = useCallback(() => {
+    const curr = weatherRef.current;
+    const next: WeatherSettings = {
+      ...curr,
+      camera3D: curr.camera3D === 'diorama' ? 'chase' : 'diorama',
+    };
+    weatherRef.current = next;
+    setWeather(next);
+    saveWeatherSettings(next);
+    audioRef.current?.playEvents([{ type: 'coin', combo: 3 }]);
+  }, []);
+
   // Store latest handlers in refs so the mount-once game loop & keyboard listeners never tear down
   const handlersRef = useRef({
     handleStartOrRestart,
     handleTogglePause,
     handleToggleMute,
+    handleToggle3D,
+    handleCycleCamera3D,
     clearHeldInputs,
     syncDomAndHud,
   });
@@ -1116,6 +1146,8 @@ export default function App() {
     handleStartOrRestart,
     handleTogglePause,
     handleToggleMute,
+    handleToggle3D,
+    handleCycleCamera3D,
     clearHeldInputs,
     syncDomAndHud,
   };
@@ -1123,7 +1155,7 @@ export default function App() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d', { alpha: false });
+    const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return;
 
     const audio = new ChiptuneAudio();
@@ -1223,6 +1255,18 @@ export default function App() {
 
       // Relic Draft modal handles [1]/[2]/[3] exclusively
       if (st.phase === 'perkDraft') {
+        return;
+      }
+
+      if (e.code === 'Digit3') {
+        e.preventDefault();
+        handlersRef.current.handleToggle3D();
+        return;
+      }
+
+      if (e.code === 'KeyC' && weatherRef.current.render3D) {
+        e.preventDefault();
+        handlersRef.current.handleCycleCamera3D();
         return;
       }
 
@@ -1328,8 +1372,27 @@ export default function App() {
     let lastViewportKey = '';
 
     const syncCanvasSize = (mode: OrientationMode) => {
-      const vp = getRenderViewport(mode, window.innerWidth, window.innerHeight);
       const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+      const is3D = weatherRef.current.render3D;
+      const glCanvas = glCanvasRef.current;
+
+      if (is3D) {
+        const targetW = Math.max(320, Math.round(window.innerWidth * dpr));
+        const targetH = Math.max(240, Math.round(window.innerHeight * dpr));
+        if (glCanvas && (glCanvas.width !== targetW || glCanvas.height !== targetH)) {
+          glCanvas.width = targetW;
+          glCanvas.height = targetH;
+        }
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }
+        document.body.dataset.orientation = mode;
+        document.body.dataset.renderMode = '3d';
+        return `3d:${mode}:${targetW}x${targetH}`;
+      }
+
+      const vp = getRenderViewport(mode, window.innerWidth, window.innerHeight);
       const targetW = Math.round(vp.width * RENDER_SCALE * dpr);
       const targetH = Math.round(vp.height * RENDER_SCALE * dpr);
       if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -1337,7 +1400,23 @@ export default function App() {
         canvas.height = targetH;
       }
       document.body.dataset.orientation = mode;
-      return `${mode}:${targetW}x${targetH}`;
+      document.body.dataset.renderMode = '2d';
+      return `2d:${mode}:${targetW}x${targetH}`;
+    };
+
+    const ensureGlRenderer = (): WebGL3DRenderer | null => {
+      if (glRendererRef.current && !glRendererRef.current.isContextLost()) {
+        return glRendererRef.current;
+      }
+      if (glInitAttemptedRef.current && !glRendererRef.current) {
+        return null;
+      }
+      const glCanvas = glCanvasRef.current;
+      if (!glCanvas) return null;
+      glInitAttemptedRef.current = true;
+      const created = WebGL3DRenderer.create(glCanvas);
+      glRendererRef.current = created;
+      return created;
     };
 
     syncCanvasSize(orientationRef.current);
@@ -1450,6 +1529,28 @@ export default function App() {
       prev.pause = pauseNow;
     };
 
+    const renderActiveFrame = (st: GameState, mode: OrientationMode, wSettings: WeatherSettings) => {
+      const cycleClock = st.phase === 'playing' ? st.runTime : st.elapsed;
+      const env = {
+        winterTheme: wSettings.theme === 'winter',
+        christmasTheme: wSettings.theme === 'christmas',
+        neonTheme: wSettings.theme === 'neon',
+        plasticTheme: wSettings.theme === 'plastic',
+        weatherOverride: getEffectiveWeather(wSettings),
+        nightFactor: computeNightFactor(wSettings, cycleClock),
+        showPhysicsVectors: physicsLabOpenRef.current,
+      };
+      if (wSettings.render3D) {
+        const glRenderer = ensureGlRenderer();
+        const glCanvas = glCanvasRef.current;
+        const w = glCanvas?.width || canvas.width || window.innerWidth;
+        const h = glCanvas?.height || canvas.height || window.innerHeight;
+        renderGameWorld3D(glRenderer, ctx, st, mode, env, w, h, wSettings.camera3D);
+      } else {
+        renderGameWorld(ctx, st, mode, env, window.innerWidth, window.innerHeight);
+      }
+    };
+
     const frame = (now: number) => {
       const rawDt = (now - lastTime) / 1000;
       lastTime = now;
@@ -1464,7 +1565,7 @@ export default function App() {
         const wSettings = weatherRef.current;
         st.visualTheme = wSettings.theme;
         st.christmasTheme = wSettings.theme === 'christmas';
-        const visualKey = `${wSettings.theme}:${wSettings.timeOfDay}:${wSettings.source}:${wSettings.manualWeather}:${st.characterId}:${st.hatId}:${st.capeId}:${st.petId}:${physicsLabOpenRef.current ? 1 : 0}`;
+        const visualKey = `${wSettings.theme}:${wSettings.render3D ? 1 : 0}:${wSettings.camera3D}:${wSettings.timeOfDay}:${wSettings.source}:${wSettings.manualWeather}:${st.characterId}:${st.hatId}:${st.capeId}:${st.petId}:${physicsLabOpenRef.current ? 1 : 0}`;
         if (!isFrozen) {
           const inp = inputRef.current;
           const inputFrame: InputFrame = {
@@ -1524,17 +1625,7 @@ export default function App() {
             setModeBestScores(snapshot);
           }
 
-          const cycleClock = st.phase === 'playing' ? st.runTime : st.elapsed;
-          const env = {
-            winterTheme: wSettings.theme === 'winter',
-            christmasTheme: wSettings.theme === 'christmas',
-            neonTheme: wSettings.theme === 'neon',
-            plasticTheme: wSettings.theme === 'plastic',
-            weatherOverride: getEffectiveWeather(wSettings),
-            nightFactor: computeNightFactor(wSettings, cycleClock),
-            showPhysicsVectors: physicsLabOpenRef.current,
-          };
-          renderGameWorld(ctx, st, mode, env, window.innerWidth, window.innerHeight);
+          renderActiveFrame(st, mode, wSettings);
           lastRenderedPhase = st.phase;
           lastRenderedMode = mode;
           lastViewportKey = viewportKey;
@@ -1546,17 +1637,7 @@ export default function App() {
           lastViewportKey !== viewportKey ||
           lastVisualKey !== visualKey
         ) {
-          const cycleClock = st.phase === 'playing' ? st.runTime : st.elapsed;
-          const env = {
-            winterTheme: wSettings.theme === 'winter',
-            christmasTheme: wSettings.theme === 'christmas',
-            neonTheme: wSettings.theme === 'neon',
-            plasticTheme: wSettings.theme === 'plastic',
-            weatherOverride: getEffectiveWeather(wSettings),
-            nightFactor: computeNightFactor(wSettings, cycleClock),
-            showPhysicsVectors: physicsLabOpenRef.current,
-          };
-          renderGameWorld(ctx, st, mode, env, window.innerWidth, window.innerHeight);
+          renderActiveFrame(st, mode, wSettings);
           lastRenderedPhase = st.phase;
           lastRenderedMode = mode;
           lastViewportKey = viewportKey;
@@ -1578,6 +1659,9 @@ export default function App() {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
       document.removeEventListener('visibilitychange', onVisibility);
+      glRendererRef.current?.dispose();
+      glRendererRef.current = null;
+      glInitAttemptedRef.current = false;
       audio.dispose();
     };
   }, []);
@@ -1775,9 +1859,18 @@ export default function App() {
       className="relative w-full h-dvh overflow-hidden bg-[#111324]"
       data-orientation={orientation}
       data-theme={weather.theme}
+      data-render-3d={weather.render3D ? 'true' : 'false'}
     >
-      {/* Aspect-matched full-bleed pixel canvas — zero boss/telegraph/border cropping on any device */}
+      {/* Aspect-matched full-bleed pixel / WebGL2 3D canvas stack */}
       <div className="fixed inset-0 flex items-center justify-center bg-[#111324]">
+        <canvas
+          ref={glCanvasRef}
+          data-testid="game-canvas-3d"
+          aria-hidden="true"
+          className={`absolute inset-0 w-full h-full object-fill pointer-events-none select-none ${
+            weather.render3D ? 'block' : 'hidden'
+          }`}
+        />
         <canvas
           ref={canvasRef}
           data-testid="game-canvas"
@@ -1786,7 +1879,7 @@ export default function App() {
           onPointerUp={handleCanvasPointerUp}
           onPointerCancel={handleCanvasPointerUp}
           onLostPointerCapture={handleCanvasPointerUp}
-          className="w-full h-full object-fill touch-none select-none"
+          className="relative w-full h-full object-fill touch-none select-none"
         />
       </div>
 
@@ -1809,6 +1902,8 @@ export default function App() {
           totalMissions={daily.missions.length}
           odysseyTotalStars={odysseyTotalStars}
           weatherLabel={weatherLabel}
+          render3D={weather.render3D}
+          camera3D={weather.camera3D}
           gameMode={gameMode}
           onSelectCharacter={handleSelectCharacter}
           onBuyHero={handleBuyHero}
@@ -1822,6 +1917,8 @@ export default function App() {
           onOpenTrophy={() => openHub('heroes')}
           onOpenCreator={() => setCreatorOpen(true)}
           onOpenWeather={() => openHub('weather')}
+          onToggle3D={handleToggle3D}
+          onCycleCamera3D={handleCycleCamera3D}
           onStart={handleStartOrRestart}
           onToggleMute={handleToggleMute}
         />
@@ -1834,6 +1931,10 @@ export default function App() {
           orientation={orientation}
           showTouchControls={showTouchControls}
           physicsLabOpen={physicsLabOpen}
+          render3D={weather.render3D}
+          camera3D={weather.camera3D}
+          onToggle3D={handleToggle3D}
+          onCycleCamera3D={handleCycleCamera3D}
           onTogglePhysicsLab={handleTogglePhysicsLab}
           onToggleMute={handleToggleMute}
           onTogglePause={handleTogglePause}
