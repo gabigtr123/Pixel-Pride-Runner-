@@ -1246,8 +1246,8 @@ internal class WorldRenderer(
             0f
         }
         val isBackflip = emoteActive && engine.activeEmote == EmoteId.BACKFLIP
-        val physScaleX = (engine.playerScaleX * engine.physicsEngine.scaleX).coerceIn(0.68f, 1.42f)
-        val physScaleY = (engine.playerScaleY * engine.physicsEngine.scaleY).coerceIn(0.64f, 1.44f)
+        val physScaleX = engine.physicsEngine.scaleX.coerceIn(0.68f, 1.42f)
+        val physScaleY = engine.physicsEngine.scaleY.coerceIn(0.64f, 1.44f)
         val tiltDeg = Math.toDegrees(engine.physicsEngine.tiltAngle.coerceIn(-0.28f, 0.36f).toDouble()).toFloat()
         val needsTransform =
             kotlin.math.abs(physScaleX - 1f) > 0.005f ||

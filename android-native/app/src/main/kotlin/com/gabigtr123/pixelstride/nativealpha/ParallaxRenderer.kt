@@ -159,6 +159,7 @@ internal class ParallaxRenderer(
     // Ultra-smooth staggered 4-plane biome transition state (zero per-frame heap allocations!)
     private var activeBackdropKey: String? = null
     private var prevBackdropKey: String? = null
+    private var paletteTransitionActive: Boolean = false
     private var activeZoneSnapshot: Int = -1
     private var transitionStartElapsed: Float = 0f
     private var transitionDuration: Float = 3.2f
@@ -1821,6 +1822,7 @@ internal class ParallaxRenderer(
         if (engine.elapsed < lastObservedElapsed - 1e-4f) {
             activeBackdropKey = targetKey
             prevBackdropKey = null
+            paletteTransitionActive = false
             activeZoneSnapshot = engine.zoneIndex
             transitionStartElapsed = engine.elapsed
             fromBiome.copyFrom(baseTarget)
@@ -1854,6 +1856,7 @@ internal class ParallaxRenderer(
             hasLastRenderedBiome = true
         } else if (activeBackdropKey != targetKey || zoneChanged) {
             prevBackdropKey = if (activeBackdropKey != targetKey) activeBackdropKey else null
+            paletteTransitionActive = true
             if (hasLastRenderedBiome) {
                 fromBiome.copyFrom(lastRenderedBiome)
             } else {
@@ -1866,16 +1869,17 @@ internal class ParallaxRenderer(
         }
 
         var rawT = 1f
-        if (prevBackdropKey != null) {
+        if (paletteTransitionActive || prevBackdropKey != null) {
             val dt = (engine.elapsed - transitionStartElapsed).coerceAtLeast(0f)
             rawT = (dt / transitionDuration.coerceAtLeast(0.05f)).coerceIn(0f, 1f)
             if (rawT >= 1f) {
                 prevBackdropKey = null
+                paletteTransitionActive = false
                 fromBiome.copyFrom(targetBiomeScratch)
             }
         }
 
-        if (prevBackdropKey != null && rawT < 1f) {
+        if ((paletteTransitionActive || prevBackdropKey != null) && rawT < 1f) {
             val paletteT = smootherstep(rawT)
             blendMutableInto(out, fromBiome, targetBiomeScratch, paletteT)
         } else {

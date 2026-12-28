@@ -578,6 +578,9 @@ data class BossEntity(
     var enraged: Boolean = false,
     var projTimer: Float = 1.6f,
     var omegaPhase: Int = 1,
+    var baseY: Float = y,
+    var lastOscY: Float = y,
+    var oscillate: Boolean = false,
 )
 
 data class Particle(
