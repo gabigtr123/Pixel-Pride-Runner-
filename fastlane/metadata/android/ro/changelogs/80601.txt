@@ -1,0 +1,2 @@
+- Paritate Gameplay Web & Android: Boșii aerieni plutesc și oscilează fluid pe Android, boșii Odyssey+ Remix primesc +1 HP, Faza 3 Omega pornește vânt potrivnic, coborâre lină prin platforme, Air Dash instant fără alunecare pe gheață, invulnerabilitate după Turbo și Second Wind curăță pericolele.
+- Stabilitate & Viteză: Corectat crash-ul proiectilelor de boss, Hero Creator, reluări Ghost Remix, bitmap-uri HWUI sigure, widget-uri pe fir separat, bucle 120Hz fără alocări și PWA mai rapid!

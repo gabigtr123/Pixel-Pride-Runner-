@@ -1,0 +1,2 @@
+- Web & Android Gameplay Parity: Aerial bosses now hover & oscillate smoothly on Android, Odyssey+ Remix bosses get +1 HP, Omega Phase 3 triggers headwind gusts, gentle One-Way Platform drop-through, instant Air Dash burst without ice linger, Turbo grace invuln, and Second Wind hazard/projectile clear.
+- Stability & Speed: Fixed boss-projectile crash, Hero Creator z-index, Remix Ghost replays, HWUI bitmap safety, off-UI-thread widgets, zero-alloc 120Hz physics/weather loops & faster PWA caching!
