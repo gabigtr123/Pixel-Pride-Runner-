@@ -131,7 +131,7 @@ export function CreatorModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center modal-safe-area bg-[#0B0D1A]/75"
+      className="fixed inset-0 z-[60] flex items-center justify-center modal-safe-area bg-[#0B0D1A]/75"
       role="dialog"
       aria-modal="true"
       aria-labelledby="creator-modal-title"

@@ -237,7 +237,7 @@ export function CommandHubModal({
       <div className="v8-glass v8-pop-in w-full max-w-2xl max-h-[90dvh] flex flex-col rounded-2xl text-slate-100 overflow-hidden">
         {/* Top Header + 3-Tab Switcher */}
         <div className="flex items-center justify-between gap-2 px-3 sm:px-4 py-3 border-b border-white/10 bg-slate-950/60">
-          <div className="flex items-center gap-1.5 overflow-x-auto">
+          <div className="flex items-center gap-1.5 overflow-x-auto" role="tablist" aria-label="Command Hub sections">
             {(
               [
                 { id: 'play', label: '🗺️ PLAY' },
@@ -251,6 +251,8 @@ export function CommandHubModal({
               <button
                 key={tab.id}
                 type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
                 data-testid={`hub-tab-${tab.id}`}
                 onClick={() => onTabChange(tab.id)}
                 className={`px-3 py-2 rounded-xl font-pixel-display text-[8px] sm:text-[9px] tracking-wider transition-all whitespace-nowrap cursor-pointer ${

@@ -81,7 +81,8 @@ class WeatherEngine {
         if (!onGround) return SurfaceType.NORMAL
         if (!physicsEnabled) return SurfaceType.NORMAL
         if (!onPlatform) {
-            for (p in patches) {
+            for (i in 0 until patches.size) {
+                val p = patches[i]
                 if (playerCenterX >= p.x && playerCenterX <= p.x + p.width) {
                     return when (p.kind) {
                         "ice" -> SurfaceType.ICE
@@ -104,12 +105,14 @@ class WeatherEngine {
     }
 
     data class StepResult(
-        val windSpeedMult: Float,
-        val inThermalUpdraft: Boolean,
-        val triggeredHydroplane: Boolean,
-        val lightningHitPlayer: Boolean,
-        val lightningStrikeX: Float?,
+        var windSpeedMult: Float = 1f,
+        var inThermalUpdraft: Boolean = false,
+        var triggeredHydroplane: Boolean = false,
+        var lightningHitPlayer: Boolean = false,
+        var lightningStrikeX: Float? = null,
     )
+
+    private val stepResultScratch = StepResult()
 
     fun step(
         dt: Float,
@@ -203,13 +206,12 @@ class WeatherEngine {
 
         val pxCenter = playerX + playerWidth * 0.5f
         var triggeredHydroplane = false
-        val patchIt = patches.iterator()
-        while (patchIt.hasNext()) {
-            val patch = patchIt.next()
+        for (i in patches.size - 1 downTo 0) {
+            val patch = patches[i]
             patch.x -= scrollDx
             patch.splashTimer = max(0f, patch.splashTimer - dt)
             if (patch.x + patch.width < -24f) {
-                patchIt.remove()
+                patches.removeAt(i)
                 continue
             }
             if (physicsEnabled && patch.kind == "puddle" && onGround && !onPlatform &&
@@ -240,9 +242,8 @@ class WeatherEngine {
 
         var lightningHitPlayer = false
         var struckX: Float? = null
-        val boltIt = lightningStrikes.iterator()
-        while (boltIt.hasNext()) {
-            val bolt = boltIt.next()
+        for (i in lightningStrikes.size - 1 downTo 0) {
+            val bolt = lightningStrikes[i]
             bolt.x -= scrollDx * 0.42f
             if (!bolt.active) {
                 bolt.telegraphTimer -= dt
@@ -260,7 +261,7 @@ class WeatherEngine {
                 }
             } else {
                 bolt.strikeTimer -= dt
-                if (bolt.strikeTimer <= 0f) boltIt.remove()
+                if (bolt.strikeTimer <= 0f) lightningStrikes.removeAt(i)
             }
         }
 
@@ -274,13 +275,12 @@ class WeatherEngine {
         }
 
         var inThermal = false
-        val thermIt = thermals.iterator()
-        while (thermIt.hasNext()) {
-            val t = thermIt.next()
+        for (i in thermals.size - 1 downTo 0) {
+            val t = thermals[i]
             t.x -= scrollDx
             t.phase += dt * 5.2f
             if (t.x + t.width < -24f) {
-                thermIt.remove()
+                thermals.removeAt(i)
                 continue
             }
             if (physicsEnabled && !onGround && pxCenter >= t.x && pxCenter <= t.x + t.width &&
@@ -290,6 +290,11 @@ class WeatherEngine {
             }
         }
 
-        return StepResult(windSpeedMult, inThermal, triggeredHydroplane, lightningHitPlayer, struckX)
+        stepResultScratch.windSpeedMult = windSpeedMult
+        stepResultScratch.inThermalUpdraft = inThermal
+        stepResultScratch.triggeredHydroplane = triggeredHydroplane
+        stepResultScratch.lightningHitPlayer = lightningHitPlayer
+        stepResultScratch.lightningStrikeX = struckX
+        return stepResultScratch
     }
 }

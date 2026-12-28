@@ -131,6 +131,10 @@ export function drawLightningFlashOverlay(
   }
 }
 
+let cachedPostCtx: CanvasRenderingContext2D | null = null;
+let cachedTopEdgeNormal: CanvasGradient | null = null;
+let cachedTopEdgeNeon: CanvasGradient | null = null;
+
 export function drawScreenPostEffects(
   ctx: CanvasRenderingContext2D,
   state: GameState,
@@ -139,11 +143,21 @@ export function drawScreenPostEffects(
 ): void {
   const w = state.weather;
 
+  if (cachedPostCtx !== ctx) {
+    cachedPostCtx = ctx;
+    const normalGrad = ctx.createLinearGradient(0, 0, 0, 26);
+    normalGrad.addColorStop(0, 'rgba(6, 10, 22, 0.14)');
+    normalGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    cachedTopEdgeNormal = normalGrad;
+
+    const neonGrad = ctx.createLinearGradient(0, 0, 0, 26);
+    neonGrad.addColorStop(0, 'rgba(12, 4, 30, 0.22)');
+    neonGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    cachedTopEdgeNeon = neonGrad;
+  }
+
   // Subtle top/bottom linear atmospheric framing (no dark circular ring vignette)
-  const topEdge = ctx.createLinearGradient(0, 0, 0, 26);
-  topEdge.addColorStop(0, neonTheme ? 'rgba(12, 4, 30, 0.22)' : 'rgba(6, 10, 22, 0.14)');
-  topEdge.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = topEdge;
+  ctx.fillStyle = (neonTheme ? cachedTopEdgeNeon : cachedTopEdgeNormal)!;
   ctx.fillRect(0, 0, view.width, 26);
 
   // Subtle frosty edge trim during snowstorms (linear top/bottom mist, not a circle)

@@ -12,11 +12,11 @@ export function PerkDraftModal({
   activeRelics,
   onSelect,
 }: PerkDraftModalProps) {
-  const firstCardRef = useRef<HTMLButtonElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (choices.length === 0) return;
-    firstCardRef.current?.focus();
+    dialogRef.current?.focus();
 
     const onKeyDown = (e: KeyboardEvent) => {
       let idx = -1;
@@ -41,7 +41,9 @@ export function PerkDraftModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center modal-safe-area bg-slate-950/75 backdrop-blur-md"
+      ref={dialogRef}
+      tabIndex={-1}
+      className="fixed inset-0 z-40 flex items-center justify-center modal-safe-area bg-slate-950/75 backdrop-blur-md outline-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="perk-draft-title"
@@ -82,7 +84,6 @@ export function PerkDraftModal({
             return (
               <button
                 key={relicId}
-                ref={index === 0 ? firstCardRef : undefined}
                 type="button"
                 data-testid={`relic-choice-${index}`}
                 aria-label={`Option ${shortcut}: ${def.name}. ${def.shortDesc}`}

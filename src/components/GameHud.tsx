@@ -578,7 +578,7 @@ export const GameHud = memo(function GameHud({
       <div
         data-testid="touch-controls"
         data-hidden={showTouchControls ? 'false' : 'true'}
-        className={`touch-controls-bar pointer-events-auto touch-none select-none ${
+        className={`touch-controls-bar pointer-events-none touch-none select-none ${
           isPortrait
             ? 'items-end justify-between pb-3 gap-2.5'
             : 'items-end justify-end pb-1 gap-2'
@@ -605,8 +605,12 @@ export const GameHud = memo(function GameHud({
             e.stopPropagation();
             onTouchDuckEnd(e.pointerId);
           }}
+          onLostPointerCapture={(e) => {
+            e.stopPropagation();
+            onTouchDuckEnd(e.pointerId);
+          }}
           aria-label="Duck, Slide, Drop, or Ground Slam"
-          className={`pixel-btn-secondary rounded-2xl font-pixel-display text-xs cursor-pointer touch-none select-none ${
+          className={`pointer-events-auto pixel-btn-secondary rounded-2xl font-pixel-display text-xs cursor-pointer touch-none select-none ${
             isPortrait
               ? 'flex-1 max-w-[130px] py-4 min-h-[58px]'
               : 'px-4 py-3 min-w-[84px] min-h-[46px] opacity-85'
@@ -625,7 +629,7 @@ export const GameHud = memo(function GameHud({
             onTouchDash();
           }}
           aria-label={hud.dashReady ? 'Air Dash' : `Air Dash recharging ${hud.dashCooldown.toFixed(1)}s`}
-          className={`rounded-2xl font-pixel-display text-[10px] sm:text-xs border-2 cursor-pointer touch-none select-none flex items-center justify-center gap-1 transition-opacity ${
+          className={`pointer-events-auto rounded-2xl font-pixel-display text-[10px] sm:text-xs border-2 cursor-pointer touch-none select-none flex items-center justify-center gap-1 transition-opacity ${
             hud.dashReady
               ? 'bg-sky-900/80 border-[#78F0FF] text-[#E8FCFF] shadow-[0_3px_0_#0A0C18] opacity-90 active:translate-y-0.5'
               : 'bg-slate-900/65 border-slate-600 text-slate-400 opacity-60'
@@ -660,8 +664,12 @@ export const GameHud = memo(function GameHud({
             e.stopPropagation();
             onTouchJumpEnd(e.pointerId);
           }}
+          onLostPointerCapture={(e) => {
+            e.stopPropagation();
+            onTouchJumpEnd(e.pointerId);
+          }}
           aria-label="Jump or Slide-Vault"
-          className={`v8-btn-play rounded-2xl font-pixel-display text-xs cursor-pointer touch-none select-none ${
+          className={`pointer-events-auto v8-btn-play rounded-2xl font-pixel-display text-xs cursor-pointer touch-none select-none ${
             isPortrait
               ? 'flex-1 max-w-[130px] py-4 min-h-[58px]'
               : 'px-5 py-3 min-w-[92px] min-h-[46px] opacity-90'

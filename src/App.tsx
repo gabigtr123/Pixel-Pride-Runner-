@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import type { CommandHubTab } from './components/CommandHubModal';
 import { GameHud } from './components/GameHud';
+import { ModalErrorBoundary } from './components/ModalErrorBoundary';
 import { TitleOverlay } from './components/TitleOverlay';
 
 const CommandHubModal = lazy(() =>
@@ -536,9 +537,10 @@ export default function App() {
         nextState.finalRun.gameMode === 'odyssey' &&
         nextState.finalRun.odysseyStage !== undefined
       ) {
-        const ghostKey = nextState.finalRun.odysseyRemix
-          ? `odyssey_remix_${nextState.finalRun.odysseyStage}`
-          : getOdysseyGhostKey(nextState.finalRun.odysseyStage);
+        const ghostKey = getOdysseyGhostKey(
+          nextState.finalRun.odysseyStage,
+          Boolean(nextState.finalRun.odysseyRemix),
+        );
         const saved = saveGhostIfBetter(ghostKey, buildRecordedGhost(nextState));
         if (saved) setGhostCodes(loadAllGhostCodes());
       } else if (nextState.finalRun.gameMode === 'daily') {
@@ -803,7 +805,7 @@ export default function App() {
       setGameMode('odyssey');
       curr.customCharacter = creatorRef.current.config;
       runRngRef.current = makeSeededRng(activeRemix ? stageDef.seed + 10000 : stageDef.seed);
-      const savedGhost = loadGhost(getOdysseyGhostKey(stageDef.stage));
+      const savedGhost = loadGhost(getOdysseyGhostKey(stageDef.stage, activeRemix));
       const next = startOdysseyStage(
         curr,
         stageDef.stage,
@@ -852,11 +854,7 @@ export default function App() {
     if (curr && curr.phase !== 'title' && curr.activeGhost && curr.gameMode !== 'daily') {
       const localPb =
         curr.odysseyStage !== null
-          ? loadGhost(
-              curr.odysseyRemix
-                ? `odyssey_remix_${curr.odysseyStage}`
-                : getOdysseyGhostKey(curr.odysseyStage),
-            )
+          ? loadGhost(getOdysseyGhostKey(curr.odysseyStage, curr.odysseyRemix))
           : null;
       const isImportedGhost =
         curr.odysseyStage === null ||
@@ -1219,6 +1217,7 @@ export default function App() {
       code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyX';
 
     const onKeyDown = (e: KeyboardEvent) => {
+      audio.unlock();
       const st = stateRef.current;
       if (!st) return;
 
@@ -1360,6 +1359,7 @@ export default function App() {
       if (document.hidden) {
         handlersRef.current.clearHeldInputs();
         audio.stopMusic();
+        audio.suspend();
         const st = stateRef.current;
         if (st && st.phase === 'playing') {
           st.phase = 'paused';
@@ -1668,6 +1668,7 @@ export default function App() {
 
   // Touch & pointer canvas tap-to-jump with pointer-ID isolation for multi-touch play
   const handleTouchJumpStart = useCallback((pointerId: number) => {
+    audioRef.current?.unlock();
     const st = stateRef.current;
     if (!st || st.phase !== 'playing') return;
     const inp = inputRef.current;
@@ -1692,6 +1693,7 @@ export default function App() {
   }, []);
 
   const handleTouchDuckStart = useCallback((pointerId: number) => {
+    audioRef.current?.unlock();
     const st = stateRef.current;
     if (!st || st.phase !== 'playing') return;
     const inp = inputRef.current;
@@ -1711,6 +1713,7 @@ export default function App() {
   }, []);
 
   const handleTouchDash = useCallback(() => {
+    audioRef.current?.unlock();
     const st = stateRef.current;
     if (!st || st.phase !== 'playing') return;
     inputRef.current.dashQueued = true;
@@ -1824,12 +1827,13 @@ export default function App() {
   const completedMissions = daily.missions.filter((m) => m.completed).length;
   const odysseyTotalStars = getTotalOdysseyStars(odysseyProgress);
   const recordedGhostCode =
-    hud.finalRun?.ghostCode ??
-    (stateRef.current &&
-    stateRef.current.phase !== 'title' &&
-    (stateRef.current.ghostRecordedFrames.length > 0 || stateRef.current.distance > 0)
-      ? encodeGhostCode(buildRecordedGhost(stateRef.current))
-      : null);
+    hud.phase === 'paused' || hud.phase === 'gameover'
+      ? (hud.finalRun?.ghostCode ??
+        (stateRef.current &&
+        (stateRef.current.ghostRecordedFrames.length > 0 || stateRef.current.distance > 0)
+          ? encodeGhostCode(buildRecordedGhost(stateRef.current))
+          : null))
+      : null;
   const hasUnclaimedTrophy = achievements.unlockedIds.some(
     (id) => !achievements.claimedIds.includes(id),
   );
@@ -1947,7 +1951,14 @@ export default function App() {
         />
       )}
 
-      <Suspense fallback={null}>
+      <ModalErrorBoundary
+        onReset={() => {
+          setHubOpen(false);
+          setCreatorOpen(false);
+          setRunCardOpen(false);
+        }}
+      >
+        <Suspense fallback={null}>
         {hud.phase === 'perkDraft' && (
           <PerkDraftModal
             choices={hud.pendingRelicChoices}
@@ -2038,7 +2049,8 @@ export default function App() {
             onClose={() => setCreatorOpen(false)}
           />
         )}
-      </Suspense>
+        </Suspense>
+      </ModalErrorBoundary>
     </main>
   );
 }

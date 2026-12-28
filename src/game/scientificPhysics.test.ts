@@ -14,6 +14,11 @@ import {
   stepSimulation,
 } from './engine';
 import {
+  getOdysseyGhostKey,
+  sampleGhostPlayback,
+  type GhostData,
+} from './ghost';
+import {
   consumePhysicsSubsteps,
   resolvePlayerSurface,
   spawnDebris,
@@ -426,3 +431,73 @@ test('Bug Regression 2.1, 3.1 & 3.2: startLevel persists zoneIndex, Plastic Mode
   assert.equal(f2.isTransitioning, false, 'Fixed Plastic theme must NOT self-crossfade when zoneIndex increments');
   assert.equal(f2.activeId, 'plastic');
 });
+
+test('Audit Regression: Boss projectile loop does not crash when Second Wind clears bossProjectiles mid-iteration', () => {
+  const rng = makeSeededRng(4101);
+  const state = createInitialState(0, 'playing', 'stride');
+  state.gadgets.push('secondWind');
+  state.player.secondWindUsed = false;
+  state.player.hp = 1;
+  state.player.invulnTimer = 0;
+
+  // Put two projectiles in flight where index 1 hits the player and clears bossProjectiles.length = 0
+  state.bossProjectiles.push(
+    {
+      id: 1,
+      x: state.player.x + 200,
+      y: state.player.y - 12,
+      vx: -60,
+      size: 10,
+    },
+    {
+      id: 2,
+      x: state.player.x + state.player.width * 0.5,
+      y: state.player.y - state.player.height * 0.5,
+      vx: -10,
+      size: 14,
+    },
+  );
+
+  assert.doesNotThrow(() => {
+    stepSimulation(state, 1 / 120, IDLE, rng);
+  }, 'Clearing state.bossProjectiles on Second Wind must not crash loop iteration');
+  assert.equal(state.player.secondWindUsed, true, 'Second Wind should trigger on lethal boss projectile');
+  assert.equal(state.bossProjectiles.length, 0, 'Second Wind should clear all boss projectiles');
+});
+
+test('Audit Regression: >120Hz consumePhysicsSubsteps preserves prior accumulator remainder', () => {
+  const state = createInitialState(0, 'playing', 'stride');
+  state.physicsAccumulator = 0.002;
+  const frameDt = 1 / 240; // ~0.0041667s; combined with 0.002s is still < FIXED_PHYSICS_DT (0.0083333s)
+  const steps = consumePhysicsSubsteps(state, frameDt);
+  assert.equal(steps.length, 1);
+  assert.ok(
+    Math.abs(steps[0] - (0.002 + frameDt)) < 1e-9,
+    `Expected full accumulated dt ${0.002 + frameDt}, got ${steps[0]}`,
+  );
+  assert.equal(state.physicsAccumulator, 0);
+});
+
+test('Audit Regression: Odyssey+ Remix ghost key & cached O(1) ghost playback sampling', () => {
+  assert.equal(getOdysseyGhostKey(3, false), 'odyssey_3');
+  assert.equal(getOdysseyGhostKey(3, true), 'odyssey_remix_3');
+
+  const ghost: GhostData = {
+    seed: 12345,
+    mode: 'odyssey',
+    stageOrLevel: 3,
+    hero: 'stride',
+    finalDistance: 30,
+    frames: [
+      { deltaDistStep: 10, heightStep: 0, ducking: false, special: false }, // +2.0m
+      { deltaDistStep: 15, heightStep: 4, ducking: false, special: false }, // +3.0m
+      { deltaDistStep: 20, heightStep: 2, ducking: true, special: false },  // +4.0m
+    ],
+  };
+
+  // At t = 0.25s (frame index 1.25): distStart = 2.0m, curr delta = 3.0m -> 2.0 + 0.25 * 3.0 = 2.75m
+  const sample = sampleGhostPlayback(ghost, 0.25);
+  assert.ok(Math.abs(sample.distanceMeters - 2.75) < 1e-6, `Expected 2.75m, got ${sample.distanceMeters}`);
+  assert.equal(sample.finished, false);
+});
+

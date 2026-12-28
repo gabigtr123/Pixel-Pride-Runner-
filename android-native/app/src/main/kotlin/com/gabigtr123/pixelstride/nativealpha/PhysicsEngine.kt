@@ -89,9 +89,9 @@ class PhysicsEngine {
         if (count >= MAX_PHYSICS_SUBSTEPS && accumulator > FIXED_PHYSICS_DT) {
             accumulator = FIXED_PHYSICS_DT
         }
-        if (count == 0 && clamped > 0f) {
+        if (count == 0 && accumulator > 0f) {
+            residualStepArray[0] = accumulator
             accumulator = 0f
-            residualStepArray[0] = clamped
             return residualStepArray
         }
         return FIXED_STEP_ARRAYS[count]
@@ -103,13 +103,18 @@ class PhysicsEngine {
         tiltVelocity += tilt
     }
 
-    fun integrateHorizontalMomentum(
+    var integratedSpeedOut: Float = 0f
+        private set
+    var effectiveSpeedOut: Float = 0f
+        private set
+
+    fun integrateHorizontalMomentumInto(
         currentSpeed: Float,
         baseTargetSpeed: Float,
         isDucking: Boolean,
         onGround: Boolean,
         dt: Float,
-    ): Pair<Float, Float> {
+    ) {
         val slideMult = if (isDucking && onGround) surface.slideSpeedMult else 1f
         val desired = baseTargetSpeed * slideMult
         val blend = 1f - exp((-surface.accelRate * dt).toDouble()).toFloat()
@@ -123,7 +128,19 @@ class PhysicsEngine {
         } else {
             vxImpulse = 0f
         }
-        return nextSpeed to max(60f, nextSpeed + vxImpulse)
+        integratedSpeedOut = nextSpeed
+        effectiveSpeedOut = max(60f, nextSpeed + vxImpulse)
+    }
+
+    fun integrateHorizontalMomentum(
+        currentSpeed: Float,
+        baseTargetSpeed: Float,
+        isDucking: Boolean,
+        onGround: Boolean,
+        dt: Float,
+    ): Pair<Float, Float> {
+        integrateHorizontalMomentumInto(currentSpeed, baseTargetSpeed, isDucking, onGround, dt)
+        return integratedSpeedOut to effectiveSpeedOut
     }
 
     fun stepBodyDynamics(
