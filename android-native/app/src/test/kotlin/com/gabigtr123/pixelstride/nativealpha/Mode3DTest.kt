@@ -56,7 +56,7 @@ class Mode3DTest {
     @Test
     fun aspectAdaptiveCameraFramesHeroOnPortraitTabletAndWidescreenInBothModes() {
         val engine = GameEngine(noopFeedback)
-        engine.startRun()
+        engine.startNewRun()
         engine.cameraController.launchProgress = 1f
         engine.cameraController.lookAheadX = 24f
 
