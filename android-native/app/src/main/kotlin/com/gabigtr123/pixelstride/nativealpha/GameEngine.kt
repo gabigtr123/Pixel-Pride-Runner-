@@ -1294,7 +1294,7 @@ class GameEngine(private val feedback: EngineFeedback) {
                 winterTheme = winterTheme,
                 christmasTheme = christmasTheme,
                 neonTheme = neonTheme,
-                gravityPx = FALL_GRAVITY,
+                gravityPx = RISE_GRAVITY,
             )
             cameraController.step(
                 dt = dt,
@@ -1875,7 +1875,7 @@ class GameEngine(private val feedback: EngineFeedback) {
             winterTheme = winterTheme,
             christmasTheme = christmasTheme,
             neonTheme = neonTheme,
-            gravityPx = GRAVITY,
+            gravityPx = RISE_GRAVITY,
         )
 
         val effectiveStompVy = if (wasOnGroundAtStart && onGround) 0f else preClampVy
