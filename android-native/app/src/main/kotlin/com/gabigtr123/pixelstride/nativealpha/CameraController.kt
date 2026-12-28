@@ -32,8 +32,8 @@ class CameraController {
     companion object {
         const val MAX_IMPACT_RINGS = 16
         const val MAX_LOOKAHEAD_X = 24f
-        const val ZOOM_STIFFNESS = 160f
-        const val ZOOM_DAMPING = 18f
+        const val ZOOM_STIFFNESS = 180f
+        const val ZOOM_DAMPING = 16f
     }
 
     var lookAheadX: Float = 0f

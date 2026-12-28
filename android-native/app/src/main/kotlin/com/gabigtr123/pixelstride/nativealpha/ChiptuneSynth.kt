@@ -158,7 +158,7 @@ class ChiptuneSynth(context: Context? = null) {
                     focusPausedMusic = false
                     duckGain = 1.0f
                 }
-                stopMusic()
+                stopMusicInternal(clearFocusResume = false)
                 stopSfxMixer()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
@@ -168,7 +168,7 @@ class ChiptuneSynth(context: Context? = null) {
                     if (wasPlaying) focusPausedMusic = true
                     duckGain = 1.0f
                 }
-                stopMusic()
+                stopMusicInternal(clearFocusResume = false)
                 stopSfxMixer()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
@@ -631,6 +631,15 @@ class ChiptuneSynth(context: Context? = null) {
     }
 
     fun stopMusic() {
+        stopMusicInternal(clearFocusResume = true)
+    }
+
+    private fun stopMusicInternal(clearFocusResume: Boolean) {
+        if (clearFocusResume) {
+            synchronized(focusLock) {
+                focusPausedMusic = false
+            }
+        }
         val t: Thread?
         val managed: ManagedTrack?
         synchronized(musicLock) {

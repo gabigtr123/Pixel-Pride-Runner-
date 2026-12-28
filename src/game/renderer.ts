@@ -103,11 +103,29 @@ function drawVectorArrow(
 
   if (label) {
     ctx.font = 'bold 6px monospace';
-    ctx.textAlign = 'left';
+    let lx = x1 + 2.5;
+    let ly = y1 + 2;
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      if (dx < 0) {
+        ctx.textAlign = 'right';
+        lx = x1 - 2.5;
+      } else {
+        ctx.textAlign = 'left';
+      }
+    } else if (dy < 0) {
+      ctx.textAlign = 'center';
+      lx = x1;
+      ly = y1 - 3;
+    } else {
+      ctx.textAlign = 'left';
+      lx = x1 + 3;
+      ly = y1 + 3;
+    }
     ctx.fillStyle = '#080C1C';
-    ctx.fillText(label, x1 + 3, y1 + 2.5);
+    ctx.fillText(label, lx + 0.6, ly + 0.6);
     ctx.fillStyle = color;
-    ctx.fillText(label, x1 + 2.5, y1 + 2);
+    ctx.fillText(label, lx, ly);
+    ctx.textAlign = 'left';
   }
 }
 
@@ -154,7 +172,7 @@ function drawPhysicsVectorOverlay(ctx: CanvasRenderingContext2D, state: GameStat
   // 4. Gravity mg (gold) & Ground Normal Force N (emerald when grounded)
   drawVectorArrow(ctx, cx, cy, 0, 18, '#FFE05C', 'mg');
   if (p.onGround) {
-    drawVectorArrow(ctx, cx, p.y, 0, -16, '#78F0A8', 'N');
+    drawVectorArrow(ctx, cx, p.y, 0, -22, '#78F0A8', 'N');
   }
 
   // 5. Quadratic Aerodynamic Drag Force F_d (coral-red, opposing airflow)

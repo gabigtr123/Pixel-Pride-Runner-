@@ -110,7 +110,7 @@ data class PixelStrideWidgetSnapshot(
             val rawPet = prefs.getString("pet_name", null)
             val pet = PetId.entries.firstOrNull { it.name == rawPet } ?: PetId.NONE
             val rawLang = prefs.getString("lang_name", null)
-            val lang = AppLang.entries.firstOrNull { it.name == rawLang } ?: AppLang.EN
+            val lang = AppLang.entries.firstOrNull { it.name == rawLang } ?: AppLang.defaultForLocale()
 
             val missions = meta.dailyMissions
             val doneCount = missions.count { it.completed }
@@ -206,22 +206,31 @@ internal object PixelStrideWidgets {
         return bmp
     }
 
+    private val widgetExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "PixelStrideWidgetRefresh").apply { isDaemon = true }
+    }
+
     /**
-     * Immediately refreshes all pinned Pixel Stride Home Screen Widgets (zero-cost no-op when none are pinned).
+     * Refreshes all pinned Pixel Stride Home Screen Widgets off the Main Thread
+     * (zero-cost no-op when none are pinned; loads snapshot at most once).
      */
     fun requestUpdateAll(context: Context) {
         val appCtx = context.applicationContext
         runCatching {
-            val mgr = AppWidgetManager.getInstance(appCtx) ?: return
-            val heroIds = mgr.getAppWidgetIds(ComponentName(appCtx, PixelStrideHeroWidgetProvider::class.java))
-            if (heroIds.isNotEmpty()) {
-                val snapshot = loadSnapshot(appCtx)
-                PixelStrideHeroWidgetProvider.updateWidgets(appCtx, mgr, heroIds, snapshot)
-            }
-            val dailyIds = mgr.getAppWidgetIds(ComponentName(appCtx, PixelStrideDailyWidgetProvider::class.java))
-            if (dailyIds.isNotEmpty()) {
-                val snapshot = loadSnapshot(appCtx)
-                PixelStrideDailyWidgetProvider.updateWidgets(appCtx, mgr, dailyIds, snapshot)
+            widgetExecutor.execute {
+                runCatching {
+                    val mgr = AppWidgetManager.getInstance(appCtx) ?: return@runCatching
+                    val heroIds = mgr.getAppWidgetIds(ComponentName(appCtx, PixelStrideHeroWidgetProvider::class.java))
+                    val dailyIds = mgr.getAppWidgetIds(ComponentName(appCtx, PixelStrideDailyWidgetProvider::class.java))
+                    if (heroIds.isEmpty() && dailyIds.isEmpty()) return@runCatching
+                    val snapshot = loadSnapshot(appCtx)
+                    if (heroIds.isNotEmpty()) {
+                        PixelStrideHeroWidgetProvider.updateWidgets(appCtx, mgr, heroIds, snapshot)
+                    }
+                    if (dailyIds.isNotEmpty()) {
+                        PixelStrideDailyWidgetProvider.updateWidgets(appCtx, mgr, dailyIds, snapshot)
+                    }
+                }
             }
         }
     }

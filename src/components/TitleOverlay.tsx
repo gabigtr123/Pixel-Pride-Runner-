@@ -562,6 +562,7 @@ export function TitleOverlay({
               <button
                 type="button"
                 data-testid="open-daily-btn"
+                aria-label={`Play Hub & Daily Missions (${completedMissions}/${totalMissions})`}
                 title={`Play Hub & Daily Missions (${completedMissions}/${totalMissions})`}
                 onClick={(e) => {
                   e.currentTarget.blur();
@@ -586,6 +587,7 @@ export function TitleOverlay({
               <button
                 type="button"
                 data-testid="open-shop-btn"
+                aria-label="Heroes, Gear, Pets & Trophies"
                 title="Heroes, Gear, Pets & Trophies"
                 onClick={(e) => {
                   e.currentTarget.blur();
@@ -614,6 +616,7 @@ export function TitleOverlay({
               <button
                 type="button"
                 data-testid="open-weather-btn"
+                aria-label="World, Weather Engine & Theme"
                 title="World, Weather Engine & Theme"
                 onClick={(e) => {
                   e.currentTarget.blur();

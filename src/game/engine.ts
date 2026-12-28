@@ -3306,6 +3306,7 @@ function stepSimulationSubstep(
   // Update active Boss Projectiles (incl. Chrono Automaton & Omega returning gear-saws)
   for (let i = state.bossProjectiles.length - 1; i >= 0; i--) {
     const pr = state.bossProjectiles[i];
+    if (!pr) continue;
     if (pr.returning) {
       pr.age = (pr.age ?? 0) + dt;
       if (pr.vx < 0 && pr.age >= CHRONO_BOOMERANG_RETURN_AGE) {
