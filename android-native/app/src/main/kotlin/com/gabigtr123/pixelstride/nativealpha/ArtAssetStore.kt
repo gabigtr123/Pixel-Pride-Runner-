@@ -12,60 +12,65 @@ import android.graphics.BitmapFactory
 internal class ArtAssetStore(
     private val assets: AssetManager? = null,
 ) {
-    private val layerCache = HashMap<String, Bitmap>(32)
+    private val layerCache = HashMap<String, HashMap<String, Bitmap>>(12)
+    private var cloudsBitmap: Bitmap? = null
+    private var cloudsFailed: Boolean = false
     private val failedKeys = HashSet<String>()
 
     fun getParallaxLayer(id: String, plane: String): Bitmap? {
         val mgr = assets ?: return null
+        val planes = layerCache[id]
+        if (planes != null) {
+            planes[plane]?.let { return it }
+        }
         val cacheKey = "$id:$plane"
-        layerCache[cacheKey]?.let { return it }
         if (failedKeys.contains(cacheKey)) return null
 
         val path = getParallaxLayerPath(id, plane)
-        return decodeAsset(mgr, cacheKey, path)
+        val decoded = decodeAsset(mgr, path)
+        if (decoded != null) {
+            val bucket = planes ?: HashMap<String, Bitmap>(4).also { layerCache[id] = it }
+            bucket[plane] = decoded
+            return decoded
+        }
+        failedKeys.add(cacheKey)
+        return null
     }
 
     fun getCloudsLayer(): Bitmap? {
         val mgr = assets ?: return null
-        val cacheKey = "__clouds__"
-        layerCache[cacheKey]?.let { return it }
-        if (failedKeys.contains(cacheKey)) return null
+        cloudsBitmap?.let { return it }
+        if (cloudsFailed) return null
 
-        return decodeAsset(mgr, cacheKey, CLOUDS_LAYER_ASSET_PATH)
+        val decoded = decodeAsset(mgr, CLOUDS_LAYER_ASSET_PATH)
+        if (decoded != null) {
+            cloudsBitmap = decoded
+            return decoded
+        }
+        cloudsFailed = true
+        return null
     }
 
     fun getBackdrop(id: String): Bitmap? = getParallaxLayer(id, "mid")
 
     /**
      * Releases decoded parallax bitmaps when the app is stopped or under Android 18 soft memory limits.
-     * Bitmaps are lazily re-decoded on demand when the activity returns to the foreground.
+     * Drops references cleanly instead of calling recycle() so hardware RenderThread never hits a recycled bitmap.
      */
     fun clearCache() {
-        for (bmp in layerCache.values) {
-            if (!bmp.isRecycled) {
-                bmp.recycle()
-            }
-        }
         layerCache.clear()
+        cloudsBitmap = null
     }
 
-    private fun decodeAsset(mgr: AssetManager, cacheKey: String, path: String): Bitmap? {
+    private fun decodeAsset(mgr: AssetManager, path: String): Bitmap? {
         return try {
             val opts = BitmapFactory.Options().apply {
                 inScaled = false
             }
-            val decoded = mgr.open(path).use { stream ->
+            mgr.open(path).use { stream ->
                 BitmapFactory.decodeStream(stream, null, opts)
             }
-            if (decoded != null) {
-                layerCache[cacheKey] = decoded
-                decoded
-            } else {
-                failedKeys.add(cacheKey)
-                null
-            }
         } catch (_: Throwable) {
-            failedKeys.add(cacheKey)
             null
         }
     }

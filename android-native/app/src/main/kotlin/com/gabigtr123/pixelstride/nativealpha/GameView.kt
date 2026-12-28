@@ -877,6 +877,9 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (Android18Compat.isSystemMetaNavigationEvent(event)) {
+            return super.dispatchKeyEvent(event)
+        }
         if (currentPhase != GamePhase.PLAYING && accessibilityHelper.dispatchKeyEvent(event)) {
             return true
         }

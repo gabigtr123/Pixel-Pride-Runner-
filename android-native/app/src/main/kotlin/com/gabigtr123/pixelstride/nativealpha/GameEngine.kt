@@ -278,6 +278,7 @@ class GameEngine(private val feedback: EngineFeedback) {
     var lastRun: RunSnapshot? = null
     private var previousBestBeforeRun: Int = 0
     private var runRng: Random = Random.Default
+    private val runRngNextFloat: () -> Float = { runRng.nextFloat() }
 
     // World entities
     val platforms = mutableListOf<PlatformEntity>()
@@ -1415,6 +1416,7 @@ class GameEngine(private val feedback: EngineFeedback) {
             onPlatform = onPlatform,
             isDucking = ducking,
             physics = physicsEngine,
+            rng = runRngNextFloat,
             worldWindActive = windActiveTimer > 0f,
             worldWindDirection = windDirection,
         )
@@ -1960,7 +1962,13 @@ class GameEngine(private val feedback: EngineFeedback) {
         if (magnetTimer > 0f) magnetTimer = max(0f, magnetTimer - dt)
         if (doubleScoreTimer > 0f) doubleScoreTimer = max(0f, doubleScoreTimer - dt)
         if (slowMoTimer > 0f) slowMoTimer = max(0f, slowMoTimer - dt)
-        if (turboTimer > 0f) turboTimer = max(0f, turboTimer - dt)
+        val wasTurbo = turboTimer > 0f
+        if (wasTurbo) {
+            turboTimer = max(0f, turboTimer - dt)
+            if (turboTimer <= 0f) {
+                invulnTimer = max(invulnTimer, 0.75f)
+            }
+        }
         if (dragonBeamTimer > 0f) dragonBeamTimer = max(0f, dragonBeamTimer - dt)
         if (voltArcTimer > 0f) voltArcTimer = max(0f, voltArcTimer - dt)
         if (cyberCatParryFxTimer > 0f) cyberCatParryFxTimer = max(0f, cyberCatParryFxTimer - dt)

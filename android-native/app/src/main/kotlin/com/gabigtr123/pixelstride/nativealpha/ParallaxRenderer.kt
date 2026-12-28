@@ -223,11 +223,8 @@ internal class ParallaxRenderer(
      */
     fun releaseTransientCaches() {
         smoothLayerPaint.shader = null
-        for ((srcBmp, entry) in smoothLayerCache) {
-            if (!entry.upscaled.isRecycled && entry.upscaled !== srcBmp) {
-                entry.upscaled.recycle()
-            }
-        }
+        // On API 35+ hardware canvases (lockHardwareCanvas), RenderThread may still rasterize
+        // the prior DisplayList asynchronously; dropping references lets ART reclaim bitmaps safely.
         smoothLayerCache.clear()
         artAssets?.clearCache()
     }
@@ -254,9 +251,6 @@ internal class ParallaxRenderer(
             val eldest = smoothLayerCache.entries.iterator().next()
             if (eldest.key !== bmp) {
                 smoothLayerCache.remove(eldest.key)
-                if (!eldest.value.upscaled.isRecycled && eldest.value.upscaled !== eldest.key) {
-                    eldest.value.upscaled.recycle()
-                }
             }
         }
         return entry

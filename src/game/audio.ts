@@ -300,6 +300,18 @@ export class ChiptuneAudio {
     return this.muted;
   }
 
+  /** Synchronously unlocks or resumes AudioContext inside a user gesture handler. */
+  public unlock(): void {
+    this.ensureContext();
+  }
+
+  /** Suspends AudioContext when the page goes to the background to save power. */
+  public suspend(): void {
+    if (this.ctx && this.ctx.state === 'running') {
+      void this.ctx.suspend().catch(() => {});
+    }
+  }
+
   private ensureContext(): AudioContext | null {
     if (this.muted) return null;
     if (typeof window === 'undefined') return null;
@@ -319,7 +331,7 @@ export class ChiptuneAudio {
     if (this.noiseBuffer && this.noiseBuffer.sampleRate === ctx.sampleRate) {
       return this.noiseBuffer;
     }
-    const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * 0.25));
+    const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * 0.45));
     const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < sampleCount; i++) {
@@ -512,6 +524,7 @@ export class ChiptuneAudio {
           this.playTone('triangle', 1046.5, 1318.51, 0.22, 0.075, 0.15);
           break;
         case 'victory':
+          this.stopMusic();
           this.playTone('square', 523.25, 523.25, 0.08, 0.07, 0);
           this.playTone('square', 659.25, 659.25, 0.08, 0.07, 0.08);
           this.playTone('square', 783.99, 783.99, 0.08, 0.07, 0.16);

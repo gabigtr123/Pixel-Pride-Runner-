@@ -258,14 +258,12 @@ export function sampleGhostPlayback(ghost: GhostData, elapsedSec: number): Ghost
     };
   }
 
-  let distStart = 0;
-  for (let i = 0; i < idx; i++) {
-    distStart += frames[i].deltaDistStep * 0.2;
-  }
+  const cumDist = getGhostCumulativeDistances(ghost);
+  const distStart = cumDist[idx];
   const frac = floatIdx - idx;
   const curr = frames[idx];
   const next = idx + 1 < frames.length ? frames[idx + 1] : curr;
-  const distEnd = distStart + curr.deltaDistStep * 0.2;
+  const distEnd = cumDist[idx + 1];
   const distanceMeters = distStart + (distEnd - distStart) * frac;
   const h0 = curr.heightStep * 4;
   const h1 = next.heightStep * 4;
@@ -281,9 +279,31 @@ export function sampleGhostPlayback(ghost: GhostData, elapsedSec: number): Ghost
   };
 }
 
-export function getOdysseyGhostKey(stage: number): string {
+const ghostCumulativeDistCache = new WeakMap<GhostData, Float64Array>();
+
+function getGhostCumulativeDistances(ghost: GhostData): Float64Array {
+  const frames = ghost.frames;
+  let cached = ghostCumulativeDistCache.get(ghost);
+  if (cached && cached.length === frames.length + 1) {
+    return cached;
+  }
+  cached = new Float64Array(frames.length + 1);
+  let acc = 0;
+  for (let i = 0; i < frames.length; i++) {
+    cached[i] = acc;
+    acc += frames[i].deltaDistStep * 0.2;
+  }
+  cached[frames.length] = acc;
+  ghostCumulativeDistCache.set(ghost, cached);
+  return cached;
+}
+
+const ODYSSEY_GHOST_KEY_RE = /^odyssey_(?:remix_)?[1-8]$/;
+const DAILY_GHOST_KEY_RE = /^daily_\d{4}-\d{2}-\d{2}$/;
+
+export function getOdysseyGhostKey(stage: number, remix = false): string {
   const s = Math.max(1, Math.min(8, Math.round(stage)));
-  return `odyssey_${s}`;
+  return remix ? `odyssey_remix_${s}` : `odyssey_${s}`;
 }
 
 export function getDailyGhostKey(dateKey: string): string {
@@ -297,9 +317,9 @@ function pruneGhostStore(map: Record<string, string>): Record<string, string> {
   for (const key of Object.keys(map)) {
     const val = map[key];
     if (typeof val !== 'string' || !val.startsWith(GHOST_CODE_PREFIX)) continue;
-    if (/^odyssey_[1-8]$/.test(key)) {
+    if (ODYSSEY_GHOST_KEY_RE.test(key)) {
       out[key] = val;
-    } else if (/^daily_\d{4}-\d{2}-\d{2}$/.test(key)) {
+    } else if (DAILY_GHOST_KEY_RE.test(key)) {
       dailyKeys.push(key);
     }
   }
@@ -338,7 +358,7 @@ export function loadGhost(key: string): GhostData | null {
 }
 
 export function saveGhostIfBetter(key: string, ghost: GhostData): boolean {
-  if (!/^odyssey_[1-8]$/.test(key) && !/^daily_\d{4}-\d{2}-\d{2}$/.test(key)) {
+  if (!ODYSSEY_GHOST_KEY_RE.test(key) && !DAILY_GHOST_KEY_RE.test(key)) {
     return false;
   }
   const existing = loadGhost(key);

@@ -126,9 +126,9 @@ export function consumePhysicsSubsteps(state: GameState, rawDt: number): number[
     state.physicsAccumulator = FIXED_PHYSICS_DT;
   }
   // If frame dt was smaller than 1/120s (e.g. 144Hz/240Hz or unit test micro-steps),
-  // avoid stalling by stepping residual dt directly when accumulator is tiny.
-  if (steps.length === 0 && clamped > 0) {
-    steps.push(clamped);
+  // avoid stalling by stepping the full accumulated dt directly without dropping prior remainder.
+  if (steps.length === 0 && state.physicsAccumulator > 0) {
+    steps.push(state.physicsAccumulator);
     state.physicsAccumulator = 0;
   }
   return steps;
