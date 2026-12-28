@@ -66,7 +66,7 @@ export function parseHexRgb(hex: string): RGB {
     g: Number.isFinite(g) ? g : 1,
     b: Number.isFinite(b) ? b : 1,
   };
-  if (HEX_CACHE.size < 512) {
+  if (HEX_CACHE.size < 2048) {
     HEX_CACHE.set(hex, rgb);
   }
   return rgb;
@@ -81,12 +81,27 @@ export function mixRgb(a: RGB, b: RGB, t: number): RGB {
   };
 }
 
+export function mixRgbInto(out: RGB, a: RGB, b: RGB, t: number): RGB {
+  const u = Math.max(0, Math.min(1, t));
+  out.r = a.r + (b.r - a.r) * u;
+  out.g = a.g + (b.g - a.g) * u;
+  out.b = a.b + (b.b - a.b) * u;
+  return out;
+}
+
 export function scaleRgb(c: RGB, factor: number): RGB {
   return {
     r: Math.max(0, Math.min(1, c.r * factor)),
     g: Math.max(0, Math.min(1, c.g * factor)),
     b: Math.max(0, Math.min(1, c.b * factor)),
   };
+}
+
+export function scaleRgbInto(out: RGB, c: RGB, factor: number): RGB {
+  out.r = Math.max(0, Math.min(1, c.r * factor));
+  out.g = Math.max(0, Math.min(1, c.g * factor));
+  out.b = Math.max(0, Math.min(1, c.b * factor));
+  return out;
 }
 
 /**
@@ -226,6 +241,7 @@ export function mat4Multiply(
 /**
  * Projects a 3D world point (in Pixel Stride 3D space where Y=0 is ground, +Y is up)
  * to 2D viewport pixel coordinates (0..width, 0..height).
+ * Pass `projScaleY = camera.proj[5]` to avoid pitch attenuation in `scale`, and `out` to avoid allocations.
  */
 export function projectPointToScreen(
   viewProj: Float32Array,
@@ -234,27 +250,34 @@ export function projectPointToScreen(
   wz: number,
   viewportW: number,
   viewportH: number,
+  projScaleY?: number,
+  out?: ScreenProjection,
 ): ScreenProjection {
   const cx = viewProj[0] * wx + viewProj[4] * wy + viewProj[8] * wz + viewProj[12];
   const cy = viewProj[1] * wx + viewProj[5] * wy + viewProj[9] * wz + viewProj[13];
   const cz = viewProj[2] * wx + viewProj[6] * wy + viewProj[10] * wz + viewProj[14];
   const cw = viewProj[3] * wx + viewProj[7] * wy + viewProj[11] * wz + viewProj[15];
 
+  const target = out ?? { x: -9999, y: -9999, depth: 1, scale: 0, visible: false };
   if (cw <= 0.05) {
-    return { x: -9999, y: -9999, depth: 1, scale: 0, visible: false };
+    target.x = -9999;
+    target.y = -9999;
+    target.depth = 1;
+    target.scale = 0;
+    target.visible = false;
+    return target;
   }
   const invW = 1 / cw;
   const ndcX = cx * invW;
   const ndcY = cy * invW;
   const ndcZ = cz * invW;
-  const visible = ndcZ >= -1.05 && ndcZ <= 1.05 && ndcX >= -1.6 && ndcX <= 1.6 && ndcY >= -1.6 && ndcY <= 1.6;
-  return {
-    x: (ndcX * 0.5 + 0.5) * viewportW,
-    y: (0.5 - ndcY * 0.5) * viewportH,
-    depth: cw,
-    scale: (viewportH * 0.5 * viewProj[5]) * invW,
-    visible,
-  };
+  const focalY = projScaleY !== undefined && projScaleY > 0 ? projScaleY : Math.hypot(viewProj[1], viewProj[5], viewProj[9]);
+  target.x = (ndcX * 0.5 + 0.5) * viewportW;
+  target.y = (0.5 - ndcY * 0.5) * viewportH;
+  target.depth = cw;
+  target.scale = (viewportH * 0.5 * focalY) * invW;
+  target.visible = ndcZ >= -1.05 && ndcZ <= 1.05 && ndcX >= -1.6 && ndcX <= 1.6 && ndcY >= -1.6 && ndcY <= 1.6;
+  return target;
 }
 
 /**
@@ -270,10 +293,9 @@ const _projMat = new Float32Array(16);
 const _viewProjMat = new Float32Array(16);
 
 /**
- * Computes the calibrated 3D camera matrices for the current frame.
- * Supports two selectable camera presets:
- * - 'diorama': Elevated 3/4 oblique HD-2D voxel diorama (maximum jump & platform readability)
- * - 'chase': Dramatic 3/4 angled behind-the-runner chase perspective looking down the 3D track
+ * Computes the calibrated 3D camera matrices for the current frame with aspect-adaptive framing
+ * so the hero and upcoming obstacles stay cleanly framed on 9:21/9:19.5 portrait phones,
+ * 4:3 tablets, and 16:9/21:9 widescreen displays in both Diorama and Chase modes.
  */
 export function computeCamera3D(
   state: GameState,
@@ -284,7 +306,8 @@ export function computeCamera3D(
   outProj: Float32Array = _projMat,
   outViewProj: Float32Array = _viewProjMat,
 ): Camera3DFrame {
-  const isPortrait = orientation === 'portrait';
+  const safeAspect = Number.isFinite(aspect) && aspect > 0.1 ? aspect : 16 / 9;
+  const isPortrait = orientation === 'portrait' || safeAspect < 0.92;
   const cam = state.camera;
   const titleBlend = 1 - Math.max(0, Math.min(1, cam.launchProgress));
   const speedRatio = Math.max(0, Math.min(1, (state.speed - 140) / 170));
@@ -312,39 +335,59 @@ export function computeCamera3D(
 
   if (cameraMode === 'chase') {
     // 3D Chase-Tilt: positioned behind-left of hero looking diagonally ahead down the 3D corridor.
-    // Keeps yaw ~36 deg so the hero NEVER occludes upcoming spikes, gaps, or bosses!
-    const titleOrbit = titleBlend * Math.sin(state.elapsed * 0.45) * 14;
-    const baseDist = isPortrait ? 188 : 158;
+    // Aspect-adaptive pullback & look-ahead guarantee Hero stays at ~15%-26% X on every screen ratio!
+    const titleOrbit = titleBlend * Math.sin(state.elapsed * 0.45) * (isPortrait ? 8 : 14);
+    fovDeg =
+      (isPortrait ? 54 : safeAspect < 1.5 ? 50 : 48) +
+      speedRatio * 3.5 +
+      dashBoost * 4.5 +
+      flowBoost * 2.5 -
+      titleBlend * 3;
+    const aspectPull = Math.max(1.0, Math.min(2.35, 1.48 / Math.max(0.38, safeAspect)));
+    const baseDist = isPortrait ? 132 * aspectPull : 158 * Math.min(1.25, aspectPull);
     const dist = baseDist / Math.max(0.92, Math.min(1.12, cam.zoom));
-    const lookX = PLAYER_X + 126 + cam.lookAheadX * 0.9 + speedRatio * 18;
-    const lookY = 26 + playerAlt * 0.28 + titleBlend * 6;
+    const lookOffset = isPortrait
+      ? 54 + Math.min(24, safeAspect * 22)
+      : Math.min(126, 92 + (safeAspect - 1.0) * 44);
+    const lookScale = isPortrait ? 0.38 : Math.min(0.9, safeAspect * 0.56);
+    const lookX = PLAYER_X + lookOffset + cam.lookAheadX * lookScale + speedRatio * (isPortrait ? 8 : 18);
+    const lookY = (isPortrait ? 24 : 26) + playerAlt * 0.28 + titleBlend * 6;
     target = {
       x: lookX + shakeX * 0.5,
       y: lookY + shakeY * 0.45,
       z: -4,
     };
     eye = {
-      x: PLAYER_X - (isPortrait ? 52 : 68) + titleOrbit * 0.5 + shakeX,
-      y: (isPortrait ? 86 : 74) + playerAlt * 0.34 + titleBlend * 10 + shakeY,
+      x: PLAYER_X - (isPortrait ? 46 : 68) + titleOrbit * 0.45 + shakeX,
+      y: (isPortrait ? 84 + (aspectPull - 1) * 14 : 74) + playerAlt * 0.34 + titleBlend * 10 + shakeY,
       z: dist + titleOrbit * 0.35 + shakeZ,
     };
-    fovDeg =
-      (isPortrait ? 52 : 48) +
-      speedRatio * 3.5 +
-      dashBoost * 4.5 +
-      flowBoost * 2.5 -
-      titleBlend * 3;
-    yawDeg = 36;
+    yawDeg = isPortrait ? 24 : 36;
     pitchDeg = -15;
   } else {
     // 3D Diorama (Default): Elevated 3/4 oblique perspective framing the full runner lane,
     // ground thickness, roadside architecture, and distant 3D mountains/skyscrapers with 100% hitbox clarity.
-    const titleSweepX = titleBlend * Math.sin(state.elapsed * 0.38) * 18;
+    const titleSweepX = titleBlend * Math.sin(state.elapsed * 0.38) * (isPortrait ? 10 : 18);
     const titleSweepY = titleBlend * 10;
     const zoomScale = 1 / Math.max(0.94, Math.min(1.08, cam.zoom * (1 + titleBlend * 0.03)));
-    const camZ = (isPortrait ? 318 : 246) * zoomScale;
-    const centerX = (isPortrait ? 154 : 210) + cam.lookAheadX * 0.72;
-    const centerY = (isPortrait ? 44 : 40) + playerAlt * 0.24 - cam.offsetY * 0.25;
+    fovDeg =
+      (isPortrait ? 52 : 41) +
+      speedRatio * 2.4 +
+      dashBoost * 3.2 +
+      flowBoost * 1.8 -
+      titleBlend * 2;
+    const tanHalfFov = Math.tan(((fovDeg * Math.PI) / 180) * 0.5);
+    const horizFactor = Math.max(0.16, tanHalfFov * safeAspect);
+
+    // Guarantee minimum horizontal half-span so hero (PLAYER_X=76) is NEVER clipped on portrait or 4:3!
+    const minHalfSpan = isPortrait ? 112 : 158;
+    const neededCamZ = minHalfSpan / horizFactor;
+    const camZ = Math.max(isPortrait ? 318 : 246, neededCamZ) * zoomScale;
+
+    const baseCenterX = isPortrait ? 140 : safeAspect < 1.5 ? 182 : 192;
+    const lookScale = isPortrait ? 0.34 : 0.50;
+    const centerX = baseCenterX + cam.lookAheadX * lookScale;
+    const centerY = (isPortrait ? 42 : 40) + playerAlt * 0.24 - cam.offsetY * 0.25;
 
     target = {
       x: centerX + shakeX * 0.4,
@@ -352,16 +395,10 @@ export function computeCamera3D(
       z: -2,
     };
     eye = {
-      x: centerX - (isPortrait ? 48 : 66) + titleSweepX + shakeX,
-      y: centerY + (isPortrait ? 64 : 56) + titleSweepY + shakeY,
+      x: centerX - (isPortrait ? 40 : 66) + titleSweepX + shakeX,
+      y: centerY + (isPortrait ? 72 : 56) + titleSweepY + shakeY,
       z: camZ + shakeZ,
     };
-    fovDeg =
-      (isPortrait ? 48 : 41) +
-      speedRatio * 2.4 +
-      dashBoost * 3.2 +
-      flowBoost * 1.8 -
-      titleBlend * 2;
     yawDeg = 15;
     pitchDeg = -13;
   }
@@ -372,9 +409,8 @@ export function computeCamera3D(
     z: 0,
   };
 
-  const safeAspect = Number.isFinite(aspect) && aspect > 0.1 ? aspect : 16 / 9;
   const near = 12;
-  const far = 950;
+  const far = 1150;
   mat4LookAt(outView, eye, target, up);
   mat4Perspective(outProj, (fovDeg * Math.PI) / 180, safeAspect, near, far);
   mat4Multiply(outViewProj, outProj, outView);

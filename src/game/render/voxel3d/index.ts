@@ -17,7 +17,7 @@ import { VoxelSceneBatch, WebGL3DRenderer } from './webgl3dRenderer';
 export type { Camera3DFrame, Camera3DMode } from './math3d';
 export { computeCamera3D, projectPointToScreen, worldYFrom2D } from './math3d';
 export { buildVoxelSpriteModel, computePixelDepthMap } from './voxelizer';
-export { buildScene3D, computeSky3DParams } from './scene3dBuilder';
+export { buildScene3D, computeSky3DParams, getBiomeArchetype } from './scene3dBuilder';
 export { VoxelSceneBatch, WebGL3DRenderer } from './webgl3dRenderer';
 
 const sharedBatch = new VoxelSceneBatch();
@@ -32,9 +32,9 @@ export interface Render3DResult {
 
 /**
  * Top-level entry point for Pixel Stride 3D Mode (Beta).
- * Renders the complete 3D Voxel Diorama via hardware WebGL2 (with 1024x1024 PCF shadows)
- * and composites crisp 3D-projected text/lightning/Physics Lab overlays onto the 2D overlay canvas.
- * Gracefully falls back to Canvas 2D perspective rendering if WebGL2 is unavailable.
+ * Renders the complete 3D Voxel Diorama via hardware WebGL2 (with 2048x2048 texel-snapped PCF shadows,
+ * linear lighting, HDR bloom, subtle tilt-shift DoF & ACES Filmic tonemapping) and composites crisp
+ * DPR-scaled 3D-projected overlays onto the 2D overlay canvas.
  */
 export function renderGameWorld3D(
   glRenderer: WebGL3DRenderer | null,
@@ -45,12 +45,14 @@ export function renderGameWorld3D(
   viewportW: number,
   viewportH: number,
   cameraMode: Camera3DMode = 'diorama',
+  dpr = 1,
 ): Render3DResult {
   const christmasTheme = Boolean(env?.christmasTheme ?? state.christmasTheme);
   const winterTheme = !christmasTheme && Boolean(env?.winterTheme);
   const neonTheme = !christmasTheme && !winterTheme && Boolean(env?.neonTheme);
   const plasticTheme = !christmasTheme && !winterTheme && !neonTheme && Boolean(env?.plasticTheme);
 
+  const safeZoneIdx = ((state.zoneIndex % BIOMES.length) + BIOMES.length) % BIOMES.length;
   const targetPalette: BiomePalette = christmasTheme
     ? CHRISTMAS_BIOME_PALETTE
     : winterTheme
@@ -59,7 +61,7 @@ export function renderGameWorld3D(
         ? NEON_BIOME_PALETTE
         : plasticTheme
           ? PLASTIC_BIOME_PALETTE
-          : BIOMES[state.zoneIndex % BIOMES.length];
+          : BIOMES[safeZoneIdx];
 
   const targetId: VisualBackdropId = plasticTheme
     ? 'plastic'
@@ -104,6 +106,7 @@ export function renderGameWorld3D(
       neonTheme,
       showPhysicsVectors: Boolean(env?.showPhysicsVectors),
       clearCanvas: true,
+      dpr,
     });
   } else {
     renderBatchCanvas2DFallback(overlayCtx, sharedBatch, camera, sky, overlayW, overlayH);
@@ -111,6 +114,7 @@ export function renderGameWorld3D(
       neonTheme,
       showPhysicsVectors: Boolean(env?.showPhysicsVectors),
       clearCanvas: false,
+      dpr,
     });
   }
 

@@ -277,10 +277,11 @@ export function TitleOverlay({
                 }}
                 title="Switch 3D Camera Angle (Key C)"
                 aria-label={`Switch 3D camera angle, currently ${camera3D}`}
-                className="v8-pill hidden sm:flex h-9 px-2.5 rounded-full items-center gap-1 cursor-pointer border-fuchsia-300/50 bg-fuchsia-500/20"
+                className="v8-pill flex h-9 px-2.5 rounded-full items-center gap-1 cursor-pointer border-fuchsia-300/50 bg-fuchsia-500/20"
               >
                 <span className="font-pixel-display text-[8px] text-fuchsia-100 whitespace-nowrap">
-                  CAM · {camera3D === 'chase' ? 'CHASE' : 'DIORAMA'}
+                  <span className="hidden sm:inline">CAM · </span>
+                  {camera3D === 'chase' ? 'CHASE' : 'DIORAMA'}
                 </span>
               </button>
             )}

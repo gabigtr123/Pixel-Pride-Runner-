@@ -2266,6 +2266,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                     }
                 }
                 if (handled) {
+                    synth.playCoin(if (engine.render3D) 4 else 2)
                     requestRender()
                     true
                 } else {
@@ -2274,9 +2275,12 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             }
             KeyEvent.KEYCODE_C -> {
                 val handled = synchronized(engine) {
-                    if (!engine.render3D) {
+                    if (engine.phase == GamePhase.PERK_DRAFT) {
                         false
                     } else {
+                        if (!engine.render3D) {
+                            engine.render3D = true
+                        }
                         engine.camera3D = if (engine.camera3D == Camera3DMode.DIORAMA) Camera3DMode.CHASE else Camera3DMode.DIORAMA
                         showToastLocked(Strings.camera3dStatus(lang, engine.camera3D))
                         persistSave(saveMeta = false)
@@ -2285,6 +2289,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                     }
                 }
                 if (handled) {
+                    synth.playCoin(3)
                     requestRender()
                     true
                 } else {
@@ -2325,6 +2330,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     private fun isHudGameplayButton(action: UiAction): Boolean {
         return action == UiAction.TOGGLE_PAUSE ||
             action == UiAction.TOGGLE_MUTE ||
+            action == UiAction.TOGGLE_3D ||
+            action == UiAction.CYCLE_CAMERA_3D ||
             action == UiAction.JUMP_BTN ||
             action == UiAction.DUCK_BTN ||
             action == UiAction.DASH_BTN

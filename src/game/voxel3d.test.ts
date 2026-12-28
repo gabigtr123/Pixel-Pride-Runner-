@@ -7,6 +7,8 @@ import {
   buildVoxelSpriteModel,
   computeCamera3D,
   computePixelDepthMap,
+  computeSky3DParams,
+  getBiomeArchetype,
   projectPointToScreen,
   VoxelSceneBatch,
   worldYFrom2D,
@@ -242,7 +244,7 @@ test('3D Mode Persistence: render3D and camera3D persist cleanly with backwards-
     assert.equal(legacy.render3D, false);
     assert.equal(legacy.camera3D, 'diorama');
 
-    // Persisting 3D Chase mode round-trips accurately
+  // Persisting 3D Chase mode round-trips accurately
     saveWeatherSettings({ ...legacy, render3D: true, camera3D: 'chase' });
     const reloaded = loadWeatherSettings();
     assert.equal(reloaded.render3D, true);
@@ -250,4 +252,70 @@ test('3D Mode Persistence: render3D and camera3D persist cleanly with backwards-
   } finally {
     (globalThis as unknown as { window?: unknown }).window = prevWin;
   }
+});
+
+test('3D Aspect-Adaptive Framing: Hero stays cleanly inside viewport on Portrait phones, 4:3 iPads, and 16:9 in both Diorama & Chase', () => {
+  const st = startNewRun(createInitialState(0, 'title', 'stride'));
+  st.elapsed = 14;
+  st.camera.launchProgress = 1;
+  st.camera.lookAheadX = 24;
+
+  const cases: Array<{ label: string; mode: 'portrait' | 'landscape'; w: number; h: number }> = [
+    { label: '9:21 tall portrait', mode: 'portrait', w: 1080, h: 2520 },
+    { label: '9:19.5 iPhone portrait', mode: 'portrait', w: 390, h: 844 },
+    { label: '4:3 iPad landscape', mode: 'landscape', w: 1024, h: 768 },
+    { label: '16:9 desktop landscape', mode: 'landscape', w: 1280, h: 720 },
+  ];
+
+  for (const camMode of ['diorama', 'chase'] as const) {
+    for (const c of cases) {
+      const cam = computeCamera3D(st, c.mode, c.w / c.h, camMode);
+      const heroX = st.player.x + st.player.width * 0.5;
+      const feet = projectPointToScreen(cam.viewProj, heroX, worldYFrom2D(st.player.y), 0, c.w, c.h, cam.proj[5]);
+      assert.equal(feet.visible, true, `${camMode} hero invisible on ${c.label}`);
+      const xFrac = feet.x / c.w;
+      const yFrac = feet.y / c.h;
+      assert.ok(
+        xFrac >= 0.06 && xFrac <= 0.55,
+        `${camMode} hero X=${xFrac.toFixed(3)} clipped on ${c.label}`,
+      );
+      assert.ok(
+        yFrac >= 0.15 && yFrac <= 0.94,
+        `${camMode} hero Y=${yFrac.toFixed(3)} out of bounds on ${c.label}`,
+      );
+    }
+  }
+});
+
+test('3D Biome Archetypes, Daytime Star Gating & Dynamic Lights: Frost Tundra (#4) vs Volcanic Forge (#5) map accurately', () => {
+  const st = startNewRun(createInitialState(0, 'title', 'stride'));
+  const flags = {
+    winterTheme: false,
+    christmasTheme: false,
+    neonTheme: false,
+    plasticTheme: false,
+    nightFactor: 0.1,
+  };
+
+  st.zoneIndex = 4;
+  assert.equal(getBiomeArchetype(st, flags), 'frost', 'BIOMES[4] must map to Frost Tundra');
+  const frostSky = computeSky3DParams(st, BIOMES[4], flags);
+  assert.ok(frostSky.auroraAlpha > 0.3, 'Frost Tundra should display Aurora Borealis');
+
+  st.zoneIndex = 5;
+  assert.equal(getBiomeArchetype(st, flags), 'volcanic', 'BIOMES[5] must map to Volcanic Forge');
+  const volcanicSky = computeSky3DParams(st, BIOMES[5], flags);
+  assert.ok((volcanicSky.accentLightRadius ?? 0) > 40, 'Volcanic Forge should illuminate track with magma accent light');
+
+  // Daytime star gating in Highland Meadows: nf=0.1 must have zero stars, nf=0.85 must have bright stars!
+  st.zoneIndex = 0;
+  const daySky = computeSky3DParams(st, BIOMES[0], { ...flags, nightFactor: 0.1 });
+  assert.equal(daySky.starAlpha, 0, 'Daytime Highland Meadows must not render stray stars');
+  const nightSky = computeSky3DParams(st, BIOMES[0], { ...flags, nightFactor: 0.85 });
+  assert.ok(nightSky.starAlpha > 0.7, `Nighttime sky should render stars (got ${nightSky.starAlpha})`);
+
+  // Flow Overdrive activates Hero dynamic local point light
+  st.flowOverdriveTimer = 3.0;
+  const flowSky = computeSky3DParams(st, BIOMES[0], flags);
+  assert.ok((flowSky.heroLightRadius ?? 0) >= 60, 'Flow Overdrive should emit dynamic hero light');
 });

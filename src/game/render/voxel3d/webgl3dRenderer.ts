@@ -25,6 +25,17 @@ export interface Sky3DParams {
   rimColor: RGB;
   rimStrength: number;
   fogDensity: number;
+  // Optional HD-2D diorama dynamic lighting & post-FX parameters
+  heroLightPos?: Vec3;
+  heroLightColor?: RGB;
+  heroLightRadius?: number;
+  accentLightPos?: Vec3;
+  accentLightColor?: RGB;
+  accentLightRadius?: number;
+  bloomStrength?: number;
+  tiltShiftStrength?: number;
+  chromaticFlash?: number;
+  waterShimmer?: number;
 }
 
 export interface VoxelBatchWriter {
@@ -80,10 +91,16 @@ export interface VoxelBatchWriter {
 }
 
 const INSTANCE_FLOATS = 16; // 3x4 affine matrix (12 floats) + rgba/mat (4 floats)
-const MAX_BOXES = 7168;
-const MAX_PYRAMIDS = 1024;
-const MAX_PRISMS = 1536;
-const SHADOW_MAP_SIZE = 1024;
+const MAX_BOXES = 10240;
+const MAX_PYRAMIDS = 2048;
+const MAX_PRISMS = 2560;
+const SHADOW_MAP_SIZE = 2048;
+const SHADOW_LEFT = -280;
+const SHADOW_RIGHT = 340;
+const SHADOW_BOTTOM = -140;
+const SHADOW_TOP = 175;
+const SHADOW_NEAR = 10;
+const SHADOW_FAR = 580;
 
 function packMaterial(emissive: number, gloss: number): number {
   const eByte = Math.round(Math.max(0, Math.min(1, emissive)) * 255);
@@ -454,7 +471,7 @@ function createPrismGeometry(sides = 8): MeshGeometry {
 
 // ---------- GLSL ES 3.00 SHADERS ----------
 
-const SKY_VERT_SRC = `#version 300 es
+const FULLSCREEN_VERT_SRC = `#version 300 es
 precision highp float;
 out vec2 vUv;
 void main() {
@@ -484,6 +501,15 @@ uniform vec3 uCamUp;
 uniform vec3 uCamForward;
 uniform float uTanHalfFov;
 uniform float uAspect;
+uniform float uDirectToScreen;
+
+vec3 toLinear(vec3 srgb) {
+  return pow(max(srgb, vec3(0.0)), vec3(2.2));
+}
+
+vec3 acesToneMap(vec3 x) {
+  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
 
 float hash21(vec2 p) {
   p = fract(p * vec2(234.34, 435.345));
@@ -499,69 +525,81 @@ void main() {
     uCamUp * (ndc.y * uTanHalfFov)
   );
 
-  float h = clamp(ray.y * 1.45 + 0.14, 0.0, 1.0);
-  vec3 col = mix(uSkyHorizon, uSkyMid, smoothstep(0.0, 0.42, h));
-  col = mix(col, uSkyTop, smoothstep(0.36, 0.96, h));
+  vec3 skyTopLin = toLinear(uSkyTop);
+  vec3 skyMidLin = toLinear(uSkyMid);
+  vec3 skyHorLin = toLinear(uSkyHorizon);
+  vec3 celLin = toLinear(uCelestialColor);
 
-  // Subtle warm horizon scattering glow
-  float horizBand = exp(-abs(ray.y + 0.02) * 8.5);
-  col += uSkyHorizon * (0.14 * horizBand * (1.0 - uNightFactor * 0.55));
+  // Calibrated to the -13 deg Diorama / -15 deg Chase camera pitch so zenith, aurora & sun shine right in frame!
+  float h = clamp(ray.y * 3.2 + 0.20, 0.0, 1.0);
+  vec3 col = mix(skyHorLin, skyMidLin, smoothstep(0.0, 0.45, h));
+  col = mix(col, skyTopLin, smoothstep(0.38, 0.96, h));
 
-  // Procedural twinkling pixel-crisp starfield
+  // Warm horizon Rayleigh scattering band
+  float horizBand = exp(-abs(ray.y + 0.01) * 10.5);
+  col += skyHorLin * (0.24 * horizBand * (1.0 - uNightFactor * 0.5));
+
+  // Procedural twinkling pinpoint round starfield (uniform aspect grid + crisp radius!)
   if (uStarAlpha > 0.02 && ray.y > -0.02) {
-    vec2 skyGrid = vec2(atan(ray.x, -ray.z) * 28.0, ray.y * 56.0);
+    vec2 skyGrid = vec2(atan(ray.x, -ray.z) * 68.0, ray.y * 68.0);
     vec2 cell = floor(skyGrid);
     vec2 local = fract(skyGrid) - 0.5;
     float rnd = hash21(cell);
-    if (rnd > 0.962) {
-      float twinkle = 0.55 + 0.45 * sin(uElapsed * (2.5 + rnd * 4.0) + rnd * 31.4);
-      float starShape = smoothstep(0.34, 0.05, length(local));
-      col += vec3(0.95, 0.98, 1.0) * starShape * twinkle * uStarAlpha * smoothstep(-0.02, 0.18, ray.y);
+    if (rnd > 0.968) {
+      float twinkle = 0.52 + 0.48 * sin(uElapsed * (2.6 + rnd * 4.5) + rnd * 31.4);
+      float starShape = 1.0 - smoothstep(0.02, 0.14, length(local));
+      col += vec3(1.15, 1.20, 1.32) * starShape * twinkle * uStarAlpha * smoothstep(-0.01, 0.08, ray.y);
     }
   }
 
-  // Animated Aurora Borealis ribbons in Winter / Peaks / Christmas
-  if (uAuroraAlpha > 0.02 && ray.y > 0.04) {
-    float ax = ray.x * 2.6 + ray.z * 0.7;
-    float wave1 = sin(ax * 2.4 + uElapsed * 0.45) * 0.08 + cos(ax * 5.2 - uElapsed * 0.25) * 0.035;
-    float band1 = exp(-pow((ray.y - 0.30 - wave1) * 9.5, 2.0));
-    float wave2 = cos(ax * 3.1 - uElapsed * 0.38) * 0.07;
-    float band2 = exp(-pow((ray.y - 0.40 - wave2) * 11.0, 2.0));
+  // Animated Aurora Borealis curtains framed cleanly across the visible upper sky
+  if (uAuroraAlpha > 0.02 && ray.y > 0.0) {
+    float ax = ray.x * 2.8 + ray.z * 0.6;
+    float wave1 = sin(ax * 2.6 + uElapsed * 0.48) * 0.032 + cos(ax * 5.2 - uElapsed * 0.25) * 0.014;
+    float band1 = exp(-pow((ray.y - 0.09 - wave1) * 16.0, 2.0));
+    float wave2 = cos(ax * 3.1 - uElapsed * 0.38) * 0.028;
+    float band2 = exp(-pow((ray.y - 0.14 - wave2) * 18.0, 2.0));
     float curtain = 0.65 + 0.35 * sin(ax * 14.0 + uElapsed * 1.1);
-    vec3 auroraCol = mix(vec3(0.18, 0.95, 0.68), vec3(0.62, 0.34, 0.98), clamp(band2 * 1.2, 0.0, 1.0));
-    col += auroraCol * (band1 * 0.52 + band2 * 0.38) * curtain * uAuroraAlpha;
+    vec3 auroraCol = mix(vec3(0.08, 0.98, 0.62), vec3(0.56, 0.22, 1.0), clamp(band2 * 1.2, 0.0, 1.0));
+    col += auroraCol * (band1 * 0.72 + band2 * 0.52) * curtain * uAuroraAlpha;
   }
 
-  // Celestial disc (Sun / Sunset / Moon / Neon Synthwave Sun)
-  vec3 cDir = normalize(vec3(uSunDir.x * 0.75 + 0.22, max(0.16, uSunDir.y * 0.62), -0.82));
+  // Celestial disc (Sun / Sunset / Crescent Moon / Giant Neon Synthwave Striped Sun) framed in upper sky!
+  float celElev = uCelestialMode > 2.5 ? 0.075 : clamp(uSunDir.y * 0.15, 0.055, 0.135);
+  vec3 cDir = normalize(vec3(uSunDir.x * 0.52 + 0.28, celElev, -0.92));
   float dotC = dot(ray, cDir);
-  float halo = pow(max(0.0, dotC), 14.0) * 0.36;
-  col += uCelestialColor * halo;
+  float halo = pow(max(0.0, dotC), 14.0) * 0.46 + pow(max(0.0, dotC), 64.0) * 0.44;
+  col += celLin * halo;
 
-  float discEdge = uCelestialMode > 2.5 ? 0.986 : 0.9945;
-  if (dotC > discEdge - 0.0025) {
-    float discMask = smoothstep(discEdge - 0.0025, discEdge + 0.001, dotC);
-    vec3 discCol = uCelestialColor;
+  float discEdge = uCelestialMode > 2.5 ? 0.9905 : 0.9968;
+  if (dotC > discEdge - 0.0018) {
+    float discMask = smoothstep(discEdge - 0.0018, discEdge + 0.0008, dotC);
+    vec3 discCol = celLin;
     if (uCelestialMode > 2.5) {
-      // Neon Overdrive synthwave striped sun!
-      float stripeY = (ray.y - cDir.y) * 58.0;
-      float cut = step(0.28, fract(stripeY)) + step(0.02, ray.y - cDir.y);
-      discCol = mix(vec3(1.0, 0.16, 0.56), vec3(1.0, 0.88, 0.30), clamp((ray.y - cDir.y) * 9.0 + 0.5, 0.0, 1.0));
+      // Iconic retro Outrun synthwave striped sun!
+      float relY = ray.y - cDir.y;
+      float stripeY = relY * 95.0;
+      float cut = step(0.30, fract(stripeY)) + step(0.012, relY);
+      discCol = toLinear(mix(vec3(1.0, 0.14, 0.58), vec3(1.0, 0.90, 0.28), clamp(relY * 14.0 + 0.55, 0.0, 1.0)));
       discMask *= clamp(cut, 0.0, 1.0);
     } else if (uCelestialMode > 1.5 && uCelestialMode < 2.5) {
       // Subtle crescent shadow for moon
-      vec3 shadowDir = normalize(cDir + vec3(0.045, 0.022, 0.0));
-      float crescent = smoothstep(0.9945, 0.9965, dot(ray, shadowDir));
-      discMask *= (1.0 - crescent * 0.78);
+      vec3 shadowDir = normalize(cDir + vec3(0.032, 0.016, 0.0));
+      float crescent = smoothstep(0.9968, 0.9982, dot(ray, shadowDir));
+      discMask *= (1.0 - crescent * 0.80);
     }
-    col = mix(col, discCol * 1.18, discMask);
+    col = mix(col, discCol * 1.65, discMask);
   }
 
-  // Below horizon subtle depth tint
+  // Below horizon subtle depth tint (strictly ordered smoothstep!)
   if (ray.y < -0.04) {
-    col = mix(col, uSkyHorizon * 0.42, smoothstep(-0.04, -0.35, ray.y));
+    float belowMask = 1.0 - smoothstep(-0.35, -0.04, ray.y);
+    col = mix(col, skyHorLin * 0.38, belowMask);
   }
 
+  if (uDirectToScreen > 0.5) {
+    col = pow(acesToneMap(col), vec3(1.0 / 2.2));
+  }
   outColor = vec4(col, 1.0);
 }
 `;
@@ -576,6 +614,12 @@ layout(location = 5) in vec4 aRow2;
 uniform mat4 uLightViewProj;
 
 void main() {
+  // Exclude overhead clouds (y > 96) and distant horizon mountains (z < -92) from shadow map
+  // so floating clouds never stamp giant grey shadows across distant peaks or the track.
+  if (aRow1.w > 96.0 || aRow2.w < -92.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
   vec3 worldPos = vec3(
     dot(aRow0.xyz, aPos) + aRow0.w,
     dot(aRow1.xyz, aPos) + aRow1.w,
@@ -612,6 +656,7 @@ out vec3 vColor;
 out float vEmissive;
 out float vGloss;
 out vec4 vShadowCoord;
+out vec3 vFaceMetrics; // x: world face width (U), y: world face height (V), z: ortho-box mask
 
 void main() {
   vec3 worldPos = vec3(
@@ -630,15 +675,23 @@ void main() {
   vec3 cof2 = cross(col0, col1);
   vec3 worldNormal = normalize(mat3(cof0, cof1, cof2) * aNormal);
 
+  // World-space face dimensions along U and V for uniform MagicaVoxel micro-bevels
+  vec3 sc = vec3(length(col0), length(col1), length(col2));
+  vec3 absN = abs(aNormal);
+  float faceW = mix(mix(sc.x, sc.z, step(0.5, absN.x)), sc.x, step(0.5, absN.y));
+  float faceH = mix(sc.y, sc.z, step(0.5, absN.y));
+  float isOrthoBox = step(0.95, max(absN.x, max(absN.y, absN.z)));
+
   vWorldPos = worldPos;
   vWorldNormal = worldNormal;
   vUv = aUv;
   vColor = aColorMat.rgb;
   vEmissive = floor(aColorMat.w) / 255.0;
   vGloss = fract(aColorMat.w);
+  vFaceMetrics = vec3(faceW, faceH, isOrthoBox);
 
-  // Normal-offset shadow coordinate prevents surface acne on angled slopes
-  vec3 biasedPos = worldPos + worldNormal * 0.45;
+  // Calibrated single normal-offset prevents surface acne without peter-panning feet/coins
+  vec3 biasedPos = worldPos + worldNormal * 0.18;
   vShadowCoord = uLightViewProj * vec4(biasedPos, 1.0);
 
   gl_Position = uViewProj * vec4(worldPos, 1.0);
@@ -656,6 +709,7 @@ in vec3 vColor;
 in float vEmissive;
 in float vGloss;
 in vec4 vShadowCoord;
+in vec3 vFaceMetrics;
 
 uniform vec3 uCamPos;
 uniform vec3 uSunDir;
@@ -668,23 +722,62 @@ uniform vec3 uFogColor;
 uniform float uFogDensity;
 uniform float uHasShadowMap;
 uniform sampler2DShadow uShadowMap;
+uniform float uElapsed;
+uniform float uWaterShimmer;
+uniform float uDirectToScreen;
+uniform vec3 uHeroLightPos;
+uniform vec3 uHeroLightColor;
+uniform float uHeroLightRadius;
+uniform vec3 uAccentLightPos;
+uniform vec3 uAccentLightColor;
+uniform float uAccentLightRadius;
 
 out vec4 outColor;
+
+vec3 toLinear(vec3 srgb) {
+  return pow(max(srgb, vec3(0.0)), vec3(2.2));
+}
+
+vec3 acesToneMap(vec3 x) {
+  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
+// Interleaved gradient noise for banding-free rotated Vogel disk PCF
+float interleavedNoise(vec2 pos) {
+  return fract(52.9829189 * fract(dot(pos, vec2(0.06711056, 0.00583715))));
+}
 
 float sampleShadowPCF(vec4 sc, float ndotl) {
   if (uHasShadowMap < 0.5) return 1.0;
   vec3 proj = sc.xyz / sc.w * 0.5 + 0.5;
-  if (proj.x < 0.01 || proj.x > 0.99 || proj.y < 0.01 || proj.y > 0.99 || proj.z > 0.998) {
+  if (proj.x < 0.006 || proj.x > 0.994 || proj.y < 0.006 || proj.y > 0.994 || proj.z > 0.998) {
     return 1.0;
   }
-  float bias = max(0.0014 * (1.0 - ndotl), 0.00055);
+  float bias = max(0.00075 * (1.0 - ndotl), 0.00024);
   float refDepth = proj.z - bias;
-  vec2 texel = vec2(1.0 / ${SHADOW_MAP_SIZE}.0);
+  float angle = interleavedNoise(gl_FragCoord.xy) * 6.2831853;
+  float ca = cos(angle);
+  float sa = sin(angle);
+  mat2 rot = mat2(ca, -sa, sa, ca);
+  vec2 spread = vec2(1.9 / ${SHADOW_MAP_SIZE}.0);
+
+  // 9-tap Vogel spiral disk — velvety soft diorama shadows with zero 3x3 grid banding
+  const vec2 POISSON[9] = vec2[9](
+    vec2( 0.000,  0.000),
+    vec2( 0.354,  0.000),
+    vec2(-0.369,  0.338),
+    vec2( 0.056, -0.610),
+    vec2( 0.440,  0.549),
+    vec2(-0.779, -0.171),
+    vec2( 0.659, -0.547),
+    vec2(-0.157,  0.903),
+    vec2(-0.556, -0.789)
+  );
+
   float sum = 0.0;
-  for (int x = -1; x <= 1; x++) {
-    for (int y = -1; y <= 1; y++) {
-      sum += texture(uShadowMap, vec3(proj.xy + vec2(float(x), float(y)) * texel * 1.25, refDepth));
-    }
+  for (int i = 0; i < 9; i++) {
+    vec2 off = (rot * POISSON[i]) * spread;
+    sum += texture(uShadowMap, vec3(proj.xy + off, refDepth));
   }
   return sum / 9.0;
 }
@@ -694,50 +787,211 @@ void main() {
   vec3 L = normalize(uSunDir);
   vec3 V = normalize(uCamPos - vWorldPos);
 
-  // Subtle voxel face micro-bevel & edge AO for MagicaVoxel / diorama crispness
-  float edgeDist = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
-  float edgeAO = mix(0.89, 1.0, smoothstep(0.0, 0.085, edgeDist));
-  float topSheen = (N.y > 0.5) ? 1.05 : ((N.y < -0.5) ? 0.78 : 1.0);
+  // Animated water ripple normal perturbation on glossy low river / ocean surfaces
+  bool isWaterPlane = uWaterShimmer > 0.5 && N.y > 0.92 && vWorldPos.y < -19.0 && vGloss > 0.84;
+  float waterSparkle = 0.0;
+  if (isWaterPlane) {
+    float w1 = sin(vWorldPos.x * 0.14 + uElapsed * 2.6 + vWorldPos.z * 0.09);
+    float w2 = cos(vWorldPos.x * 0.23 - uElapsed * 1.9 + vWorldPos.z * 0.16);
+    N = normalize(vec3((w1 + w2 * 0.6) * 0.08, 1.0, (w2 - w1 * 0.5) * 0.08));
+    waterSparkle = smoothstep(0.68, 0.96, w1 * w2 * 0.5 + 0.5) * 0.14;
+  }
 
-  // Wrapped directional diffuse + soft 3x3 PCF shadow
+  // Uniform world-space MagicaVoxel micro-bevel seam + crisp sunlit top-edge catchlight
+  float distU = min(vUv.x, 1.0 - vUv.x) * vFaceMetrics.x;
+  float distV = min(vUv.y, 1.0 - vUv.y) * vFaceMetrics.y;
+  float edgeWorld = min(distU, distV);
+  float seamW = clamp(min(vFaceMetrics.x, vFaceMetrics.y) * 0.14, 0.12, 0.42);
+  float edgeMask = smoothstep(0.0, seamW, edgeWorld);
+
+  // Subtle crease darkening + sunlit top bevel sheen (never stretches across large terrain slabs!)
+  float edgeAO = mix(1.0, mix(0.89, 1.0, edgeMask), vFaceMetrics.z);
+  // Ground contact AO near track surface (y ~= 0) & overhang lip shadow (y in -5.5..-2.2)
+  float groundContact = 1.0 - (1.0 - smoothstep(0.0, 2.4, abs(vWorldPos.y))) * (1.0 - abs(N.y)) * 0.13;
+  float overhangAO = 1.0 - smoothstep(-5.8, -3.4, vWorldPos.y) * (1.0 - smoothstep(-3.0, -1.6, vWorldPos.y))
+    * step(0.4, abs(N.z)) * step(10.0, abs(vWorldPos.z)) * 0.16;
+
+  float topSheen = (N.y > 0.5) ? 1.06 : ((N.y < -0.5) ? 0.72 : 1.0);
+
+  // Linear-space albedo & lights
+  vec3 albedo = toLinear(vColor) * edgeAO * groundContact * overhangAO * topSheen;
+  vec3 sunColLin = toLinear(uSunColor);
+  vec3 ambSkyLin = toLinear(uAmbientSky);
+  vec3 ambGndLin = toLinear(uAmbientGround);
+  vec3 rimColLin = toLinear(uRimColor);
+  vec3 fogColLin = toLinear(uFogColor);
+
+  // Crisp directional diffuse + 9-tap rotated Vogel disk PCF shadow
   float rawNdotL = dot(N, L);
-  float diff = clamp((rawNdotL + 0.16) / 1.16, 0.0, 1.0);
+  float diff = clamp((rawNdotL + 0.12) / 1.12, 0.0, 1.0);
   float shadow = sampleShadowPCF(vShadowCoord, max(0.0, rawNdotL));
-  // Soften shadow floor so shadowed faces keep rich hemisphere bounce color
-  float litShadow = mix(0.36, 1.0, shadow);
 
-  // Sky-to-Ground hemisphere ambient lighting
+  // Cool sky-tinted hemisphere bounce (in shadow, direct sun drops cleanly while sky bounce stays rich & luminous!)
   float hemi = N.y * 0.5 + 0.5;
-  vec3 ambient = mix(uAmbientGround, uAmbientSky, hemi) * 0.58;
+  vec3 ambient = mix(ambGndLin, ambSkyLin, hemi) * 0.56;
+  // Subtle sky-blue fill boost inside cast shadows to eliminate muddy grey/brown shadows
+  vec3 shadowFill = ambSkyLin * (1.0 - shadow) * 0.12;
 
-  // Blinn-Phong specular highlight scaled by material gloss (gleams on Plastic Brick, Coins & Ice)
+  // Blinn-Phong specular highlight + tactile sunlit bevel edge sparkle
   vec3 H = normalize(L + V);
-  float specPow = mix(10.0, 68.0, vGloss);
-  float spec = pow(max(dot(N, H), 0.0), specPow) * vGloss * 0.65 * shadow * step(0.0, rawNdotL);
+  float specPow = mix(12.0, 82.0, vGloss);
+  float spec = pow(max(dot(N, H), 0.0), specPow) * vGloss * 0.78 * shadow * step(0.0, rawNdotL);
+  float bevelCatch = vFaceMetrics.z * (1.0 - smoothstep(0.0, seamW * 1.1, distV))
+    * step(0.5, vUv.y) * (1.0 - abs(N.y)) * (0.04 + 0.09 * vGloss) * (0.35 + 0.65 * shadow);
+  float topRimBevel = vFaceMetrics.z * (1.0 - edgeMask) * max(0.0, N.y) * (0.05 + 0.08 * vGloss);
 
-  // Subtle directional Fresnel rim light for crisp 3D figure-ground separation
-  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2);
-  vec3 rim = uRimColor * fresnel * uRimStrength * (0.35 + 0.65 * hemi);
+  // Directional Fresnel rim light for crisp 3D miniature figure-ground separation
+  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+  vec3 rim = rimColLin * fresnel * uRimStrength * (0.32 + 0.68 * hemi);
 
-  vec3 baseCol = vColor * edgeAO * topSheen;
-  vec3 lit = baseCol * (ambient + uSunColor * diff * litShadow * 0.92) + uSunColor * spec + rim;
+  // Dynamic local point-light pools (Hero glow + Boss / Accent glow!)
+  vec3 localLight = vec3(0.0);
+  if (uHeroLightRadius > 1.0) {
+    vec3 toHero = uHeroLightPos - vWorldPos;
+    float dH = length(toHero);
+    float attH = clamp(1.0 - dH / uHeroLightRadius, 0.0, 1.0);
+    float ndlH = max(0.25, dot(N, toHero / max(dH, 0.001)));
+    localLight += toLinear(uHeroLightColor) * (attH * attH * ndlH * 0.85);
+  }
+  if (uAccentLightRadius > 1.0) {
+    vec3 toAcc = uAccentLightPos - vWorldPos;
+    float dA = length(toAcc);
+    float attA = clamp(1.0 - dA / uAccentLightRadius, 0.0, 1.0);
+    float ndlA = max(0.25, dot(N, toAcc / max(dA, 0.001)));
+    localLight += toLinear(uAccentLightColor) * (attA * attA * ndlA * 0.95);
+  }
 
-  // Emissive channel bypasses shadows & darkness (glows at night & in Neon mode!)
-  vec3 finalCol = mix(lit, vColor * 1.28 + vec3(0.06), clamp(vEmissive, 0.0, 1.0));
+  vec3 lit = albedo * (ambient + shadowFill + sunColLin * diff * shadow * 1.18 + localLight)
+    + sunColLin * (spec + bevelCatch + topRimBevel + waterSparkle)
+    + rim;
 
-  // Exponential distance + height atmospheric fog into biome horizon
+  // Emissive channel outputs HDR radiance (>1.0) so post-processing Bloom produces soft optical halos!
+  vec3 emissiveCol = toLinear(vColor) * (1.45 + vEmissive * 1.15) + vec3(0.04);
+  vec3 finalCol = mix(lit, emissiveCol, clamp(vEmissive, 0.0, 1.0));
+
+  // Atmospheric distance fog with subtle warm sun in-scattering & strictly ordered smoothstep depth mist!
   float dist = length(uCamPos - vWorldPos);
-  float fogDist = max(0.0, dist - 220.0);
+  float fogDist = max(0.0, dist - 235.0);
   float fogFactor = 1.0 - exp(-fogDist * uFogDensity);
-  // Extra depth mist for far background mountains/towers (z < -30)
-  float depthMist = smoothstep(-28.0, -175.0, vWorldPos.z) * 0.42;
-  float totalFog = clamp(max(fogFactor, depthMist * (1.0 - vEmissive * 0.65)), 0.0, 0.88);
-  finalCol = mix(finalCol, uFogColor, totalFog);
+  float depthMist = (1.0 - smoothstep(-175.0, -32.0, vWorldPos.z)) * 0.36;
+  float totalFog = clamp(max(fogFactor, depthMist * (1.0 - vEmissive * 0.72)), 0.0, 0.84);
+  float sunScatter = pow(max(dot(-V, L), 0.0), 6.0) * 0.24;
+  vec3 atmFogCol = mix(fogColLin, sunColLin * 1.1, sunScatter);
+  finalCol = mix(finalCol, atmFogCol, totalFog);
 
-  // Filmic gentle shoulder to prevent clipped highlights
-  finalCol = finalCol / (finalCol * 0.18 + vec3(0.86));
+  if (uDirectToScreen > 0.5) {
+    finalCol = pow(acesToneMap(finalCol), vec3(1.0 / 2.2));
+  }
+  outColor = vec4(max(finalCol, vec3(0.0)), 1.0);
+}
+`;
 
-  outColor = vec4(clamp(finalCol, 0.0, 1.0), 1.0);
+// Pass 4: Bright-pass highlight & emissive extraction for soft diorama Bloom
+const BLOOM_EXTRACT_FRAG_SRC = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+
+uniform sampler2D uSceneTex;
+uniform vec2 uTexelSize;
+
+void main() {
+  // 4-tap box filter downsample to prevent shimmering fireflies
+  vec3 c =
+    texture(uSceneTex, vUv + uTexelSize * vec2(-0.5, -0.5)).rgb +
+    texture(uSceneTex, vUv + uTexelSize * vec2( 0.5, -0.5)).rgb +
+    texture(uSceneTex, vUv + uTexelSize * vec2(-0.5,  0.5)).rgb +
+    texture(uSceneTex, vUv + uTexelSize * vec2( 0.5,  0.5)).rgb;
+  c *= 0.25;
+
+  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float knee = 0.28;
+  float thresh = 0.86;
+  float soft = clamp(luma - thresh + knee, 0.0, 2.0 * knee);
+  soft = (soft * soft) / (4.0 * knee + 0.0001);
+  float contrib = max(soft, luma - thresh) / max(luma, 0.0001);
+  outColor = vec4(c * max(contrib, 0.0), 1.0);
+}
+`;
+
+// Pass 5: Separable 9-tap Gaussian Blur
+const BLOOM_BLUR_FRAG_SRC = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+
+uniform sampler2D uInputTex;
+uniform vec2 uDir;
+
+void main() {
+  vec3 col = texture(uInputTex, vUv).rgb * 0.227027;
+  col += (texture(uInputTex, vUv + uDir * 1.384615).rgb + texture(uInputTex, vUv - uDir * 1.384615).rgb) * 0.316216;
+  col += (texture(uInputTex, vUv + uDir * 3.230769).rgb + texture(uInputTex, vUv - uDir * 3.230769).rgb) * 0.070270;
+  outColor = vec4(col, 1.0);
+}
+`;
+
+// Pass 6: HD-2D Miniature Diorama Composite (Subtle Tilt-Shift DoF + Bloom + Chromatic Impact + ACES Filmic + sRGB)
+const POST_COMPOSITE_FRAG_SRC = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+
+uniform sampler2D uSceneTex;
+uniform sampler2D uBloomTex;
+uniform vec2 uTexelSize;
+uniform float uBloomStrength;
+uniform float uTiltShiftStrength;
+uniform float uChromaticFlash;
+
+vec3 acesToneMap(vec3 x) {
+  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
+void main() {
+  // Subtle HD-2D tilt-shift miniature DoF: keeps the entire runner/track/platform focus band razor-sharp,
+  // softly blurring only the far upper sky/horizon strip and extreme bottom foreground skirt.
+  float bandDist = abs(vUv.y - 0.52);
+  float tiltBlur = smoothstep(0.27, 0.50, bandDist) * uTiltShiftStrength;
+
+  vec3 col;
+  if (uChromaticFlash > 0.005) {
+    vec2 dir = (vUv - 0.5) * uChromaticFlash * 0.014;
+    col = vec3(
+      texture(uSceneTex, vUv + dir).r,
+      texture(uSceneTex, vUv).g,
+      texture(uSceneTex, vUv - dir).b
+    );
+  } else {
+    col = texture(uSceneTex, vUv).rgb;
+  }
+
+  if (tiltBlur > 0.01) {
+    float r = tiltBlur * 2.4;
+    vec3 blurCol = col * 0.32;
+    blurCol += texture(uSceneTex, vUv + uTexelSize * vec2( r,  r * 0.7)).rgb * 0.17;
+    blurCol += texture(uSceneTex, vUv + uTexelSize * vec2(-r,  r * 0.7)).rgb * 0.17;
+    blurCol += texture(uSceneTex, vUv + uTexelSize * vec2( r, -r * 0.7)).rgb * 0.17;
+    blurCol += texture(uSceneTex, vUv + uTexelSize * vec2(-r, -r * 0.7)).rgb * 0.17;
+    col = mix(col, blurCol, clamp(tiltBlur, 0.0, 0.82));
+  }
+
+  // Add soft optical emissive Bloom
+  vec3 bloom = texture(uBloomTex, vUv).rgb;
+  col += bloom * uBloomStrength;
+
+  // Gentle miniature camera lens vignette (subtle edge framing without darkening gameplay)
+  vec2 vigUv = (vUv - 0.5) * vec2(1.12, 1.0);
+  float vig = 1.0 - dot(vigUv, vigUv) * 0.24;
+  col *= clamp(vig, 0.78, 1.0);
+
+  // Narkowicz ACES Filmic Tone Mapping + subtle vibrance boost + Linear -> sRGB gamma encode
+  vec3 mapped = acesToneMap(col * 1.06);
+  float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+  mapped = clamp(mix(vec3(luma), mapped, 1.08), 0.0, 1.0);
+  vec3 srgb = pow(mapped, vec3(1.0 / 2.2));
+
+  outColor = vec4(srgb, 1.0);
 }
 `;
 
@@ -791,6 +1045,14 @@ interface InstancedMeshGPU {
   indexCount: number;
 }
 
+function freeInstancedMesh(gl: WebGL2RenderingContext, m: InstancedMeshGPU | null): void {
+  if (!m) return;
+  gl.deleteVertexArray(m.vao);
+  gl.deleteBuffer(m.vbo);
+  gl.deleteBuffer(m.ibo);
+  gl.deleteBuffer(m.instanceVbo);
+}
+
 function createInstancedMesh(
   gl: WebGL2RenderingContext,
   geom: MeshGeometry,
@@ -800,7 +1062,13 @@ function createInstancedMesh(
   const vbo = gl.createBuffer();
   const ibo = gl.createBuffer();
   const instanceVbo = gl.createBuffer();
-  if (!vao || !vbo || !ibo || !instanceVbo) return null;
+  if (!vao || !vbo || !ibo || !instanceVbo) {
+    if (vao) gl.deleteVertexArray(vao);
+    if (vbo) gl.deleteBuffer(vbo);
+    if (ibo) gl.deleteBuffer(ibo);
+    if (instanceVbo) gl.deleteBuffer(instanceVbo);
+    return null;
+  }
 
   gl.bindVertexArray(vao);
 
@@ -832,31 +1100,62 @@ function createInstancedMesh(
 }
 
 /**
- * Hardware-accelerated zero-dependency WebGL2 Instanced Voxel & 3D Diorama Engine.
- * Supports 2-pass 1024x1024 PCF soft shadows, 3 instanced primitives (Box, Pyramid, Prism),
- * procedural Rayleigh sky dome with stars/aurora/synth-sun, and zero per-frame allocations.
+ * Hardware-accelerated zero-dependency WebGL2 Instanced Voxel & HD-2D Diorama Engine.
+ * Features:
+ * - Texel-snapped 2048x2048 directional shadow mapping with rotated 9-tap Vogel disk PCF
+ * - Linear-space lighting with world-space MagicaVoxel micro-bevels, sunlit edge catchlights,
+ *   ground contact AO, cool sky-tinted shadow bounce, dynamic Hero/Accent point lights, and water ripples
+ * - Multi-pass HDR Post-Processing: soft emissive Bloom, subtle HD-2D Tilt-Shift miniature DoF,
+ *   chromatic impact flash, and Narkowicz ACES Filmic tone mapping (with seamless direct fallback)
+ * - Zero per-frame heap allocations in the hot render loop
  */
 export class WebGL3DRenderer {
   private gl: WebGL2RenderingContext;
   private skyProg: WebGLProgram;
   private shadowProg: WebGLProgram;
   private voxelProg: WebGLProgram;
+  private bloomExtractProg: WebGLProgram | null;
+  private bloomBlurProg: WebGLProgram | null;
+  private postCompositeProg: WebGLProgram | null;
   private skyVao: WebGLVertexArrayObject;
   private boxMesh: InstancedMeshGPU;
   private pyramidMesh: InstancedMeshGPU;
   private prismMesh: InstancedMeshGPU;
+
   private shadowFbo: WebGLFramebuffer | null = null;
   private shadowTex: WebGLTexture | null = null;
+  private dummyShadowTex: WebGLTexture | null = null;
   private hasShadowMap = false;
+
+  // Offscreen HDR / Post-Processing FBOs
+  private hasFloatColor = false;
+  private postReady = false;
+  private postWidth = 0;
+  private postHeight = 0;
+  private bloomWidth = 0;
+  private bloomHeight = 0;
+  private sceneFbo: WebGLFramebuffer | null = null;
+  private sceneColorTex: WebGLTexture | null = null;
+  private sceneDepthRbo: WebGLRenderbuffer | null = null;
+  private bloomFboA: WebGLFramebuffer | null = null;
+  private bloomTexA: WebGLTexture | null = null;
+  private bloomFboB: WebGLFramebuffer | null = null;
+  private bloomTexB: WebGLTexture | null = null;
 
   private readonly lightView = new Float32Array(16);
   private readonly lightProj = new Float32Array(16);
   private readonly lightViewProj = new Float32Array(16);
+  private readonly scratchLightEye: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly scratchLightTarget: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly scratchUpY: Vec3 = { x: 0, y: 1, z: 0 };
 
   // Cached uniform locations
   private readonly uSky: Record<string, WebGLUniformLocation | null> = {};
   private readonly uShadowLightVP: WebGLUniformLocation | null;
   private readonly uVoxel: Record<string, WebGLUniformLocation | null> = {};
+  private readonly uBloomExtract: Record<string, WebGLUniformLocation | null> = {};
+  private readonly uBloomBlur: Record<string, WebGLUniformLocation | null> = {};
+  private readonly uPost: Record<string, WebGLUniformLocation | null> = {};
 
   private disposed = false;
 
@@ -865,6 +1164,9 @@ export class WebGL3DRenderer {
     skyProg: WebGLProgram,
     shadowProg: WebGLProgram,
     voxelProg: WebGLProgram,
+    bloomExtractProg: WebGLProgram | null,
+    bloomBlurProg: WebGLProgram | null,
+    postCompositeProg: WebGLProgram | null,
     skyVao: WebGLVertexArrayObject,
     boxMesh: InstancedMeshGPU,
     pyramidMesh: InstancedMeshGPU,
@@ -874,10 +1176,16 @@ export class WebGL3DRenderer {
     this.skyProg = skyProg;
     this.shadowProg = shadowProg;
     this.voxelProg = voxelProg;
+    this.bloomExtractProg = bloomExtractProg;
+    this.bloomBlurProg = bloomBlurProg;
+    this.postCompositeProg = postCompositeProg;
     this.skyVao = skyVao;
     this.boxMesh = boxMesh;
     this.pyramidMesh = pyramidMesh;
     this.prismMesh = prismMesh;
+
+    // Check optional half-float HDR FBO support (falls back seamlessly to RGBA8 if absent)
+    this.hasFloatColor = Boolean(gl.getExtension('EXT_color_buffer_float'));
 
     const skyNames = [
       'uSkyTop',
@@ -895,6 +1203,7 @@ export class WebGL3DRenderer {
       'uCamForward',
       'uTanHalfFov',
       'uAspect',
+      'uDirectToScreen',
     ];
     for (const n of skyNames) this.uSky[n] = gl.getUniformLocation(skyProg, n);
 
@@ -914,10 +1223,61 @@ export class WebGL3DRenderer {
       'uFogDensity',
       'uHasShadowMap',
       'uShadowMap',
+      'uElapsed',
+      'uWaterShimmer',
+      'uDirectToScreen',
+      'uHeroLightPos',
+      'uHeroLightColor',
+      'uHeroLightRadius',
+      'uAccentLightPos',
+      'uAccentLightColor',
+      'uAccentLightRadius',
     ];
     for (const n of voxelNames) this.uVoxel[n] = gl.getUniformLocation(voxelProg, n);
 
+    if (bloomExtractProg) {
+      this.uBloomExtract.uSceneTex = gl.getUniformLocation(bloomExtractProg, 'uSceneTex');
+      this.uBloomExtract.uTexelSize = gl.getUniformLocation(bloomExtractProg, 'uTexelSize');
+    }
+    if (bloomBlurProg) {
+      this.uBloomBlur.uInputTex = gl.getUniformLocation(bloomBlurProg, 'uInputTex');
+      this.uBloomBlur.uDir = gl.getUniformLocation(bloomBlurProg, 'uDir');
+    }
+    if (postCompositeProg) {
+      this.uPost.uSceneTex = gl.getUniformLocation(postCompositeProg, 'uSceneTex');
+      this.uPost.uBloomTex = gl.getUniformLocation(postCompositeProg, 'uBloomTex');
+      this.uPost.uTexelSize = gl.getUniformLocation(postCompositeProg, 'uTexelSize');
+      this.uPost.uBloomStrength = gl.getUniformLocation(postCompositeProg, 'uBloomStrength');
+      this.uPost.uTiltShiftStrength = gl.getUniformLocation(postCompositeProg, 'uTiltShiftStrength');
+      this.uPost.uChromaticFlash = gl.getUniformLocation(postCompositeProg, 'uChromaticFlash');
+    }
+
+    // Bind invariant sampler unit uniforms once at startup
+    gl.useProgram(voxelProg);
+    gl.uniform1i(this.uVoxel.uShadowMap, 0);
+    if (bloomExtractProg) {
+      gl.useProgram(bloomExtractProg);
+      gl.uniform1i(this.uBloomExtract.uSceneTex, 0);
+    }
+    if (bloomBlurProg) {
+      gl.useProgram(bloomBlurProg);
+      gl.uniform1i(this.uBloomBlur.uInputTex, 0);
+    }
+    if (postCompositeProg) {
+      gl.useProgram(postCompositeProg);
+      gl.uniform1i(this.uPost.uSceneTex, 0);
+      gl.uniform1i(this.uPost.uBloomTex, 1);
+    }
+    gl.useProgram(null);
+
+    // Static GL state
+    gl.depthFunc(gl.LEQUAL);
+    gl.clearDepth(1.0);
+
     this.initShadowMap();
+    if (!this.hasShadowMap) {
+      this.initDummyShadowTexture();
+    }
   }
 
   static create(canvas: HTMLCanvasElement): WebGL3DRenderer | null {
@@ -935,9 +1295,13 @@ export class WebGL3DRenderer {
     }
     if (!gl) return null;
 
-    const skyProg = linkProgram(gl, SKY_VERT_SRC, SKY_FRAG_SRC);
+    const skyProg = linkProgram(gl, FULLSCREEN_VERT_SRC, SKY_FRAG_SRC);
     const shadowProg = linkProgram(gl, SHADOW_VERT_SRC, SHADOW_FRAG_SRC);
     const voxelProg = linkProgram(gl, VOXEL_VERT_SRC, VOXEL_FRAG_SRC);
+    const bloomExtractProg = linkProgram(gl, FULLSCREEN_VERT_SRC, BLOOM_EXTRACT_FRAG_SRC);
+    const bloomBlurProg = linkProgram(gl, FULLSCREEN_VERT_SRC, BLOOM_BLUR_FRAG_SRC);
+    const postCompositeProg = linkProgram(gl, FULLSCREEN_VERT_SRC, POST_COMPOSITE_FRAG_SRC);
+
     const skyVao = gl.createVertexArray();
     const boxMesh = createInstancedMesh(gl, createBoxGeometry(), MAX_BOXES);
     const pyramidMesh = createInstancedMesh(gl, createPyramidGeometry(), MAX_PYRAMIDS);
@@ -947,7 +1311,13 @@ export class WebGL3DRenderer {
       if (skyProg) gl.deleteProgram(skyProg);
       if (shadowProg) gl.deleteProgram(shadowProg);
       if (voxelProg) gl.deleteProgram(voxelProg);
+      if (bloomExtractProg) gl.deleteProgram(bloomExtractProg);
+      if (bloomBlurProg) gl.deleteProgram(bloomBlurProg);
+      if (postCompositeProg) gl.deleteProgram(postCompositeProg);
       if (skyVao) gl.deleteVertexArray(skyVao);
+      freeInstancedMesh(gl, boxMesh);
+      freeInstancedMesh(gl, pyramidMesh);
+      freeInstancedMesh(gl, prismMesh);
       return null;
     }
 
@@ -956,6 +1326,9 @@ export class WebGL3DRenderer {
       skyProg,
       shadowProg,
       voxelProg,
+      bloomExtractProg,
+      bloomBlurProg,
+      postCompositeProg,
       skyVao,
       boxMesh,
       pyramidMesh,
@@ -967,7 +1340,11 @@ export class WebGL3DRenderer {
     const gl = this.gl;
     const fbo = gl.createFramebuffer();
     const tex = gl.createTexture();
-    if (!fbo || !tex) return;
+    if (!fbo || !tex) {
+      if (fbo) gl.deleteFramebuffer(fbo);
+      if (tex) gl.deleteTexture(tex);
+      return;
+    }
 
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(
@@ -1008,6 +1385,148 @@ export class WebGL3DRenderer {
     }
   }
 
+  private initDummyShadowTexture(): void {
+    const gl = this.gl;
+    const tex = gl.createTexture();
+    if (!tex) return;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(
+      gl.TEXTURE_2D,
+      0,
+      gl.DEPTH_COMPONENT24,
+      1,
+      1,
+      0,
+      gl.DEPTH_COMPONENT,
+      gl.UNSIGNED_INT,
+      null,
+    );
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    this.dummyShadowTex = tex;
+  }
+
+  private freePostTargets(): void {
+    const gl = this.gl;
+    if (this.sceneFbo) gl.deleteFramebuffer(this.sceneFbo);
+    if (this.sceneColorTex) gl.deleteTexture(this.sceneColorTex);
+    if (this.sceneDepthRbo) gl.deleteRenderbuffer(this.sceneDepthRbo);
+    if (this.bloomFboA) gl.deleteFramebuffer(this.bloomFboA);
+    if (this.bloomTexA) gl.deleteTexture(this.bloomTexA);
+    if (this.bloomFboB) gl.deleteFramebuffer(this.bloomFboB);
+    if (this.bloomTexB) gl.deleteTexture(this.bloomTexB);
+    this.sceneFbo = null;
+    this.sceneColorTex = null;
+    this.sceneDepthRbo = null;
+    this.bloomFboA = null;
+    this.bloomTexA = null;
+    this.bloomFboB = null;
+    this.bloomTexB = null;
+    this.postReady = false;
+  }
+
+  private ensurePostTargets(width: number, height: number): boolean {
+    if (!this.bloomExtractProg || !this.bloomBlurProg || !this.postCompositeProg) {
+      return false;
+    }
+    if (this.postReady && this.postWidth === width && this.postHeight === height) {
+      return true;
+    }
+    this.freePostTargets();
+
+    const gl = this.gl;
+    const bw = Math.max(32, Math.floor(width / 4));
+    const bh = Math.max(32, Math.floor(height / 4));
+
+    const tryFormat = (internalFormat: number, type: number): boolean => {
+      const sFbo = gl.createFramebuffer();
+      const sTex = gl.createTexture();
+      const sDepth = gl.createRenderbuffer();
+      const bFboA = gl.createFramebuffer();
+      const bTexA = gl.createTexture();
+      const bFboB = gl.createFramebuffer();
+      const bTexB = gl.createTexture();
+
+      if (!sFbo || !sTex || !sDepth || !bFboA || !bTexA || !bFboB || !bTexB) {
+        if (sFbo) gl.deleteFramebuffer(sFbo);
+        if (sTex) gl.deleteTexture(sTex);
+        if (sDepth) gl.deleteRenderbuffer(sDepth);
+        if (bFboA) gl.deleteFramebuffer(bFboA);
+        if (bTexA) gl.deleteTexture(bTexA);
+        if (bFboB) gl.deleteFramebuffer(bFboB);
+        if (bTexB) gl.deleteTexture(bTexB);
+        return false;
+      }
+
+      const setupColorTex = (tex: WebGLTexture, w: number, h: number) => {
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, w, h, 0, gl.RGBA, type, null);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      };
+
+      setupColorTex(sTex, width, height);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, sDepth);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, sFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, sTex, 0);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, sDepth);
+      const okScene = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+
+      setupColorTex(bTexA, bw, bh);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, bFboA);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, bTexA, 0);
+      const okA = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+
+      setupColorTex(bTexB, bw, bh);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, bFboB);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, bTexB, 0);
+      const okB = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+
+      if (okScene && okA && okB) {
+        this.sceneFbo = sFbo;
+        this.sceneColorTex = sTex;
+        this.sceneDepthRbo = sDepth;
+        this.bloomFboA = bFboA;
+        this.bloomTexA = bTexA;
+        this.bloomFboB = bFboB;
+        this.bloomTexB = bTexB;
+        this.postWidth = width;
+        this.postHeight = height;
+        this.bloomWidth = bw;
+        this.bloomHeight = bh;
+        this.postReady = true;
+        return true;
+      }
+
+      gl.deleteFramebuffer(sFbo);
+      gl.deleteTexture(sTex);
+      gl.deleteRenderbuffer(sDepth);
+      gl.deleteFramebuffer(bFboA);
+      gl.deleteTexture(bTexA);
+      gl.deleteFramebuffer(bFboB);
+      gl.deleteTexture(bTexB);
+      return false;
+    };
+
+    // Prefer true HDR RGBA16F when EXT_color_buffer_float is available, otherwise clean RGBA8
+    if (this.hasFloatColor && tryFormat(gl.RGBA16F, gl.HALF_FLOAT)) {
+      return true;
+    }
+    return tryFormat(gl.RGBA8, gl.UNSIGNED_BYTE);
+  }
+
   isContextLost(): boolean {
     return this.disposed || this.gl.isContextLost();
   }
@@ -1019,52 +1538,65 @@ export class WebGL3DRenderer {
     const height = gl.canvas.height;
     if (width <= 0 || height <= 0) return;
 
-    // Upload per-frame instance buffers in single sub-data transfers
+    // Upload per-frame instance buffers with zero TypedArray view allocations (WebGL2 overload)
     if (batch.boxCount > 0) {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.boxMesh.instanceVbo);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, batch.boxData.subarray(0, batch.boxCount * INSTANCE_FLOATS));
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, batch.boxData, 0, batch.boxCount * INSTANCE_FLOATS);
     }
     if (batch.pyramidCount > 0) {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.pyramidMesh.instanceVbo);
-      gl.bufferSubData(
-        gl.ARRAY_BUFFER,
-        0,
-        batch.pyramidData.subarray(0, batch.pyramidCount * INSTANCE_FLOATS),
-      );
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, batch.pyramidData, 0, batch.pyramidCount * INSTANCE_FLOATS);
     }
     if (batch.prismCount > 0) {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.prismMesh.instanceVbo);
-      gl.bufferSubData(
-        gl.ARRAY_BUFFER,
-        0,
-        batch.prismData.subarray(0, batch.prismCount * INSTANCE_FLOATS),
-      );
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, batch.prismData, 0, batch.prismCount * INSTANCE_FLOATS);
     }
 
-    // Build directional sun orthographic shadow matrix focused on gameplay corridor
-    const sLen = Math.hypot(sky.sunDir.x, sky.sunDir.y, sky.sunDir.z) || 1;
-    const sx = sky.sunDir.x / sLen;
-    const sy = Math.max(0.28, sky.sunDir.y / sLen);
-    const sz = sky.sunDir.z / sLen;
+    // Properly normalized directional sun vector (re-normalized after clamping sy!)
+    const rawLen = Math.hypot(sky.sunDir.x, sky.sunDir.y, sky.sunDir.z) || 1;
+    let sx = sky.sunDir.x / rawLen;
+    let sy = Math.max(0.32, sky.sunDir.y / rawLen);
+    let sz = sky.sunDir.z / rawLen;
+    const normLen = Math.hypot(sx, sy, sz) || 1;
+    sx /= normLen;
+    sy /= normLen;
+    sz /= normLen;
+
+    // Build texel-snapped directional sun orthographic shadow matrix (eliminates shadow edge swimming!)
     const focusX = camera.target.x;
-    const lightEye: Vec3 = { x: focusX + sx * 220, y: 20 + sy * 220, z: sz * 220 };
-    const lightTarget: Vec3 = { x: focusX, y: 20, z: 0 };
-    mat4LookAt(this.lightView, lightEye, lightTarget, { x: 0, y: 1, z: 0 });
-    mat4Ortho(this.lightProj, -240, 260, -140, 175, 20, 520);
+    this.scratchLightTarget.x = focusX;
+    this.scratchLightTarget.y = 20;
+    this.scratchLightTarget.z = 0;
+    this.scratchLightEye.x = focusX + sx * 240;
+    this.scratchLightEye.y = 20 + sy * 240;
+    this.scratchLightEye.z = sz * 240;
+    mat4LookAt(this.lightView, this.scratchLightEye, this.scratchLightTarget, this.scratchUpY);
+    mat4Ortho(this.lightProj, SHADOW_LEFT, SHADOW_RIGHT, SHADOW_BOTTOM, SHADOW_TOP, SHADOW_NEAR, SHADOW_FAR);
     mat4Multiply(this.lightViewProj, this.lightProj, this.lightView);
 
+    // Snap shadow projection origin in NDC to exact shadow-map texel boundaries
+    const halfMap = SHADOW_MAP_SIZE * 0.5;
+    const ox = this.lightViewProj[12] * halfMap;
+    const oy = this.lightViewProj[13] * halfMap;
+    const snapDx = (Math.round(ox) - ox) / halfMap;
+    const snapDy = (Math.round(oy) - oy) / halfMap;
+    this.lightViewProj[12] += snapDx;
+    this.lightViewProj[13] += snapDy;
+
     gl.enable(gl.DEPTH_TEST);
-    gl.depthFunc(gl.LEQUAL);
     gl.enable(gl.CULL_FACE);
 
-    // ---- PASS 1: Directional Shadow Map ----
+    // Unbind TEXTURE0 before Pass 1 to prevent shadow-map read/write driver feedback warnings
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+
+    // ---- PASS 1: Directional Shadow Map (2048x2048 Texel-Snapped) ----
     if (this.hasShadowMap && this.shadowFbo) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
       gl.viewport(0, 0, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
-      gl.clearDepth(1.0);
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.POLYGON_OFFSET_FILL);
-      gl.polygonOffset(2.0, 4.0);
+      gl.polygonOffset(1.2, 2.0);
       gl.cullFace(gl.BACK);
 
       gl.useProgram(this.shadowProg);
@@ -1078,12 +1610,15 @@ export class WebGL3DRenderer {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
 
-    // ---- PASS 2: Main Viewport — Procedural 3D Sky Dome ----
+    // Prepare offscreen HDR/post target (or fall back seamlessly to direct screen rendering)
+    const usePost = this.ensurePostTargets(width, height) && Boolean(this.sceneFbo);
+    const directFlag = usePost ? 0.0 : 1.0;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, usePost ? this.sceneFbo : null);
     gl.viewport(0, 0, width, height);
-    gl.clearDepth(1.0);
     gl.clear(gl.DEPTH_BUFFER_BIT);
 
-    // Extract camera basis vectors directly from view matrix rows
+    // ---- PASS 2: Procedural 3D Rayleigh Sky Dome ----
     const vm = camera.view;
     const rightX = vm[0], rightY = vm[4], rightZ = vm[8];
     const upX = vm[1], upY = vm[5], upZ = vm[9];
@@ -1113,6 +1648,7 @@ export class WebGL3DRenderer {
     gl.uniform3f(this.uSky.uCamForward, fwdX, fwdY, fwdZ);
     gl.uniform1f(this.uSky.uTanHalfFov, tanHalfFov);
     gl.uniform1f(this.uSky.uAspect, camera.aspect);
+    gl.uniform1f(this.uSky.uDirectToScreen, directFlag);
 
     gl.bindVertexArray(this.skyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -1120,7 +1656,7 @@ export class WebGL3DRenderer {
     gl.enable(gl.CULL_FACE);
     gl.cullFace(gl.BACK);
 
-    // ---- PASS 3: Lit 3D Voxel Diorama with PCF Soft Shadows ----
+    // ---- PASS 3: Lit 3D Voxel Diorama with 9-Tap Vogel PCF & Local Dynamic Lights ----
     gl.useProgram(this.voxelProg);
     gl.uniformMatrix4fv(this.uVoxel.uViewProj, false, camera.viewProj);
     gl.uniformMatrix4fv(this.uVoxel.uLightViewProj, false, this.lightViewProj);
@@ -1139,16 +1675,108 @@ export class WebGL3DRenderer {
     gl.uniform3f(this.uVoxel.uFogColor, sky.fogColor.r, sky.fogColor.g, sky.fogColor.b);
     gl.uniform1f(this.uVoxel.uFogDensity, sky.fogDensity);
     gl.uniform1f(this.uVoxel.uHasShadowMap, this.hasShadowMap ? 1.0 : 0.0);
+    gl.uniform1f(this.uVoxel.uElapsed, sky.elapsed);
+    gl.uniform1f(this.uVoxel.uWaterShimmer, sky.waterShimmer ?? 1.0);
+    gl.uniform1f(this.uVoxel.uDirectToScreen, directFlag);
 
-    if (this.hasShadowMap && this.shadowTex) {
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
-      gl.uniform1i(this.uVoxel.uShadowMap, 0);
+    if (sky.heroLightPos && sky.heroLightColor && (sky.heroLightRadius ?? 0) > 1) {
+      gl.uniform3f(this.uVoxel.uHeroLightPos, sky.heroLightPos.x, sky.heroLightPos.y, sky.heroLightPos.z);
+      gl.uniform3f(
+        this.uVoxel.uHeroLightColor,
+        sky.heroLightColor.r,
+        sky.heroLightColor.g,
+        sky.heroLightColor.b,
+      );
+      gl.uniform1f(this.uVoxel.uHeroLightRadius, sky.heroLightRadius ?? 0);
+    } else {
+      gl.uniform1f(this.uVoxel.uHeroLightRadius, 0);
     }
+
+    if (sky.accentLightPos && sky.accentLightColor && (sky.accentLightRadius ?? 0) > 1) {
+      gl.uniform3f(
+        this.uVoxel.uAccentLightPos,
+        sky.accentLightPos.x,
+        sky.accentLightPos.y,
+        sky.accentLightPos.z,
+      );
+      gl.uniform3f(
+        this.uVoxel.uAccentLightColor,
+        sky.accentLightColor.r,
+        sky.accentLightColor.g,
+        sky.accentLightColor.b,
+      );
+      gl.uniform1f(this.uVoxel.uAccentLightRadius, sky.accentLightRadius ?? 0);
+    } else {
+      gl.uniform1f(this.uVoxel.uAccentLightRadius, 0);
+    }
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.hasShadowMap ? this.shadowTex : this.dummyShadowTex);
 
     this.drawInstanced(this.boxMesh, batch.boxCount);
     this.drawInstanced(this.pyramidMesh, batch.pyramidCount);
     this.drawInstanced(this.prismMesh, batch.prismCount);
+
+    // ---- PASS 4-6: HD-2D Emissive Bloom + Subtle Tilt-Shift DoF + ACES Filmic Composite ----
+    if (
+      usePost &&
+      this.bloomExtractProg &&
+      this.bloomBlurProg &&
+      this.postCompositeProg &&
+      this.sceneColorTex &&
+      this.bloomFboA &&
+      this.bloomTexA &&
+      this.bloomFboB &&
+      this.bloomTexB
+    ) {
+      gl.disable(gl.DEPTH_TEST);
+      gl.disable(gl.CULL_FACE);
+      gl.depthMask(false);
+      gl.bindVertexArray(this.skyVao);
+
+      // Pass 4: Quarter-res Bloom bright-pass extract
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomFboA);
+      gl.viewport(0, 0, this.bloomWidth, this.bloomHeight);
+      gl.useProgram(this.bloomExtractProg);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.sceneColorTex);
+      gl.uniform2f(this.uBloomExtract.uTexelSize, 1.0 / width, 1.0 / height);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      // Pass 5a: Horizontal Gaussian blur
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomFboB);
+      gl.useProgram(this.bloomBlurProg);
+      gl.bindTexture(gl.TEXTURE_2D, this.bloomTexA);
+      gl.uniform2f(this.uBloomBlur.uDir, 1.4 / this.bloomWidth, 0.0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      // Pass 5b: Vertical Gaussian blur
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.bloomFboA);
+      gl.bindTexture(gl.TEXTURE_2D, this.bloomTexB);
+      gl.uniform2f(this.uBloomBlur.uDir, 0.0, 1.4 / this.bloomHeight);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      // Pass 6: Composite to default backbuffer
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, width, height);
+      gl.useProgram(this.postCompositeProg);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.sceneColorTex);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.bloomTexA);
+      gl.uniform2f(this.uPost.uTexelSize, 1.0 / width, 1.0 / height);
+      gl.uniform1f(this.uPost.uBloomStrength, sky.bloomStrength ?? 0.36);
+      gl.uniform1f(this.uPost.uTiltShiftStrength, sky.tiltShiftStrength ?? 0.42);
+      gl.uniform1f(this.uPost.uChromaticFlash, sky.chromaticFlash ?? 0.0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      // Restore clean texture & depth state
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.depthMask(true);
+    }
 
     gl.bindVertexArray(null);
   }
@@ -1164,20 +1792,19 @@ export class WebGL3DRenderer {
     if (this.disposed) return;
     this.disposed = true;
     const gl = this.gl;
-    const freeMesh = (m: InstancedMeshGPU) => {
-      gl.deleteVertexArray(m.vao);
-      gl.deleteBuffer(m.vbo);
-      gl.deleteBuffer(m.ibo);
-      gl.deleteBuffer(m.instanceVbo);
-    };
-    freeMesh(this.boxMesh);
-    freeMesh(this.pyramidMesh);
-    freeMesh(this.prismMesh);
+    freeInstancedMesh(gl, this.boxMesh);
+    freeInstancedMesh(gl, this.pyramidMesh);
+    freeInstancedMesh(gl, this.prismMesh);
     gl.deleteVertexArray(this.skyVao);
     gl.deleteProgram(this.skyProg);
     gl.deleteProgram(this.shadowProg);
     gl.deleteProgram(this.voxelProg);
+    if (this.bloomExtractProg) gl.deleteProgram(this.bloomExtractProg);
+    if (this.bloomBlurProg) gl.deleteProgram(this.bloomBlurProg);
+    if (this.postCompositeProg) gl.deleteProgram(this.postCompositeProg);
     if (this.shadowFbo) gl.deleteFramebuffer(this.shadowFbo);
     if (this.shadowTex) gl.deleteTexture(this.shadowTex);
+    if (this.dummyShadowTex) gl.deleteTexture(this.dummyShadowTex);
+    this.freePostTargets();
   }
 }

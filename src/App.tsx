@@ -1355,6 +1355,12 @@ export default function App() {
       handlersRef.current.clearHeldInputs();
     };
 
+    let lastRenderedMode: OrientationMode = orientationRef.current;
+    let lastViewportKey = '';
+    let lastRenderedPhase = '';
+    let lastVisualKey = '';
+    let glContextLost = false;
+
     const onVisibility = () => {
       if (document.hidden) {
         handlersRef.current.clearHeldInputs();
@@ -1365,11 +1371,11 @@ export default function App() {
           st.phase = 'paused';
           handlersRef.current.syncDomAndHud(st, true);
         }
+      } else {
+        // Force immediate WebGL2/2D repaint on returning to tab (fixes preserveDrawingBuffer:false blank paused canvas)
+        lastVisualKey = '';
       }
     };
-
-    let lastRenderedMode: OrientationMode = orientationRef.current;
-    let lastViewportKey = '';
 
     const syncCanvasSize = (mode: OrientationMode) => {
       const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
@@ -1377,8 +1383,10 @@ export default function App() {
       const glCanvas = glCanvasRef.current;
 
       if (is3D) {
-        const targetW = Math.max(320, Math.round(window.innerWidth * dpr));
-        const targetH = Math.max(240, Math.round(window.innerHeight * dpr));
+        const cssW = (glCanvas && glCanvas.clientWidth > 0 ? glCanvas.clientWidth : canvas.clientWidth) || window.innerWidth;
+        const cssH = (glCanvas && glCanvas.clientHeight > 0 ? glCanvas.clientHeight : canvas.clientHeight) || window.innerHeight;
+        const targetW = Math.max(160, Math.round(cssW * dpr));
+        const targetH = Math.max(160, Math.round(cssH * dpr));
         if (glCanvas && (glCanvas.width !== targetW || glCanvas.height !== targetH)) {
           glCanvas.width = targetW;
           glCanvas.height = targetH;
@@ -1405,8 +1413,13 @@ export default function App() {
     };
 
     const ensureGlRenderer = (): WebGL3DRenderer | null => {
+      if (glContextLost) return null;
       if (glRendererRef.current && !glRendererRef.current.isContextLost()) {
         return glRendererRef.current;
+      }
+      if (glRendererRef.current) {
+        glRendererRef.current.dispose();
+        glRendererRef.current = null;
       }
       if (glInitAttemptedRef.current && !glRendererRef.current) {
         return null;
@@ -1417,6 +1430,22 @@ export default function App() {
       const created = WebGL3DRenderer.create(glCanvas);
       glRendererRef.current = created;
       return created;
+    };
+
+    const glCanvasEl = glCanvasRef.current;
+    const onWebGLContextLost = (e: Event) => {
+      e.preventDefault();
+      glContextLost = true;
+      if (glRendererRef.current) {
+        glRendererRef.current.dispose();
+        glRendererRef.current = null;
+      }
+      lastVisualKey = '';
+    };
+    const onWebGLContextRestored = () => {
+      glContextLost = false;
+      glInitAttemptedRef.current = false;
+      lastVisualKey = '';
     };
 
     syncCanvasSize(orientationRef.current);
@@ -1436,14 +1465,14 @@ export default function App() {
     window.addEventListener('resize', onResize);
     window.addEventListener('orientationchange', onResize);
     document.addEventListener('visibilitychange', onVisibility);
+    glCanvasEl?.addEventListener('webglcontextlost', onWebGLContextLost);
+    glCanvasEl?.addEventListener('webglcontextrestored', onWebGLContextRestored);
 
     let rafId = 0;
     let lastTime = performance.now();
     let persistedBest = initialBest;
     let persistedBestDist = initialBestDist;
     const persistedModeBests: Record<GameMode, number> = { ...initialModeBests };
-    let lastRenderedPhase = '';
-    let lastVisualKey = '';
 
     const pollGamepad = (st: GameState) => {
       if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
@@ -1545,7 +1574,8 @@ export default function App() {
         const glCanvas = glCanvasRef.current;
         const w = glCanvas?.width || canvas.width || window.innerWidth;
         const h = glCanvas?.height || canvas.height || window.innerHeight;
-        renderGameWorld3D(glRenderer, ctx, st, mode, env, w, h, wSettings.camera3D);
+        const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+        renderGameWorld3D(glRenderer, ctx, st, mode, env, w, h, wSettings.camera3D, dpr);
       } else {
         renderGameWorld(ctx, st, mode, env, window.innerWidth, window.innerHeight);
       }
@@ -1565,7 +1595,11 @@ export default function App() {
         const wSettings = weatherRef.current;
         st.visualTheme = wSettings.theme;
         st.christmasTheme = wSettings.theme === 'christmas';
-        const visualKey = `${wSettings.theme}:${wSettings.render3D ? 1 : 0}:${wSettings.camera3D}:${wSettings.timeOfDay}:${wSettings.source}:${wSettings.manualWeather}:${st.characterId}:${st.hatId}:${st.capeId}:${st.petId}:${physicsLabOpenRef.current ? 1 : 0}`;
+        const glCanvasNow = glCanvasRef.current;
+        const glVisible = glCanvasNow && !glCanvasNow.classList.contains('hidden') ? 1 : 0;
+        const cc = st.customCharacter;
+        const customKey = cc ? `${cc.gender}:${cc.skinId}:${cc.hairId}:${cc.scarfId}:${cc.outfitId}` : '';
+        const visualKey = `${wSettings.theme}:${wSettings.render3D ? 1 : 0}:${glVisible}:${wSettings.camera3D}:${wSettings.timeOfDay}:${wSettings.source}:${wSettings.manualWeather}:${st.characterId}:${customKey}:${st.hatId}:${st.capeId}:${st.petId}:${physicsLabOpenRef.current ? 1 : 0}`;
         if (!isFrozen) {
           const inp = inputRef.current;
           const inputFrame: InputFrame = {
@@ -1659,6 +1693,8 @@ export default function App() {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
       document.removeEventListener('visibilitychange', onVisibility);
+      glCanvasEl?.removeEventListener('webglcontextlost', onWebGLContextLost);
+      glCanvasEl?.removeEventListener('webglcontextrestored', onWebGLContextRestored);
       glRendererRef.current?.dispose();
       glRendererRef.current = null;
       glInitAttemptedRef.current = false;

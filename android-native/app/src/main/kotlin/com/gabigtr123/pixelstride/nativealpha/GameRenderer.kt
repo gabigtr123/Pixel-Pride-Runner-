@@ -48,6 +48,7 @@ class GameRenderer(
 
     fun releaseTransientCaches() {
         parallax.releaseTransientCaches()
+        world.releaseTransientCaches()
     }
 
     fun render(

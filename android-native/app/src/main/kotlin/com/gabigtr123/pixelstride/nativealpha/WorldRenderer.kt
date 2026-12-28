@@ -24,7 +24,11 @@ internal class WorldRenderer(
     private val parallax: ParallaxRenderer,
 ) {
     private val illustratedEffects = IllustratedEffectsRenderer()
-    private val world3D = World3DRenderer(ui)
+    private val world3D = World3DRenderer(ui, parallax)
+
+    fun releaseTransientCaches() {
+        world3D.releaseTransientCaches()
+    }
     // Bounded brick BitmapShader ring cache (quantized biome blends + static biomes -> zero steady-state churn)
     private val brickPaint = Paint().apply {
         isAntiAlias = false

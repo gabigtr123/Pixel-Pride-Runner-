@@ -379,7 +379,7 @@ export const GameHud = memo(function GameHud({
                   title={`3D Camera: ${camera3D.toUpperCase()} (C)`}
                   className="v8-pill h-9 px-2 rounded-full flex items-center justify-center cursor-pointer font-pixel-display text-[7px] text-fuchsia-100 border-fuchsia-300/65 bg-fuchsia-500/30 shadow-[0_0_12px_rgba(232,121,249,0.35)]"
                 >
-                  {camera3D === 'chase' ? 'CHASE' : 'CAM'}
+                  {camera3D === 'chase' ? 'CHASE' : 'DIORAMA'}
                 </button>
               )}
               <button

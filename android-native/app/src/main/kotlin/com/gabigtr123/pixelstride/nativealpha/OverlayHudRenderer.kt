@@ -22,6 +22,8 @@ internal class OverlayHudRenderer(
     private val hudRect = RectF()
     private val hudPauseRect = RectF()
     private val hudMuteRect = RectF()
+    private val hudToggle3dRect = RectF()
+    private val hudCamera3dRect = RectF()
     private val hudLeftPadRect = RectF()
     private val hudRightPadRect = RectF()
     private val hudDashPadRect = RectF()
@@ -108,12 +110,13 @@ internal class OverlayHudRenderer(
         val safeW = (vw - leftSafe - rightSafe).coerceAtLeast(120f)
         val cx = leftSafe + safeW / 2f
 
-        // Top HUD bar with crisp 8-bit pixel icons: STREAK | COINS SHOP | TROPHY | WEATHER | AUDIO (cutout-safe!)
+        // Top HUD bar with crisp 8-bit pixel icons: STREAK | COINS SHOP | TROPHY | WEATHER | 3D | AUDIO (cutout-safe!)
         val isLandscape = vw > vh
         val h = 34f * barDp
         val gap = 4f * barDp
-        val muteW = 42f * barDp
-        val leftBarW = minOf(safeW - muteW - gap, 404f * barDp)
+        val muteW = 38f * barDp
+        val title3dW = 42f * barDp
+        val leftBarW = minOf(safeW - muteW - title3dW - gap * 2f, 380f * barDp)
         val dailyW = leftBarW * 0.24f
         val shopW = leftBarW * 0.24f
         val trophyW = leftBarW * 0.17f
@@ -211,6 +214,22 @@ internal class OverlayHudRenderer(
         )
 
         val muteRect = RectF(vw - rightSafe - muteW, topSafe, vw - rightSafe, topSafe + h)
+        val title3dRect = RectF(muteRect.left - gap - title3dW, topSafe, muteRect.left - gap, topSafe + h)
+        ui.drawPixelButtonSecondary(
+            c,
+            title3dRect,
+            if (engine.render3D) "3D" else "2D",
+            7.6f * barDp,
+            barDp,
+            textColor = if (engine.render3D) 0xFF78FAFF.toInt() else 0xFFFFE05C.toInt(),
+        )
+        ui.buttons.add(
+            HitButton(
+                action = UiAction.TOGGLE_3D,
+                rect = ui.expandHitRect(title3dRect, 44f * barDp, maxPadX = 2f * barDp, maxPadY = 5f * barDp),
+                contentDescription = if (engine.render3D) "3D Voxel Mode enabled, tap for 2D" else "Enable 3D Voxel Mode Beta",
+            ),
+        )
         ui.drawPixelButtonSecondary(
             c,
             muteRect,
@@ -1227,10 +1246,10 @@ internal class OverlayHudRenderer(
             }
         }
 
-        // Top-right 3D, Audio & Pause buttons with crisp 8-bit pixel icons!
+        // Top-right 3D, Audio & Pause buttons with crisp 8-bit pixel icons (zero per-frame RectF allocs!)
         val pauseRect = hudPauseRect.apply { set(hudRight - 40f * dp, topSafe, hudRight, topSafe + 38f * dp) }
         val muteRect = hudMuteRect.apply { set(hudRight - 86f * dp, topSafe, hudRight - 46f * dp, topSafe + 38f * dp) }
-        val toggle3dHudRect = RectF(hudRight - 132f * dp, topSafe, hudRight - 92f * dp, topSafe + 38f * dp)
+        val toggle3dHudRect = hudToggle3dRect.apply { set(hudRight - 132f * dp, topSafe, hudRight - 92f * dp, topSafe + 38f * dp) }
         ui.drawPixelButtonSecondary(
             c,
             toggle3dHudRect,
@@ -1246,6 +1265,25 @@ internal class OverlayHudRenderer(
                 contentDescription = if (engine.render3D) "Switch to 2D mode" else "Switch to 3D mode beta",
             ),
         )
+        if (engine.render3D) {
+            val cam3dHudRect = hudCamera3dRect.apply { set(hudRight - 86f * dp, topSafe + 42f * dp, hudRight, topSafe + 70f * dp) }
+            val camLabel = if (engine.camera3D == Camera3DMode.CHASE) "CHASE" else "DIORAMA"
+            ui.drawPixelButtonSecondary(
+                c,
+                cam3dHudRect,
+                camLabel,
+                6.8f * dp,
+                dp,
+                textColor = 0xFFF5B8FF.toInt(),
+            )
+            ui.buttons.add(
+                HitButton(
+                    action = UiAction.CYCLE_CAMERA_3D,
+                    rect = ui.expandHitRect(cam3dHudRect, 42f * dp, maxPadX = 3f * dp, maxPadY = 4f * dp),
+                    contentDescription = "Switch 3D camera, currently ${engine.camera3D.label}",
+                ),
+            )
+        }
         ui.drawPixelButtonSecondary(c, pauseRect, "", 11f * dp, dp, icon = PixelSprites.UiIcon.PAUSE)
         ui.drawPixelButtonSecondary(
             c,

@@ -43,6 +43,68 @@ class Mode3DTest {
     }
 
     @Test
+    fun safeBiomeIndexHandlesNegativeAndMatchesFrostVsVolcanic() {
+        assertEquals(0, World3DRenderer.safeBiomeIndex(0))
+        assertEquals(4, World3DRenderer.safeBiomeIndex(4))
+        assertEquals(5, World3DRenderer.safeBiomeIndex(5))
+        assertEquals(BIOMES.size - 1, World3DRenderer.safeBiomeIndex(-1))
+        // Verify canonical BIOMES ordering so Frost Tundra (#4) & Volcanic Forge (#5) never regress
+        assertTrue(BIOMES[4].name.contains("FROST", ignoreCase = true))
+        assertTrue(BIOMES[5].name.contains("VOLCANIC", ignoreCase = true))
+    }
+
+    @Test
+    fun aspectAdaptiveCameraFramesHeroOnPortraitTabletAndWidescreenInBothModes() {
+        val engine = GameEngine(noopFeedback)
+        engine.startRun()
+        engine.cameraController.launchProgress = 1f
+        engine.cameraController.lookAheadX = 24f
+
+        val view = FloatArray(16)
+        val proj = FloatArray(16)
+        val vp = FloatArray(16)
+        val eye = FloatArray(3)
+        val pt = FloatArray(4)
+
+        val viewports = arrayOf(
+            floatArrayOf(1080f, 2520f), // 9:21 tall phone portrait
+            floatArrayOf(1080f, 2400f), // 9:20 phone portrait
+            floatArrayOf(1080f, 1920f), // 9:16 phone portrait
+            floatArrayOf(1536f, 2048f), // 3:4 tablet portrait
+            floatArrayOf(1920f, 1080f), // 16:9 desktop/landscape
+            floatArrayOf(2400f, 1080f), // 20:9 phone landscape
+        )
+
+        for (mode in arrayOf(Camera3DMode.DIORAMA, Camera3DMode.CHASE)) {
+            engine.camera3D = mode
+            for (size in viewports) {
+                val vw = size[0]
+                val vh = size[1]
+                engine.configureViewport(vw < vh)
+                World3DRenderer.computeCameraMatricesInto(vw, vh, engine, view, proj, vp, eye)
+
+                for (i in 0 until 16) {
+                    assertTrue("Non-finite viewProj[$i] for $mode ${vw}x$vh", vp[i].isFinite())
+                }
+
+                val heroX = engine.playerX + engine.playerWidth * 0.5f
+                val visible = World3DRenderer.projectPoint(vp, proj, heroX, 0f, 0f, vw, vh, pt)
+                assertTrue("Hero not visible in $mode at ${vw}x$vh", visible)
+                val xFrac = pt[0] / vw
+                val yFrac = pt[1] / vh
+                assertTrue(
+                    "Hero X=$xFrac out of safe frame [0.06, 0.55] for $mode at ${vw}x$vh",
+                    xFrac in 0.06f..0.55f,
+                )
+                assertTrue(
+                    "Hero Y=$yFrac out of safe frame [0.15, 0.94] for $mode at ${vw}x$vh",
+                    yFrac in 0.15f..0.94f,
+                )
+            }
+        }
+    }
+
+    @Test
     fun localizedStringsCover3DModeAndCamera() {
         assertTrue(Strings.mode3dStatus(AppLang.EN, true).contains("3D"))
         assertTrue(Strings.mode3dStatus(AppLang.RO, true).contains("3D"))
