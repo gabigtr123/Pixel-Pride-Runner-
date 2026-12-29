@@ -22,7 +22,8 @@ import kotlin.math.tan
  * calibrated directional N·L face lighting with cool sky-tinted shadows & crisp sunlit edge bevels,
  * atmospheric depth fog, segmented floor planes (zero near-plane culling pops), extended Chase horizon,
  * all 10 biome 3D landmarks + Winter/Christmas/Neon/Plastic Brick themes, full 3D weather precipitation,
- * 3D Verlet cloth cape, gameplay telegraphs, and accurate depth-extruded stacked-voxel sprites.
+ * 3D Verlet cloth cape, gameplay telegraphs, and genuine articulated 3D voxel figurines for all heroes,
+ * enemies, bosses, pets, and power-ups (zero 2D sprite copying or stacking).
  */
 internal class World3DRenderer(
     private val ui: PixelUiToolkit,
@@ -1273,19 +1274,7 @@ internal class World3DRenderer(
                     drawBox3D(c, vw, vh, wx, wy, 1.8f, wSpin * 0.55f, thick * 0.55f, 1.6f, 0xFFFFF498.toInt(), emissive = 0.58f)
                 }
             } else {
-                val cols = when (col.type) {
-                    CollectibleType.GIFT, CollectibleType.SHIELD -> 12f
-                    else -> 10f
-                }
-                val rows = when (col.type) {
-                    CollectibleType.GIFT -> 12f
-                    CollectibleType.TURBO_DASH -> 10f
-                    CollectibleType.SHIELD -> 9f
-                    else -> 8f
-                }
-                drawExtrudedSprite3D(c, vw, vh, wx, wy - rows * 0.5f, 0f, 1.0f, cols, rows, layers = 3) { x, y, sc, _ ->
-                    PixelSprites.drawCollectible(c, col.type, x, y, sc, col.bobPhase)
-                }
+                drawPickup3DModel(c, vw, vh, col.type, wx, wy, engine.elapsed * 3.4f + col.bobPhase)
             }
         }
     }
@@ -1327,12 +1316,21 @@ internal class World3DRenderer(
                     }
                 }
                 HazardType.HOPPER -> {
-                    val cols = if (engine.christmasTheme) 14f else 18f
-                    val crouch = ((h.animPhase * 1.4f).toInt() % 2) != 0 || (!h.isActive && h.telegraphTimer > 0f)
-                    val rows = if (engine.christmasTheme) 12f else if (crouch) 9f else 11f
-                    drawExtrudedSprite3D(c, vw, vh, cx, baseY, 0f, 1.0f, cols, rows, layers = 4, flipY = h.stomped) { x, y, sc, _ ->
-                        PixelSprites.drawHopper(c, x, y, sc, h.animPhase, engine.christmasTheme)
-                    }
+                    val crouch = (!h.isActive && h.telegraphTimer > 0f) || (((h.animPhase * 1.4f).toInt() % 2) != 0 && h.vy == 0f)
+                    val telegraphFlash = !h.isActive && h.telegraphTimer > 0f && (((engine.elapsed * 18f).toInt() % 2) == 0)
+                    drawHopper3DModel(
+                        c = c,
+                        vw = vw,
+                        vh = vh,
+                        cx = cx,
+                        baseY = baseY,
+                        crouch = crouch,
+                        stomped = h.stomped,
+                        whiteFlash = telegraphFlash,
+                        isNeon = isNeon,
+                        isChristmas = engine.christmasTheme,
+                        isPlastic = isPlastic,
+                    )
                 }
                 HazardType.SWOOPER -> {
                     if (h.telegraphTimer > 0f && !h.stomped) {
@@ -1341,12 +1339,19 @@ internal class World3DRenderer(
                             drawWarningBadge3D(c, projPt[0].coerceIn(28f, vw - 28f), projPt[1].coerceIn(48f, vh - 48f), vw, vh, 0xFFFF5470.toInt(), engine.elapsed)
                         }
                     } else {
-                        val cols = if (engine.christmasTheme) 18f else 20f
-                        val wingUp = ((h.animPhase * 2f).toInt() % 2) == 0
-                        val rows = if (engine.christmasTheme) 9f else if (wingUp) 9f else 8f
-                        drawExtrudedSprite3D(c, vw, vh, cx, baseY, 0f, 1.0f, cols, rows, layers = 4, flipY = h.stomped) { x, y, sc, _ ->
-                            PixelSprites.drawSwooper(c, x, y, sc, h.animPhase, engine.christmasTheme)
-                        }
+                        drawSwooper3DModel(
+                            c = c,
+                            vw = vw,
+                            vh = vh,
+                            cx = cx,
+                            baseY = baseY,
+                            elapsed = engine.elapsed,
+                            phase = h.animPhase + i * 1.3f,
+                            stomped = h.stomped,
+                            isNeon = isNeon,
+                            isChristmas = engine.christmasTheme,
+                            isPlastic = isPlastic,
+                        )
                     }
                 }
             }
@@ -1370,54 +1375,67 @@ internal class World3DRenderer(
     }
 
     private fun drawGhostPetBossAndHero3D(c: Canvas, vw: Float, vh: Float, engine: GameEngine, isPlastic: Boolean) {
-        // 1. 3D Holographic Ghost Runner (z = -9, strictly guarded to PLAYING + true ghost hero!)
+        // 1. Articulated 3D Holographic Ghost Runner (z = -9, strictly guarded to PLAYING + true ghost hero!)
         if (engine.phase == GamePhase.PLAYING && engine.ghostVisible) {
             val ghostHero = engine.ghostPlayback?.ghost?.hero ?: engine.hero
             val gy = engine.groundY - engine.ghostFeetY
-            val gRows = if (engine.ghostDucking) 11f else 19f
-            drawExtrudedSprite3D(c, vw, vh, engine.ghostScreenX, gy, -9f, 1.0f, 16f, gRows, layers = 2) { x, y, sc, _ ->
-                PixelSprites.drawGhostHero(c, ghostHero, x, y, sc, true, engine.ghostDucking, engine.elapsed, engine.customHero, alpha = 135)
-            }
+            drawHero3DModel(
+                c = c,
+                vw = vw,
+                vh = vh,
+                hero = ghostHero,
+                custom = engine.customHero,
+                px = engine.ghostScreenX,
+                py = gy,
+                pz = -9f,
+                scaleX = 1.0f,
+                scaleY = 1.0f,
+                onGround = gy <= 1.5f,
+                isDucking = engine.ghostDucking,
+                elapsed = engine.elapsed,
+                whiteFlash = false,
+                hat = HatId.NONE,
+                isPlastic = false,
+                isGhost = true,
+                emissiveBoost = 0.72f,
+            )
         }
 
-        // 2. 3D Pet Companion (ground pets run near ground, flying pets hover above!)
+        // 2. Articulated 3D Pet Companion (ground pets bound near ground, flying pets soar above!)
         if (engine.pet != PetId.NONE) {
             val duckOnGround = engine.ducking && engine.onGround
             val pHeight = if (duckOnGround) engine.playerDuckHeight else engine.playerStandHeight
             val heroFeetWorldY = engine.groundY - (engine.playerY + pHeight)
-            val isGroundPet = engine.pet == PetId.FOX || engine.pet == PetId.CYBER_CAT
+            val isGroundPet = engine.pet == PetId.FOX || engine.pet == PetId.CYBER_CAT || engine.pet == PetId.REINDEER
             val py = if (isGroundPet) {
                 heroFeetWorldY + abs(sin(engine.elapsed * 9f)) * 2.5f
             } else {
                 heroFeetWorldY + 18f + sin(engine.elapsed * 5.2f) * 3.4f
             }
-            val petCols = if (engine.pet == PetId.REINDEER) 12f else 10f
-            val petRows = if (engine.pet == PetId.REINDEER) 12f else 9f
-            drawExtrudedSprite3D(c, vw, vh, engine.playerX - 18f, py, -7f, 1.0f, petCols, petRows, layers = 3) { x, y, sc, _ ->
-                PixelSprites.drawPet(c, engine.pet, x, y, sc)
-            }
+            drawPet3DModel(c, vw, vh, engine.pet, engine.playerX - 20f, py, -7.5f, engine.elapsed)
         }
 
-        // 3. Towering 3D Voxel Boss, Telegraphs, Omega 3-Phase Rings & Distinct Projectiles
+        // 3. Towering Articulated 3D Voxel Boss (all 8 bespoke animated 3D models!)
         val boss = engine.activeBoss
         if (boss != null) {
             val bx = boss.x + boss.width * 0.5f
             val by = engine.groundY - (boss.y + boss.height)
-            val bossScale = if (boss.kind == BossKind.OMEGA_ECLIPSE) 1.75f else 1.58f
-            val bossCols = if (boss.kind == BossKind.OMEGA_ECLIPSE) 20f else 18f
-            val bossRows = when (boss.kind) {
-                BossKind.IRON_BEETLE, BossKind.NEON_DRONE -> 11f
-                BossKind.SAND_GOLEM -> 12f
-                BossKind.CRYSTAL_WYRM -> 10f
-                BossKind.FROST_KRAMPUS, BossKind.OMEGA_ECLIPSE -> 14f
-                BossKind.ABYSS_KRAKEN, BossKind.CHRONO_AUTOMATON -> 13f
-            }
             val flashBoss = boss.hurtFlash > 0f || (boss.telegraphing && ((engine.elapsed * 20f).toInt() % 2 == 0))
-            drawExtrudedSprite3D(c, vw, vh, bx, by, 0f, bossScale, bossCols, bossRows, layers = 6) { x, y, sc, isBack ->
-                PixelSprites.drawBoss(c, boss.kind, x, y, sc, flashBoss && !isBack)
-            }
+            drawBoss3DModel(
+                c = c,
+                vw = vw,
+                vh = vh,
+                kind = boss.kind,
+                bx = bx,
+                by = by,
+                height = boss.height,
+                elapsed = engine.elapsed,
+                whiteFlash = flashBoss,
+                enraged = boss.enraged,
+                omegaPhase = boss.omegaPhase,
+            )
             if (boss.telegraphing) {
-                if (project(bx, by + bossRows * bossScale + 12f, 2f, vw, vh)) {
+                if (project(bx, by + boss.height + 16f, 2f, vw, vh)) {
                     drawWarningBadge3D(c, projPt[0], projPt[1], vw, vh, 0xFFFFE05C.toInt(), engine.elapsed)
                 }
             }
@@ -1449,13 +1467,12 @@ internal class World3DRenderer(
             drawBox3D(c, vw, vh, pr.x, py3, 0f, pr.size * 1.15f, pr.size * 1.15f, pr.size * 1.15f, col, emissive = 0.92f)
         }
 
-        // 4. Sculpted 3D Hero (only dims/blinks on hurtBlinkTimer, never disappears during Air Dash/Stomp!)
-        val blinkAlpha = if (engine.hurtBlinkTimer > 0f && ((engine.elapsed * 18f).toInt() % 2 == 1)) 115 else 255
+        // 4. Articulated 3D Hero Figurine (zero 2D sprite stacking!)
+        val blinkHide = engine.hurtBlinkTimer > 0f && ((engine.elapsed * 18f).toInt() % 2 == 1)
         val duckOnGround = engine.ducking && engine.onGround
         val pHeight = if (duckOnGround) engine.playerDuckHeight else engine.playerStandHeight
         val px = engine.playerX + engine.playerWidth * 0.5f
         val py = engine.groundY - (engine.playerY + pHeight)
-        val heroRows = if (duckOnGround) 11f else if (!engine.onGround) 17f else 19f
         val physScaleX = engine.physicsEngine.scaleX.coerceIn(0.76f, 1.32f)
         val physScaleY = engine.physicsEngine.scaleY.coerceIn(0.76f, 1.32f)
 
@@ -1524,29 +1541,28 @@ internal class World3DRenderer(
             }
         }
 
-        // Sculpted 3D Hero extruded with exact (16, heroRows) dimensions & subtle squash/stretch!
-        drawExtrudedSprite3D(c, vw, vh, px, py, 0f, 1.12f * ((physScaleX + physScaleY) * 0.5f), 16f, heroRows, layers = 5) { x, y, sc, isBack ->
-            PixelSprites.drawHero(
-                canvas = c,
+        // Genuine Articulated 3D Hero Figurine (all 8 Heroes + Custom Hero + 3D Hats + Plastic Stud!)
+        if (!blinkHide) {
+            drawHero3DModel(
+                c = c,
+                vw = vw,
+                vh = vh,
                 hero = engine.hero,
-                x = x,
-                y = y,
-                scale = sc,
-                onGround = engine.onGround,
-                ducking = duckOnGround,
-                animTime = engine.elapsed,
-                whiteFlash = engine.hurtBlinkTimer > 0.12f && !isBack,
                 custom = engine.customHero,
-                hat = if (isBack) HatId.NONE else engine.hat,
-                cape = CapeId.NONE, // 3D Verlet cloth cape rendered directly in 3D space above!
-                alpha = if (isBack) (blinkAlpha * 0.68f).toInt() else blinkAlpha,
+                px = px,
+                py = py,
+                pz = 0f,
+                scaleX = physScaleX * 1.08f,
+                scaleY = physScaleY * 1.08f,
+                onGround = engine.onGround,
+                isDucking = duckOnGround,
+                elapsed = engine.elapsed,
+                whiteFlash = engine.hurtBlinkTimer > 0.12f,
+                hat = engine.hat,
+                isPlastic = isPlastic,
+                isGhost = false,
+                emissiveBoost = if (engine.flowOverdriveTimer > 0f || engine.turboTimer > 0f) 0.24f else 0f,
             )
-        }
-
-        // Plastic Brick minifigure head stud (guarded against tall hats so it never clips!)
-        val canShowHeadStud = engine.hat == HatId.NONE || engine.hat == HatId.VISOR || engine.hat == HatId.HALO
-        if (isPlastic && !duckOnGround && canShowHeadStud) {
-            drawBox3D(c, vw, vh, px, py + heroRows * 1.12f + 1.2f, 0f, 4.8f, 2.0f, 4.8f, 0xFFFFD618.toInt(), bevelHighlight = true)
         }
 
         // Front half of Orbiting Shield cubes (z >= 0 drawn AFTER hero!)
@@ -1561,42 +1577,663 @@ internal class World3DRenderer(
         }
     }
 
+    private fun heroPaletteFor(hero: HeroId, custom: CustomHeroConfig, isGhost: Boolean): Map<Char, Int> {
+        if (isGhost) return SpriteMatrices.GHOST_HERO_PALETTE
+        return when (hero) {
+            HeroId.STRIDE -> SpriteMatrices.STRIDE_PALETTE
+            HeroId.LILY -> SpriteMatrices.LILY_PALETTE
+            HeroId.KNIGHT -> SpriteMatrices.KNIGHT_PALETTE
+            HeroId.NINJA -> SpriteMatrices.NINJA_PALETTE
+            HeroId.ASTRO -> SpriteMatrices.ASTRO_PALETTE
+            HeroId.VOLT -> SpriteMatrices.VOLT_PALETTE
+            HeroId.GOLEM -> SpriteMatrices.GOLEM_PALETTE
+            HeroId.CUSTOM -> custom.toPalette()
+        }
+    }
+
+    private fun palColor(pal: Map<Char, Int>, key: Char, fallback: Int, whiteFlash: Boolean): Int {
+        if (whiteFlash) return 0xFFFFFFFF.toInt()
+        return pal[key] ?: fallback
+    }
+
     /**
-     * Sprite-Stacking 3D Voxel Extrusion using exact `(gridCols, gridRows)` sprite bounds so every hero,
-     * ducking pose, hopper, swooper, pet, pickup, and boss stands squarely planted on its true 3D hitbox!
+     * Zero-allocation genuine articulated 3D voxel figurine for all 8 Heroes + Custom Hero + Holographic Ghost.
+     * Drawn strictly back-to-front along Z (far arm/leg -> torso/head/gear/hat -> near leg/arm).
      */
-    private inline fun drawExtrudedSprite3D(
+    private fun drawHero3DModel(
         c: Canvas,
         vw: Float,
         vh: Float,
-        worldX: Float,
-        worldBottomY: Float,
-        worldZ: Float,
-        spriteScale: Float,
-        gridCols: Float,
-        gridRows: Float,
-        layers: Int,
-        flipY: Boolean = false,
-        drawFn: (x: Float, y: Float, pixelScale: Float, isBackLayer: Boolean) -> Unit,
+        hero: HeroId,
+        custom: CustomHeroConfig,
+        px: Float,
+        py: Float,
+        pz: Float,
+        scaleX: Float,
+        scaleY: Float,
+        onGround: Boolean,
+        isDucking: Boolean,
+        elapsed: Float,
+        whiteFlash: Boolean,
+        hat: HatId,
+        isPlastic: Boolean,
+        isGhost: Boolean,
+        emissiveBoost: Float,
     ) {
-        val halfDepth = layers * 0.95f
-        for (l in 0 until layers) {
-            val frac = if (layers <= 1) 1f else l.toFloat() / (layers - 1).toFloat()
-            val z = worldZ - halfDepth + frac * (halfDepth * 2f)
-            if (!project(worldX, worldBottomY, z, vw, vh)) continue
-            val sc = (projPt[3] * spriteScale).coerceAtLeast(0.5f)
-            val spriteW = gridCols * sc
-            val spriteH = gridRows * sc
-            val sx = projPt[0] - spriteW * 0.5f
-            val sy = projPt[1] - spriteH
-            if (flipY) {
-                c.save()
-                c.scale(1f, -1f, projPt[0], projPt[1] - spriteH * 0.5f)
-                drawFn(sx, sy, sc, l < layers - 1)
-                c.restore()
-            } else {
-                drawFn(sx, sy, sc, l < layers - 1)
+        val pal = heroPaletteFor(hero, custom, isGhost)
+        val hair = palColor(pal, 'H', 0xFF304488.toInt(), whiteFlash)
+        val hairHi = palColor(pal, 'h', 0xFF5878D0.toInt(), whiteFlash)
+        val visor = palColor(pal, 'V', pal['E'] ?: 0xFFFFE066.toInt(), whiteFlash)
+        val skin = palColor(pal, 'S', 0xFFFFCC98.toInt(), whiteFlash)
+        val scarf = palColor(pal, 'R', 0xFFE83B48.toInt(), whiteFlash)
+        val tunic = palColor(pal, 'T', 0xFFF4F2E8.toInt(), whiteFlash)
+        val trim = palColor(pal, 't', 0xFFB8C2DC.toInt(), whiteFlash)
+        val pants = palColor(pal, 'B', 0xFF283668.toInt(), whiteFlash)
+        val boots = palColor(pal, 'O', 0xFFF09028.toInt(), whiteFlash)
+
+        val baseEm = if (whiteFlash) 0.92f else if (isGhost) 0.72f else emissiveBoost
+        val visorEm = if (whiteFlash) 0.95f else if (isGhost) 0.92f else max(0.62f, emissiveBoost + 0.48f)
+        val isGolem = hero == HeroId.GOLEM
+        val isFemale = hero == HeroId.LILY || (hero == HeroId.CUSTOM && custom.isFemale)
+
+        val stride = elapsed * 11.5f
+        val swing = if (onGround && !isDucking) sin(stride) else if (!onGround) 0.65f else 0.4f
+        val runBob = if (onGround && !isDucking) abs(sin(stride)) * 1.25f else 0f
+        val duckDrop = if (isDucking) -5.4f else 0f
+
+        val baseY = py + (if (isDucking) 7.4f else 10.6f) * scaleY
+        val legLen = (if (isDucking) 4.2f else 6.0f) * scaleY
+        val legW = (if (isGolem) 4.0f else 3.2f) * scaleX
+        val torsoW = (if (isGolem) 9.4f else 7.6f) * scaleX
+        val torsoH = (if (isDucking) 6.2f else 7.8f) * scaleY
+        val torsoD = if (isGolem) 9.6f else 7.8f
+        val torsoY = baseY + (1.2f + runBob + duckDrop * 0.35f) * scaleY
+        val shY = torsoY + torsoH * 0.30f
+        val armZ = if (isGolem) 6.1f else 4.9f
+        val armLen = (if (isGolem) 6.8f else 5.8f) * scaleY
+        val armW = (if (isGolem) 3.7f else 2.7f) * scaleX
+
+        fun drawArmSide(sideZ: Float, dir: Float) {
+            val ax = px + dir * 2.8f * scaleX
+            val ay = shY - armLen * 0.45f + abs(dir) * 0.9f * scaleY
+            if (hero == HeroId.KNIGHT || isGolem || hero == HeroId.VOLT) {
+                val pCol = if (hero == HeroId.VOLT) scarf else hairHi
+                drawBox3D(c, vw, vh, px, shY + 0.8f * scaleY, pz + sideZ, armW + 1.4f, 2.8f * scaleY, armW + 1.2f, pCol, emissive = if (hero == HeroId.VOLT) 0.45f else baseEm, bevelHighlight = true)
             }
+            drawBox3D(c, vw, vh, ax, ay, pz + sideZ, armW, armLen, armW, tunic, emissive = baseEm)
+            val handCol = if (hero == HeroId.KNIGHT || hero == HeroId.ASTRO) boots else skin
+            drawBox3D(c, vw, vh, ax + dir * 1.4f * scaleX, ay - armLen * 0.48f, pz + sideZ, armW + 0.3f, 2.3f * scaleY, armW + 0.3f, handCol, emissive = baseEm)
+        }
+
+        fun drawLegSide(sideZ: Float, dir: Float) {
+            val lx = px + dir * 3.4f * scaleX
+            val lift = max(0f, dir) * 1.5f * scaleY
+            val hipY = baseY - 3.2f * scaleY + runBob * 0.3f * scaleY
+            drawBox3D(c, vw, vh, lx, hipY - legLen * 0.45f + lift, pz + sideZ, legW, legLen, legW, pants, emissive = baseEm)
+            drawBox3D(c, vw, vh, lx + 1.0f * scaleX + dir * 0.9f * scaleX, hipY - legLen - 0.5f * scaleY + lift, pz + sideZ, (if (isGolem) 5.4f else 4.9f) * scaleX, 2.6f * scaleY, legW + 0.4f, boots, emissive = baseEm, bevelHighlight = true)
+        }
+
+        // ---- LAYER 1: Far Arm & Far Leg (z < 0, painted behind torso!) ----
+        drawArmSide(-armZ, -swing)
+        drawLegSide(-2.3f, swing)
+
+        // ---- LAYER 2: Back Gear (Astro jetpack, Ninja katana, trailing scarf) ----
+        if (hero == HeroId.ASTRO) {
+            drawBox3D(c, vw, vh, px - torsoW * 0.62f, torsoY + 0.5f * scaleY, pz - 2.1f, 3.4f * scaleX, 6.6f * scaleY, 3.2f, hairHi, emissive = baseEm, bevelHighlight = true)
+            drawBox3D(c, vw, vh, px - torsoW * 0.62f, torsoY + 0.5f * scaleY, pz + 2.1f, 3.4f * scaleX, 6.6f * scaleY, 3.2f, hairHi, emissive = baseEm, bevelHighlight = true)
+            drawPyramid3D(c, vw, vh, px - torsoW * 0.62f, torsoY - 2.8f * scaleY, pz - 2.1f, 2.6f, -3.4f * scaleY, 2.6f, scarf, emissive = 0.88f)
+            drawPyramid3D(c, vw, vh, px - torsoW * 0.62f, torsoY - 2.8f * scaleY, pz + 2.1f, 2.6f, -3.4f * scaleY, 2.6f, scarf, emissive = 0.88f)
+        } else if (hero == HeroId.NINJA) {
+            drawBox3D(c, vw, vh, px - torsoW * 0.58f, torsoY + 2.2f * scaleY, pz, 2.0f * scaleX, 12.5f * scaleY, 2.0f, hairHi, emissive = baseEm)
+            drawBox3D(c, vw, vh, px - torsoW * 0.42f, torsoY + 8.4f * scaleY, pz, 3.2f * scaleX, 1.5f * scaleY, 2.8f, scarf, emissive = 0.25f)
+        }
+        // Fluttering 3D neck scarf tail
+        drawBox3D(c, vw, vh, px - torsoW * 0.62f, torsoY + torsoH * 0.42f + sin(elapsed * 14f) * 0.6f, pz, 3.6f * scaleX, 2.0f * scaleY, 4.4f, scarf, emissive = baseEm + 0.06f)
+
+        // ---- LAYER 3: Sculpted 3D Torso, Belt, Emblem & Scarf Collar ----
+        drawBox3D(c, vw, vh, px, torsoY, pz, torsoW, torsoH, torsoD, tunic, emissive = baseEm, bevelHighlight = true)
+        drawBox3D(c, vw, vh, px, torsoY - torsoH * 0.36f, pz, torsoW + 0.5f, 1.8f * scaleY, torsoD + 0.5f, trim, emissive = baseEm)
+        if (isGolem) {
+            drawBox3D(c, vw, vh, px + torsoW * 0.46f, torsoY + 0.5f * scaleY, pz, 1.4f, 3.4f * scaleY, 3.4f, visor, emissive = visorEm)
+        } else {
+            drawBox3D(c, vw, vh, px + torsoW * 0.48f, torsoY + 0.7f * scaleY, pz, 1.0f, 2.6f * scaleY, 3.0f, scarf, emissive = baseEm + 0.08f)
+        }
+        drawBox3D(c, vw, vh, px, torsoY + torsoH * 0.52f, pz, torsoW + 1.1f, 2.2f * scaleY, torsoD + 1.1f, scarf, emissive = baseEm + 0.06f)
+
+        // ---- LAYER 4: Sculpted 3D Head, Visor/Eyes & Signature Hero Gear ----
+        val headW = (if (isGolem) 9.8f else 8.8f) * scaleX
+        val headH = (if (isGolem) 8.6f else 8.2f) * scaleY
+        val headD = if (isGolem) 9.8f else 8.6f
+        val headY = torsoY + torsoH * 0.5f + 4.7f * scaleY
+        val headBaseCol = if (hero == HeroId.KNIGHT || hero == HeroId.ASTRO || hero == HeroId.NINJA || isGolem) hair else skin
+
+        drawBox3D(c, vw, vh, px + 0.2f * scaleX, headY, pz, headW, headH, headD, headBaseCol, emissive = baseEm, bevelHighlight = true)
+
+        // Front-facing Visor / Glowing Eyes (+X wrapping slightly onto +Z for Diorama + Chase clarity!)
+        when {
+            hero == HeroId.ASTRO || hero == HeroId.KNIGHT || hero == HeroId.VOLT || hero == HeroId.STRIDE -> {
+                drawBox3D(c, vw, vh, px + headW * 0.46f, headY + 0.4f * scaleY, pz, 1.8f, (if (hero == HeroId.ASTRO) 4.1f else 2.5f) * scaleY, headD * 0.88f, visor, emissive = visorEm, bevelHighlight = true)
+            }
+            hero == HeroId.NINJA -> {
+                drawBox3D(c, vw, vh, px + headW * 0.46f, headY + 0.4f * scaleY, pz, 1.5f, 2.4f * scaleY, headD * 0.78f, skin, emissive = baseEm)
+                drawBox3D(c, vw, vh, px + headW * 0.52f, headY + 0.5f * scaleY, pz - 1.9f, 1.0f, 1.3f * scaleY, 1.8f, visor, emissive = visorEm)
+                drawBox3D(c, vw, vh, px + headW * 0.52f, headY + 0.5f * scaleY, pz + 1.9f, 1.0f, 1.3f * scaleY, 1.8f, visor, emissive = visorEm)
+            }
+            isGolem -> {
+                drawBox3D(c, vw, vh, px + headW * 0.50f, headY + 0.4f * scaleY, pz - 2.2f, 1.2f, 1.8f * scaleY, 2.0f, visor, emissive = visorEm)
+                drawBox3D(c, vw, vh, px + headW * 0.50f, headY + 0.4f * scaleY, pz + 2.2f, 1.2f, 1.8f * scaleY, 2.0f, visor, emissive = visorEm)
+            }
+            else -> {
+                val eyeCol = if (whiteFlash) 0xFFFFFFFF.toInt() else 0xFF141628.toInt()
+                drawBox3D(c, vw, vh, px + headW * 0.50f, headY + 0.4f * scaleY, pz - 1.9f, 1.0f, 2.0f * scaleY, 1.6f, eyeCol, emissive = baseEm)
+                drawBox3D(c, vw, vh, px + headW * 0.50f, headY + 0.4f * scaleY, pz + 1.9f, 1.0f, 2.0f * scaleY, 1.6f, eyeCol, emissive = baseEm)
+            }
+        }
+
+        // Signature Hero Hair / Plume / Antenna / Crest
+        val headTopY = headY + headH * 0.5f
+        when {
+            hero == HeroId.KNIGHT -> {
+                drawBox3D(c, vw, vh, px - 0.2f, headTopY + 0.8f * scaleY, pz, headW * 0.94f, 2.0f * scaleY, 2.4f, hairHi, emissive = baseEm)
+                drawBox3D(c, vw, vh, px - 2.8f * scaleX, headTopY + 2.1f * scaleY, pz, 5.4f * scaleX, 3.0f * scaleY, 2.2f, scarf, emissive = baseEm + 0.1f)
+            }
+            hero == HeroId.NINJA -> {
+                drawBox3D(c, vw, vh, px, headY + 2.2f * scaleY, pz, headW + 0.7f, 1.6f * scaleY, headD + 0.7f, scarf, emissive = baseEm + 0.25f)
+                drawBox3D(c, vw, vh, px - headW * 0.70f, headY + 1.8f * scaleY + sin(elapsed * 16f) * 0.7f, pz - 1.2f, 4.4f * scaleX, 1.3f * scaleY, 1.4f, scarf, emissive = baseEm + 0.3f)
+            }
+            hero == HeroId.ASTRO -> {
+                drawBox3D(c, vw, vh, px - 0.4f, headTopY + 1.6f * scaleY, pz, 1.2f, 3.4f * scaleY, 1.2f, hairHi, emissive = baseEm)
+                drawBox3D(c, vw, vh, px - 0.4f, headTopY + 3.6f * scaleY, pz, 2.2f, 2.2f * scaleY, 2.2f, visor, emissive = visorEm)
+            }
+            hero == HeroId.VOLT -> {
+                drawBox3D(c, vw, vh, px, headTopY + 0.8f * scaleY, pz, headW + 0.5f, 2.0f * scaleY, headD + 0.5f, hair, emissive = baseEm)
+                drawPyramid3D(c, vw, vh, px + 1.0f * scaleX, headTopY + 1.5f * scaleY, pz, 3.4f, 4.8f * scaleY, 2.6f, visor, emissive = visorEm)
+                drawPyramid3D(c, vw, vh, px - 2.0f * scaleX, headTopY + 1.5f * scaleY, pz, 2.8f, 3.8f * scaleY, 2.2f, scarf, emissive = visorEm)
+            }
+            isGolem -> {
+                drawBox3D(c, vw, vh, px + 0.8f, headTopY - 0.3f * scaleY, pz, headW + 0.9f, 2.4f * scaleY, headD + 0.5f, hairHi, emissive = baseEm)
+                drawPyramid3D(c, vw, vh, px - 1.0f, headTopY + 0.7f * scaleY, pz, 4.2f, 3.8f * scaleY, 4.2f, visor, emissive = visorEm)
+            }
+            else -> {
+                // Stride / Lily / Custom: sculpted 3D hair cap + ponytail/lily or windswept spikes
+                drawBox3D(c, vw, vh, px - 0.4f, headTopY - 0.3f * scaleY, pz, headW + 0.8f, 2.8f * scaleY, headD + 0.8f, hair, emissive = baseEm)
+                drawBox3D(c, vw, vh, px - headW * 0.44f, headY + 0.5f * scaleY, pz, 2.4f * scaleX, headH * 0.82f, headD + 0.6f, hair, emissive = baseEm)
+                drawBox3D(c, vw, vh, px - 0.8f, headTopY + 1.3f * scaleY, pz, headW * 0.72f, 1.8f * scaleY, headD * 0.74f, hairHi, emissive = baseEm)
+                if (isFemale) {
+                    val ponyBob = sin(stride) * 0.7f
+                    drawBox3D(c, vw, vh, px - headW * 0.68f, headY + 0.2f * scaleY + ponyBob, pz, 4.4f * scaleX, 4.2f * scaleY, 4.2f, hair, emissive = baseEm)
+                    drawBox3D(c, vw, vh, px - headW * 0.88f, headY - 2.3f * scaleY + ponyBob, pz, 3.4f * scaleX, 4.0f * scaleY, 3.4f, hairHi, emissive = baseEm)
+                    val leafCol = palColor(pal, 'L', 0xFF48C868.toInt(), whiteFlash)
+                    val flowerCol = palColor(pal, 'F', 0xFFFFFDF5.toInt(), whiteFlash)
+                    drawBox3D(c, vw, vh, px - headW * 0.46f, headY + 2.3f * scaleY, pz, 2.2f, 2.2f * scaleY, 5.2f, leafCol, emissive = baseEm)
+                    drawBox3D(c, vw, vh, px - 1.0f, headY + 3.4f * scaleY, pz + headD * 0.52f, 2.8f, 2.8f * scaleY, 1.4f, flowerCol, emissive = baseEm + 0.14f)
+                } else {
+                    drawPyramid3D(c, vw, vh, px - 2.4f * scaleX, headTopY + 1.8f * scaleY, pz, 4.2f, 3.8f * scaleY, 4.4f, hair, emissive = baseEm)
+                    drawPyramid3D(c, vw, vh, px + 1.4f * scaleX, headTopY + 1.8f * scaleY, pz, 3.6f, 3.2f * scaleY, 4.0f, hairHi, emissive = baseEm)
+                }
+            }
+        }
+
+        // ---- LAYER 5: 3D Hats & Plastic Brick Minifigure Head Stud ----
+        val tallHat = hat == HatId.CROWN || hat == HatId.WIZARD || hat == HatId.SANTA
+        if (isPlastic && !isDucking && !tallHat && !isGhost) {
+            drawBox3D(c, vw, vh, px, headTopY + 2.2f * scaleY, pz, 4.6f, 1.8f * scaleY, 4.6f, 0xFFFFD618.toInt(), bevelHighlight = true)
+        }
+        when (hat) {
+            HatId.CROWN -> {
+                drawBox3D(c, vw, vh, px, headTopY + 2.0f * scaleY, pz, 9.2f, 2.8f * scaleY, 7.6f, 0xFFFFD628.toInt(), emissive = 0.42f, bevelHighlight = true)
+                drawPyramid3D(c, vw, vh, px - 2.8f, headTopY + 3.4f * scaleY, pz, 2.6f, 3.2f * scaleY, 2.6f, 0xFFFFE448.toInt(), emissive = 0.52f)
+                drawPyramid3D(c, vw, vh, px, headTopY + 3.4f * scaleY, pz, 3.0f, 4.0f * scaleY, 3.0f, 0xFFFFE448.toInt(), emissive = 0.56f)
+                drawPyramid3D(c, vw, vh, px + 2.8f, headTopY + 3.4f * scaleY, pz, 2.6f, 3.2f * scaleY, 2.6f, 0xFFFFE448.toInt(), emissive = 0.52f)
+            }
+            HatId.WIZARD -> {
+                drawBox3D(c, vw, vh, px, headTopY + 1.4f * scaleY, pz, 12.2f, 1.6f * scaleY, 12.2f, 0xFF5238C8.toInt(), emissive = 0.22f)
+                drawPyramid3D(c, vw, vh, px - 0.6f, headTopY + 2.2f * scaleY, pz, 8.6f, 10.2f * scaleY, 8.6f, 0xFF6242E0.toInt(), emissive = 0.26f)
+            }
+            HatId.SANTA -> {
+                drawBox3D(c, vw, vh, px, headTopY + 1.8f * scaleY, pz, 10.6f, 2.2f * scaleY, 8.8f, 0xFFF6FAFF.toInt(), emissive = 0.12f)
+                drawPyramid3D(c, vw, vh, px - 1.0f, headTopY + 2.8f * scaleY, pz, 8.4f, 8.2f * scaleY, 7.6f, 0xFFE6283C.toInt(), emissive = 0.10f)
+                drawBox3D(c, vw, vh, px - 4.0f, headTopY + 9.2f * scaleY, pz, 2.8f, 2.8f * scaleY, 2.8f, 0xFFFFFFFF.toInt(), emissive = 0.24f)
+            }
+            HatId.VISOR -> {
+                drawBox3D(c, vw, vh, px + headW * 0.52f, headY + 0.5f * scaleY, pz, 2.4f, 2.6f * scaleY, headD + 0.8f, 0xFF00F5FF.toInt(), emissive = 0.92f)
+            }
+            HatId.HALO -> {
+                val hover = sin(elapsed * 6f) * 1.1f
+                for (a in 0 until 6) {
+                    val ang = elapsed * 2.5f + (a / 6f) * (PI.toFloat() * 2f)
+                    drawBox3D(c, vw, vh, px + cos(ang) * 5.6f, headTopY + 5.6f * scaleY + hover, pz + sin(ang) * 5.6f, 2.2f, 1.4f, 2.2f, 0xFFFFF072.toInt(), emissive = 0.96f)
+                }
+            }
+            HatId.NONE -> Unit
+        }
+
+        // ---- LAYER 6: Near Leg & Near Arm (z > 0, painted cleanly in front of torso!) ----
+        drawLegSide(2.3f, -swing)
+        drawArmSide(armZ, swing)
+    }
+
+    /**
+     * Genuine articulated 3D Hopper enemy (stepped frog-mech dome, bulging eyes facing -X, bouncing feet).
+     */
+    private fun drawHopper3DModel(
+        c: Canvas,
+        vw: Float,
+        vh: Float,
+        cx: Float,
+        baseY: Float,
+        crouch: Boolean,
+        stomped: Boolean,
+        whiteFlash: Boolean,
+        isNeon: Boolean,
+        isChristmas: Boolean,
+        isPlastic: Boolean,
+    ) {
+        val bodyCol = if (whiteFlash) 0xFFFFFFFF.toInt() else when {
+            isNeon -> 0xFF00E8FF.toInt()
+            isChristmas -> 0xFFE43448.toInt()
+            isPlastic -> 0xFF24C448.toInt()
+            else -> 0xFF48C858.toInt()
+        }
+        val bellyCol = if (whiteFlash) 0xFFFFFFFF.toInt() else when {
+            isNeon -> 0xFF161438.toInt()
+            isChristmas -> 0xFFFFF8EE.toInt()
+            else -> 0xFF98F288.toInt()
+        }
+        val eyeAccent = if (whiteFlash) 0xFFFFFFFF.toInt() else if (isNeon) 0xFFFF2E97.toInt() else 0xFFFFE848.toInt()
+        val em = if (whiteFlash) 0.92f else if (isNeon) 0.36f else 0f
+        val sx = if (crouch) 1.16f else 1.0f
+        val sy = if (stomped) 0.55f else if (crouch) 0.78f else 1.0f
+
+        // Far foot (-Z)
+        drawBox3D(c, vw, vh, cx - 1.8f, baseY + 1.4f * sy, -4.5f, 5.2f * sx, 2.8f * sy, 3.4f, bellyCol, emissive = em)
+        // Stepped 3D dome body + belly stripe
+        drawBox3D(c, vw, vh, cx, baseY + 6.0f * sy, 0f, 14.4f * sx, 7.8f * sy, 12.0f, bodyCol, emissive = em, bevelHighlight = true)
+        drawBox3D(c, vw, vh, cx - 1.6f, baseY + 4.0f * sy, 0f, 12.2f * sx, 2.8f * sy, 12.4f, bellyCol, emissive = em)
+        drawBox3D(c, vw, vh, cx + 0.4f, baseY + 10.6f * sy, 0f, 11.0f * sx, 4.2f * sy, 9.6f, bodyCol, emissive = em, bevelHighlight = true)
+        // Bulging 3D eyes facing -X toward the runner (far eye then near eye)
+        drawBox3D(c, vw, vh, cx - 6.6f * sx, baseY + 8.8f * sy, -3.1f, 2.6f, 3.2f * sy, 3.0f, 0xFFFFFFFF.toInt(), emissive = if (whiteFlash) 0.95f else 0.22f)
+        drawBox3D(c, vw, vh, cx - 7.6f * sx, baseY + 8.8f * sy, -3.1f, 1.2f, 1.8f * sy, 1.6f, if (isNeon) eyeAccent else 0xFF141628.toInt(), emissive = if (isNeon) 0.92f else 0f)
+        drawBox3D(c, vw, vh, cx - 6.6f * sx, baseY + 8.8f * sy, 3.1f, 2.6f, 3.2f * sy, 3.0f, 0xFFFFFFFF.toInt(), emissive = if (whiteFlash) 0.95f else 0.22f)
+        drawBox3D(c, vw, vh, cx - 7.6f * sx, baseY + 8.8f * sy, 3.1f, 1.2f, 1.8f * sy, 1.6f, if (isNeon) eyeAccent else 0xFF141628.toInt(), emissive = if (isNeon) 0.92f else 0f)
+        // Top crest (Santa hat, LEGO stud, or glowing fin)
+        if (!stomped) {
+            when {
+                isChristmas -> {
+                    drawPyramid3D(c, vw, vh, cx + 0.5f, baseY + 12.6f * sy, 0f, 7.6f, 6.4f * sy, 7.6f, 0xFFE82838.toInt())
+                    drawBox3D(c, vw, vh, cx + 2.2f, baseY + 18.6f * sy, 0f, 2.6f, 2.6f, 2.6f, 0xFFFFFFFF.toInt(), emissive = 0.25f)
+                }
+                isPlastic -> {
+                    drawBox3D(c, vw, vh, cx, baseY + 13.4f * sy, 0f, 4.6f, 1.8f, 4.6f, bodyCol, bevelHighlight = true)
+                }
+                else -> {
+                    drawPyramid3D(c, vw, vh, cx + 1.0f, baseY + 12.4f * sy, 0f, 3.6f, 4.0f * sy, 3.6f, eyeAccent, emissive = if (isNeon) 0.88f else 0.25f)
+                }
+            }
+        }
+        // Near foot (+Z)
+        drawBox3D(c, vw, vh, cx - 1.8f, baseY + 1.4f * sy, 4.5f, 5.2f * sx, 2.8f * sy, 3.4f, bellyCol, emissive = em)
+    }
+
+    /**
+     * Genuine articulated 3D Swooper bat-drone with REAL flapping 3D wings along +/-Z!
+     */
+    private fun drawSwooper3DModel(
+        c: Canvas,
+        vw: Float,
+        vh: Float,
+        cx: Float,
+        baseY: Float,
+        elapsed: Float,
+        phase: Float,
+        stomped: Boolean,
+        isNeon: Boolean,
+        isChristmas: Boolean,
+        isPlastic: Boolean,
+    ) {
+        val bodyCol = when {
+            isNeon -> 0xFFB838FF.toInt()
+            isChristmas -> 0xFFD82838.toInt()
+            isPlastic -> 0xFF1E6CE0.toInt()
+            else -> 0xFF6C34A8.toInt()
+        }
+        val wingCol = when {
+            isNeon -> 0xFFFF2E97.toInt()
+            isChristmas -> 0xFF34B858.toInt()
+            isPlastic -> 0xFFF8C818.toInt()
+            else -> 0xFF9C54E8.toInt()
+        }
+        val eyeCol = if (isNeon) 0xFF00F5FF.toInt() else 0xFFFFE848.toInt()
+        val em = if (isNeon) 0.38f else 0f
+        val cy = baseY + 6.4f
+        val flapY = if (stomped) -3.5f else sin(elapsed * 15f + phase) * 3.8f
+
+        // Far flapping 3D wing (-Z)
+        drawBox3D(c, vw, vh, cx + 2.2f, cy + 1.0f + flapY * 1.55f, -13.2f, 5.4f, 1.4f, 5.2f, bodyCol, emissive = em)
+        drawBox3D(c, vw, vh, cx + 1.0f, cy + 0.8f + flapY, -7.6f, 7.6f, 1.8f, 9.2f, wingCol, emissive = em + 0.14f, bevelHighlight = true)
+
+        // Aerodynamic bat-drone fuselage + ears + fierce eyes
+        drawBox3D(c, vw, vh, cx, cy, 0f, 12.0f, 6.2f, 7.4f, bodyCol, emissive = em, bevelHighlight = true)
+        drawPyramid3D(c, vw, vh, cx - 2.4f, cy + 3.0f, -2.3f, 2.8f, 3.4f, 2.8f, wingCol, emissive = em)
+        drawPyramid3D(c, vw, vh, cx - 2.4f, cy + 3.0f, 2.3f, 2.8f, 3.4f, 2.8f, wingCol, emissive = em)
+        drawBox3D(c, vw, vh, cx - 5.9f, cy + 0.8f, -1.9f, 1.4f, 2.0f, 2.0f, eyeCol, emissive = 0.94f)
+        drawBox3D(c, vw, vh, cx - 5.9f, cy + 0.8f, 1.9f, 1.4f, 2.0f, 2.0f, eyeCol, emissive = 0.94f)
+
+        // Near flapping 3D wing (+Z)
+        drawBox3D(c, vw, vh, cx + 1.0f, cy + 0.8f + flapY, 7.6f, 7.6f, 1.8f, 9.2f, wingCol, emissive = em + 0.14f, bevelHighlight = true)
+        drawBox3D(c, vw, vh, cx + 2.2f, cy + 1.0f + flapY * 1.55f, 13.2f, 5.4f, 1.4f, 5.2f, bodyCol, emissive = em)
+    }
+
+    /**
+     * Towering bespoke articulated 3D Voxel Boss models for ALL 8 Bosses!
+     */
+    private fun drawBoss3DModel(
+        c: Canvas,
+        vw: Float,
+        vh: Float,
+        kind: BossKind,
+        bx: Float,
+        by: Float,
+        height: Float,
+        elapsed: Float,
+        whiteFlash: Boolean,
+        enraged: Boolean,
+        omegaPhase: Int,
+    ) {
+        val flashEm = if (whiteFlash) 0.94f else if (enraged) 0.24f else 0.08f
+        val bob = sin(elapsed * 3.2f) * 1.8f
+        fun col(hex: Int): Int = if (whiteFlash) 0xFFFFFFFF.toInt() else hex
+
+        when (kind) {
+            BossKind.IRON_BEETLE -> {
+                val armor = col(0xFF4A5A78.toInt())
+                val armorHi = col(0xFF8CA2C8.toInt())
+                val horn = col(0xFFF2C248.toInt())
+                val eye = col(0xFFFF3248.toInt())
+                // Far 3 scuttling legs (-Z)
+                for (l in -1..1) {
+                    val step = max(0f, sin(elapsed * 12f + l * 2.1f) * 2.4f)
+                    drawBox3D(c, vw, vh, bx + l * 10f, by + 4f + step, -13.2f, 4.2f, 8.2f, 3.6f, armorHi, emissive = flashEm)
+                }
+                // Armored scarab dome + head + visor + golden horn
+                drawBox3D(c, vw, vh, bx, by + 13f, 0f, 33f, 16f, 23f, armor, emissive = flashEm, bevelHighlight = true)
+                drawBox3D(c, vw, vh, bx + 2f, by + 22f, 0f, 25f, 7f, 19f, armorHi, emissive = flashEm, bevelHighlight = true)
+                drawBox3D(c, vw, vh, bx - 16f, by + 11f, 0f, 8f, 11f, 17f, shadeColor(armor, 0.85f), emissive = flashEm)
+                drawBox3D(c, vw, vh, bx - 20.4f, by + 12f, 0f, 2.2f, 4.2f, 13.5f, eye, emissive = 0.95f)
+                drawPyramid3D(c, vw, vh, bx - 23.5f, by + 13.5f, 0f, 6.2f, 12.5f, 6.2f, horn, emissive = 0.28f)
+                // Near 3 scuttling legs (+Z)
+                for (l in -1..1) {
+                    val step = max(0f, -sin(elapsed * 12f + l * 2.1f) * 2.4f)
+                    drawBox3D(c, vw, vh, bx + l * 10f, by + 4f + step, 13.2f, 4.2f, 8.2f, 3.6f, armorHi, emissive = flashEm)
+                }
+            }
+            BossKind.SAND_GOLEM -> {
+                val stone = col(0xFFD6A258.toInt())
+                val stoneDk = col(0xFF9E6A32.toInt())
+                val rune = col(0xFF38F4E8.toInt())
+                val swing = sin(elapsed * 4.5f) * 4.5f
+                drawBox3D(c, vw, vh, bx - 8f, by + 13f + swing, -15.5f, 11.5f, 11.5f, 9.5f, stoneDk, emissive = flashEm, bevelHighlight = true)
+                drawBox3D(c, vw, vh, bx, by + 15f, 0f, 25f, 22f, 21f, stone, emissive = flashEm, bevelHighlight = true)
+                drawBox3D(c, vw, vh, bx, by + 29f, 0f, 17.5f, 11f, 17.5f, stoneDk, emissive = flashEm, bevelHighlight = true)
+                drawBox3D(c, vw, vh, bx - 13.2f, by + 16f, 0f, 2.2f, 8.5f, 8.5f, rune, emissive = 0.95f)
+                drawBox3D(c, vw, vh, bx - 9.2f, by + 30f, -4.0f, 1.8f, 3.2f, 3.2f, rune, emissive = 0.96f)
+                drawBox3D(c, vw, vh, bx - 9.2f, by + 30f, 4.0f, 1.8f, 3.2f, 3.2f, rune, emissive = 0.96f)
+                drawBox3D(c, vw, vh, bx - 8f, by + 13f - swing, 15.5f, 11.5f, 11.5f, 9.5f, stoneDk, emissive = flashEm, bevelHighlight = true)
+            }
+            BossKind.NEON_DRONE -> {
+                val hull = col(0xFF1C1442.toInt())
+                val cyan = col(0xFF00F5FF.toInt())
+                val pink = col(0xFFFF2E97.toInt())
+                // Far thruster pod (-Z)
+                drawBox3D(c, vw, vh, bx + 2f, by + 19f + bob * 1.4f, -17.5f, 11f, 8f, 6f, hull, emissive = flashEm)
+                drawPyramid3D(c, vw, vh, bx + 2f, by + 14.5f + bob * 1.4f, -17.5f, 5f, -6.5f, 5f, cyan, emissive = 0.94f)
+                // Main hovering core + equatorial neon ring + magenta eye
+                drawBox3D(c, vw, vh, bx, by + 18f + bob, 0f, 26f, 16f, 24f, hull, emissive = flashEm, bevelHighlight = true)
+                drawBox3D(c, vw, vh, bx, by + 18f + bob, 0f, 29f, 3.2f, 27f, cyan, emissive = 0.92f)
+                drawBox3D(c, vw, vh, bx - 13.8f, by + 18f + bob, 0f, 3.0f, 8.2f, 11f, pink, emissive = 0.96f)
+                // Near thruster pod (+Z)
+                drawBox3D(c, vw, vh, bx + 2f, by + 19f + bob * 1.4f, 17.5f, 11f, 8f, 6f, hull, emissive = flashEm)
+                drawPyramid3D(c, vw, vh, bx + 2f, by + 14.5f + bob * 1.4f, 17.5f, 5f, -6.5f, 5f, cyan, emissive = 0.94f)
+            }
+            BossKind.CRYSTAL_WYRM -> {
+                val body = col(0xFF48D8FF.toInt())
+                val spine = col(0xFFD478FF.toInt())
+                val eye = col(0xFFFFE848.toInt())
+                // Tail segments back-to-front then horned head
+                for (s in 4 downTo 1) {
+                    val sy = by + 15f + sin(elapsed * 4.2f - s * 0.9f) * 5.0f
+                    val sz = 12f - s * 1.5f
+                    val sx = bx - 8f + s * 10.5f
+                    drawBox3D(c, vw, vh, sx, sy, cos(elapsed * 3.2f - s) * 2.2f, 9.8f, sz, sz, body, emissive = max(0.28f, flashEm), bevelHighlight = true)
+                    drawPyramid3D(c, vw, vh, sx, sy + sz * 0.5f, 0f, 4.4f, 6.2f, 4.4f, spine, emissive = 0.65f)
+                }
+                val hy = by + 16f + sin(elapsed * 4.2f) * 3.5f
+                drawPyramid3D(c, vw, vh, bx - 6f, hy + 6.5f, -4.5f, 4.2f, 8.2f, 4.2f, spine, emissive = 0.68f)
+                drawBox3D(c, vw, vh, bx - 10f, hy, 0f, 15.5f, 12.5f, 13.5f, body, emissive = max(0.32f, flashEm), bevelHighlight = true)
+                drawBox3D(c, vw, vh, bx - 18.2f, hy + 1.5f, -3.8f, 2.0f, 3.2f, 3.0f, eye, emissive = 0.96f)
+                drawBox3D(c, vw, vh, bx - 18.2f, hy + 1.5f, 3.8f, 2.0f, 3.2f, 3.0f, eye, emissive = 0.96f)
+                drawPyramid3D(c, vw, vh, bx - 6f, hy + 6.5f, 4.5f, 4.2f, 8.2f, 4.2f, spine, emissive = 0.68f)
+            }
+            BossKind.FROST_KRAMPUS -> {
+                val fur = col(0xFF34385C.toInt())
+                val coat = col(0xFFB82438.toInt())
+                val frost = col(0xFF88EEFF.toInt())
+                val horn = col(0xFFE8E4D8.toInt())
+                drawBox3D(c, vw, vh, bx, by + 24f + bob, -12.8f, 9.5f, 8f, 6.8f, frost, emissive = 0.42f, bevelHighlight = true)
+                drawPyramid3D(c, vw, vh, bx - 2f, by + 36f + bob, -7.2f, 5.0f, 10.5f, 5.0f, horn, emissive = 0.12f)
+                drawBox3D(c, vw, vh, bx, by + 16f + bob, 0f, 23f, 22f, 19.5f, coat, emissive = flashEm, bevelHighlight = true)
+                drawBox3D(c, vw, vh, bx, by + 30f + bob, 0f, 16.5f, 12.5f, 15.5f, fur, emissive = flashEm, bevelHighlight = true)
+                drawBox3D(c, vw, vh, bx - 8.8f, by + 31f + bob, -3.6f, 2.0f, 3.0f, 3.0f, frost, emissive = 0.96f)
+                drawBox3D(c, vw, vh, bx - 8.8f, by + 31f + bob, 3.6f, 2.0f, 3.0f, 3.0f, frost, emissive = 0.96f)
+                drawPyramid3D(c, vw, vh, bx - 2f, by + 36f + bob, 7.2f, 5.0f, 10.5f, 5.0f, horn, emissive = 0.12f)
+                drawBox3D(c, vw, vh, bx, by + 24f + bob, 12.8f, 9.5f, 8f, 6.8f, frost, emissive = 0.42f, bevelHighlight = true)
+            }
+            BossKind.ABYSS_KRAKEN -> {
+                val mantle = col(0xFF1C7898.toInt())
+                val glow = col(0xFF48F8D8.toInt())
+                val eye = col(0xFFFFE048.toInt())
+                // Back 2 waving tentacles
+                for (t in 0..1) {
+                    val tz = (t - 1.5f) * 7.5f
+                    for (seg in 0 until 3) {
+                        val wave = sin(elapsed * 5.2f + t * 1.4f + seg * 0.9f) * 3.8f
+                        drawBox3D(c, vw, vh, bx - 5f + wave, by + 12f - seg * 5.0f + bob, tz, 5.2f - seg * 0.8f, 5.8f, 4.8f - seg * 0.7f, if (seg == 2) glow else mantle, emissive = if (seg == 2) 0.68f else flashEm)
+                    }
+                }
+                drawBox3D(c, vw, vh, bx, by + 24f + bob, 0f, 23f, 17.5f, 21f, mantle, emissive = flashEm, bevelHighlight = true)
+                drawPyramid3D(c, vw, vh, bx + 2.5f, by + 32.5f + bob, 0f, 19.5f, 12f, 17.5f, shadeColor(mantle, 1.12f), emissive = flashEm)
+                drawBox3D(c, vw, vh, bx - 12.2f, by + 22f + bob, -5.2f, 2.2f, 4.2f, 4.2f, eye, emissive = 0.96f)
+                drawBox3D(c, vw, vh, bx - 12.2f, by + 22f + bob, 5.2f, 2.2f, 4.2f, 4.2f, eye, emissive = 0.96f)
+                // Front 2 waving tentacles
+                for (t in 2..3) {
+                    val tz = (t - 1.5f) * 7.5f
+                    for (seg in 0 until 3) {
+                        val wave = sin(elapsed * 5.2f + t * 1.4f + seg * 0.9f) * 3.8f
+                        drawBox3D(c, vw, vh, bx - 5f + wave, by + 12f - seg * 5.0f + bob, tz, 5.2f - seg * 0.8f, 5.8f, 4.8f - seg * 0.7f, if (seg == 2) glow else mantle, emissive = if (seg == 2) 0.68f else flashEm)
+                    }
+                }
+            }
+            BossKind.CHRONO_AUTOMATON -> {
+                val brass = col(0xFFC88C34.toInt())
+                val gold = col(0xFFFFE062.toInt())
+                val core = col(0xFF48F4FF.toInt())
+                val pist = sin(elapsed * 6f) * 4.0f
+                val gearPulse = 20f + sin(elapsed * 5f) * 2.5f
+                drawBox3D(c, vw, vh, bx - 10f + pist, by + 15f, -14.8f, 13.5f, 6.2f, 6.2f, gold, emissive = flashEm, bevelHighlight = true)
+                drawBox3D(c, vw, vh, bx + 13.5f, by + 21f, 0f, 3.6f, gearPulse, gearPulse, gold, emissive = 0.35f)
+                drawBox3D(c, vw, vh, bx, by + 17f, 0f, 23f, 23.5f, 21f, brass, emissive = flashEm, bevelHighlight = true)
+                drawBox3D(c, vw, vh, bx, by + 31.5f, 0f, 15.5f, 10f, 15.5f, shadeColor(brass, 1.08f), emissive = flashEm, bevelHighlight = true)
+                drawBox3D(c, vw, vh, bx - 12.2f, by + 18f, 0f, 2.4f, 8.2f, 8.2f, core, emissive = 0.96f)
+                drawBox3D(c, vw, vh, bx - 8.2f, by + 31.5f, 0f, 2.0f, 3.2f, 10.5f, core, emissive = 0.95f)
+                drawBox3D(c, vw, vh, bx - 10f - pist, by + 15f, 14.8f, 13.5f, 6.2f, 6.2f, gold, emissive = flashEm, bevelHighlight = true)
+            }
+            BossKind.OMEGA_ECLIPSE -> {
+                val voidCol = col(0xFF1C103A.toInt())
+                val magenta = col(0xFFFF32B8.toInt())
+                val solar = col(0xFFFFE454.toInt())
+                val sc = 1.0f + max(0, omegaPhase - 1) * 0.08f
+                val cy = by + height * 0.52f + bob
+                val wingLift = sin(elapsed * 5.5f) * 3.8f
+                // Far cosmic wings (-Z)
+                drawBox3D(c, vw, vh, bx + 6f, cy + 6f + wingLift, -17f * sc, 13.5f * sc, 5.0f, 13.5f * sc, magenta, emissive = 0.92f)
+                drawBox3D(c, vw, vh, bx + 10f, cy - 3f - wingLift, -15f * sc, 10.5f * sc, 4.0f, 10.5f * sc, solar, emissive = 0.88f)
+                // Void body + radiant eclipse core + crowned head
+                drawBox3D(c, vw, vh, bx, cy, 0f, 23f * sc, 25f * sc, 21f * sc, voidCol, emissive = flashEm, bevelHighlight = true)
+                drawBox3D(c, vw, vh, bx - 12.2f * sc, cy + 2f, 0f, 3.2f, 10.5f * sc, 10.5f * sc, solar, emissive = 0.98f)
+                drawBox3D(c, vw, vh, bx, cy + 16.5f * sc, 0f, 14.5f * sc, 10.5f * sc, 14.5f * sc, shadeColor(voidCol, 1.2f), emissive = flashEm)
+                drawBox3D(c, vw, vh, bx - 7.8f * sc, cy + 16.5f * sc, 0f, 2.2f, 3.6f, 10.5f * sc, magenta, emissive = 0.98f)
+                drawPyramid3D(c, vw, vh, bx, cy + 22f * sc, -4.4f, 4.0f, 8.0f, 4.0f, solar, emissive = 0.92f)
+                drawPyramid3D(c, vw, vh, bx, cy + 22f * sc, 0f, 4.8f, 10.0f, 4.8f, solar, emissive = 0.96f)
+                drawPyramid3D(c, vw, vh, bx, cy + 22f * sc, 4.4f, 4.0f, 8.0f, 4.0f, solar, emissive = 0.92f)
+                // Near cosmic wings (+Z)
+                drawBox3D(c, vw, vh, bx + 6f, cy + 6f + wingLift, 17f * sc, 13.5f * sc, 5.0f, 13.5f * sc, magenta, emissive = 0.92f)
+                drawBox3D(c, vw, vh, bx + 10f, cy - 3f - wingLift, 15f * sc, 10.5f * sc, 4.0f, 10.5f * sc, solar, emissive = 0.88f)
+            }
+        }
+    }
+
+    /**
+     * Adorable articulated 3D Voxel Pet Companions (all 6 Pets: Fox, Owl, Dragon, Reindeer, Cyber Cat, Phoenix).
+     */
+    private fun drawPet3DModel(
+        c: Canvas,
+        vw: Float,
+        vh: Float,
+        pet: PetId,
+        px: Float,
+        py: Float,
+        pz: Float,
+        elapsed: Float,
+    ) {
+        val flap = sin(elapsed * 14f) * 2.4f
+        when (pet) {
+            PetId.FOX -> {
+                val fur = 0xFFF47824.toInt()
+                val cream = 0xFFFFF4E4.toInt()
+                val wag = sin(elapsed * 10f) * 1.4f
+                drawBox3D(c, vw, vh, px - 6.6f, py + 6.0f, pz + wag * 0.4f, 6.0f, 3.4f, 3.4f, fur)
+                drawBox3D(c, vw, vh, px - 9.2f, py + 7.0f, pz + wag * 0.6f, 3.0f, 3.0f, 3.0f, cream, emissive = 0.12f)
+                drawBox3D(c, vw, vh, px, py + 4.5f, pz, 9.8f, 5.4f, 6.0f, fur, bevelHighlight = true)
+                drawBox3D(c, vw, vh, px + 5.0f, py + 7.2f, pz, 6.0f, 5.4f, 5.6f, fur, bevelHighlight = true)
+                drawBox3D(c, vw, vh, px + 8.2f, py + 6.2f, pz, 2.8f, 2.4f, 3.2f, cream)
+                drawPyramid3D(c, vw, vh, px + 4.4f, py + 9.8f, pz - 1.8f, 2.4f, 3.2f, 2.4f, fur)
+                drawPyramid3D(c, vw, vh, px + 4.4f, py + 9.8f, pz + 1.8f, 2.4f, 3.2f, 2.4f, fur)
+            }
+            PetId.OWL -> {
+                val brown = 0xFF8C5C38.toInt()
+                val belly = 0xFFF2DFC4.toInt()
+                val eye = 0xFFFFE448.toInt()
+                drawBox3D(c, vw, vh, px - 0.5f, py + 6.5f + flap, pz - 5.4f, 5.2f, 1.6f, 5.0f, brown)
+                drawBox3D(c, vw, vh, px, py + 6.0f, pz, 8.0f, 9.0f, 7.4f, brown, bevelHighlight = true)
+                drawBox3D(c, vw, vh, px + 3.7f, py + 5.2f, pz, 1.4f, 5.4f, 5.0f, belly)
+                drawBox3D(c, vw, vh, px + 4.1f, py + 8.1f, pz - 1.8f, 1.4f, 2.4f, 2.4f, eye, emissive = 0.74f)
+                drawBox3D(c, vw, vh, px + 4.1f, py + 8.1f, pz + 1.8f, 1.4f, 2.4f, 2.4f, eye, emissive = 0.74f)
+                drawBox3D(c, vw, vh, px - 0.5f, py + 6.5f + flap, pz + 5.4f, 5.2f, 1.6f, 5.0f, brown)
+            }
+            PetId.DRAGON -> {
+                val scale = 0xFF28B868.toInt()
+                val gold = 0xFFFFE058.toInt()
+                val flame = 0xFFFF5418.toInt()
+                drawBox3D(c, vw, vh, px, py + 7.4f + flap, pz - 5.8f, 6.0f, 1.5f, 6.4f, flame, emissive = 0.48f)
+                drawBox3D(c, vw, vh, px - 7.2f, py + 5.4f, pz, 4.4f, 2.4f, 2.4f, flame, emissive = 0.90f)
+                drawBox3D(c, vw, vh, px, py + 5.4f, pz, 10.2f, 5.6f, 6.0f, scale, emissive = 0.14f, bevelHighlight = true)
+                drawBox3D(c, vw, vh, px + 5.6f, py + 7.4f, pz, 5.6f, 5.0f, 5.0f, scale, emissive = 0.16f)
+                drawPyramid3D(c, vw, vh, px + 4.6f, py + 9.8f, pz - 1.6f, 2.0f, 3.2f, 2.0f, gold, emissive = 0.35f)
+                drawPyramid3D(c, vw, vh, px + 4.6f, py + 9.8f, pz + 1.6f, 2.0f, 3.2f, 2.0f, gold, emissive = 0.35f)
+                drawBox3D(c, vw, vh, px, py + 7.4f + flap, pz + 5.8f, 6.0f, 1.5f, 6.4f, flame, emissive = 0.48f)
+            }
+            PetId.REINDEER -> {
+                val brown = 0xFF9C5E34.toInt()
+                val antler = 0xFFE6D0A4.toInt()
+                val nose = 0xFFFF2438.toInt()
+                drawBox3D(c, vw, vh, px + 4.2f, py + 12.6f, pz - 2.1f, 1.6f, 4.6f, 1.6f, antler)
+                drawBox3D(c, vw, vh, px, py + 5.2f, pz, 10.2f, 5.8f, 6.0f, brown, bevelHighlight = true)
+                drawBox3D(c, vw, vh, px + 5.2f, py + 8.4f, pz, 5.6f, 5.4f, 5.2f, brown, bevelHighlight = true)
+                drawBox3D(c, vw, vh, px + 8.6f, py + 7.8f, pz, 2.4f, 2.4f, 2.4f, nose, emissive = 0.96f)
+                drawBox3D(c, vw, vh, px + 4.2f, py + 12.6f, pz + 2.1f, 1.6f, 4.6f, 1.6f, antler)
+            }
+            PetId.CYBER_CAT -> {
+                val body = 0xFF1E2648.toInt()
+                val cyan = 0xFF00F5FF.toInt()
+                val pink = 0xFFFF38B8.toInt()
+                drawBox3D(c, vw, vh, px - 6.6f, py + 6.4f, pz, 5.2f, 1.6f, 1.6f, cyan, emissive = 0.90f)
+                drawBox3D(c, vw, vh, px, py + 4.5f, pz, 9.6f, 5.0f, 5.8f, body, emissive = 0.12f, bevelHighlight = true)
+                drawBox3D(c, vw, vh, px + 4.8f, py + 7.2f, pz, 5.8f, 5.2f, 5.6f, body, emissive = 0.12f)
+                drawBox3D(c, vw, vh, px + 7.9f, py + 7.4f, pz, 1.4f, 2.2f, 4.4f, cyan, emissive = 0.96f)
+                drawPyramid3D(c, vw, vh, px + 4.4f, py + 9.8f, pz - 1.8f, 2.2f, 3.0f, 2.2f, pink, emissive = 0.85f)
+                drawPyramid3D(c, vw, vh, px + 4.4f, py + 9.8f, pz + 1.8f, 2.2f, 3.0f, 2.2f, pink, emissive = 0.85f)
+            }
+            PetId.PHOENIX -> {
+                val crimson = 0xFFFF3828.toInt()
+                val gold = 0xFFFFE448.toInt()
+                drawBox3D(c, vw, vh, px, py + 7.2f + flap, pz - 6.6f, 7.4f, 1.6f, 8.0f, gold, emissive = 0.92f)
+                drawBox3D(c, vw, vh, px - 7.8f, py + 5.8f, pz, 7.0f, 2.2f, 3.4f, gold, emissive = 0.88f)
+                drawBox3D(c, vw, vh, px, py + 6.0f, pz, 10.2f, 5.4f, 5.8f, crimson, emissive = 0.65f, bevelHighlight = true)
+                drawBox3D(c, vw, vh, px + 5.3f, py + 7.8f, pz, 5.0f, 4.6f, 4.6f, gold, emissive = 0.82f)
+                drawBox3D(c, vw, vh, px, py + 7.2f + flap, pz + 6.6f, 7.4f, 1.6f, 8.0f, gold, emissive = 0.92f)
+            }
+            PetId.NONE -> Unit
+        }
+    }
+
+    /**
+     * Sculpted rotating 3D voxel Power-Up icons (Shield, Heart, Horseshoe Magnet, Gift, Double Score, Slow-Mo, Turbo Dash).
+     */
+    private fun drawPickup3DModel(
+        c: Canvas,
+        vw: Float,
+        vh: Float,
+        type: CollectibleType,
+        cx: Float,
+        cy: Float,
+        spin: Float,
+    ) {
+        val wFactor = max(0.38f, abs(cos(spin)))
+        when (type) {
+            CollectibleType.SHIELD -> {
+                drawBox3D(c, vw, vh, cx, cy, 0f, 10.2f * wFactor, 10.4f, 3.8f, 0xFF38E4FF.toInt(), emissive = 0.58f, bevelHighlight = true)
+                drawBox3D(c, vw, vh, cx, cy, 0.5f, 5.2f * wFactor, 5.4f, 4.4f, 0xFFD8FCFF.toInt(), emissive = 0.92f)
+            }
+            CollectibleType.HEART -> {
+                val red = 0xFFFF2E58.toInt()
+                val off = 2.6f * wFactor
+                drawBox3D(c, vw, vh, cx - off, cy + 2.2f, 0f, 4.8f * wFactor + 1.2f, 4.8f, 4.6f, red, emissive = 0.45f, bevelHighlight = true)
+                drawBox3D(c, vw, vh, cx + off, cy + 2.2f, 0f, 4.8f * wFactor + 1.2f, 4.8f, 4.6f, red, emissive = 0.45f, bevelHighlight = true)
+                drawBox3D(c, vw, vh, cx, cy - 1.0f, 0f, 6.2f * wFactor + 1.6f, 4.4f, 4.4f, red, emissive = 0.45f)
+                drawPyramid3D(c, vw, vh, cx, cy - 3.0f, 0f, 5.4f * wFactor + 1.2f, -4.4f, 4.4f, 0xFFFF88A8.toInt(), emissive = 0.56f)
+            }
+            CollectibleType.MAGNET -> {
+                val red = 0xFFF2384C.toInt()
+                val silver = 0xFFE2F0FF.toInt()
+                val off = 3.4f * wFactor
+                drawBox3D(c, vw, vh, cx, cy + 3.6f, 0f, 9.4f * wFactor + 1.4f, 3.0f, 3.6f, red, emissive = 0.45f, bevelHighlight = true)
+                drawBox3D(c, vw, vh, cx - off, cy - 0.5f, 0f, 2.8f, 5.8f, 3.6f, red, emissive = 0.45f)
+                drawBox3D(c, vw, vh, cx + off, cy - 0.5f, 0f, 2.8f, 5.8f, 3.6f, red, emissive = 0.45f)
+                drawBox3D(c, vw, vh, cx - off, cy - 4.2f, 0f, 3.0f, 2.4f, 3.8f, silver, emissive = 0.72f)
+                drawBox3D(c, vw, vh, cx + off, cy - 4.2f, 0f, 3.0f, 2.4f, 3.8f, silver, emissive = 0.72f)
+            }
+            CollectibleType.GIFT -> {
+                val w = 9.8f * (0.72f + 0.28f * wFactor)
+                drawBox3D(c, vw, vh, cx, cy, 0f, w, 9.4f, 9.6f, 0xFFEA3452.toInt(), emissive = 0.26f, bevelHighlight = true)
+                drawBox3D(c, vw, vh, cx, cy, 0f, w + 0.6f, 2.2f, 10.2f, 0xFFFFD838.toInt(), emissive = 0.55f)
+                drawBox3D(c, vw, vh, cx, cy, 0f, 2.4f, 9.9f, 10.2f, 0xFFFFD838.toInt(), emissive = 0.55f)
+                drawBox3D(c, vw, vh, cx, cy + 5.6f, 0f, 5.0f, 2.2f, 3.0f, 0xFFFFEC6C.toInt(), emissive = 0.72f)
+            }
+            CollectibleType.DOUBLE_SCORE -> {
+                drawBox3D(c, vw, vh, cx, cy, 0f, 8.2f * wFactor + 1.5f, 8.2f, 4.2f, 0xFFFFDC34.toInt(), emissive = 0.76f, bevelHighlight = true)
+                drawBox3D(c, vw, vh, cx, cy, 0.5f, 4.8f * wFactor + 1.2f, 4.8f, 4.8f, 0xFFFFF496.toInt(), emissive = 0.90f)
+            }
+            CollectibleType.SLOW_MO -> {
+                drawBox3D(c, vw, vh, cx, cy + 4.8f, 0f, 8.0f, 1.8f, 7.6f, 0xFFFFD648.toInt(), emissive = 0.45f, bevelHighlight = true)
+                drawBox3D(c, vw, vh, cx, cy - 4.8f, 0f, 8.0f, 1.8f, 7.6f, 0xFFFFD648.toInt(), emissive = 0.45f, bevelHighlight = true)
+                drawPyramid3D(c, vw, vh, cx, cy + 4.0f, 0f, 6.2f, -4.4f, 6.0f, 0xFF74F2FF.toInt(), emissive = 0.78f)
+                drawPyramid3D(c, vw, vh, cx, cy - 4.0f, 0f, 6.2f, 4.4f, 6.0f, 0xFF74F2FF.toInt(), emissive = 0.78f)
+            }
+            CollectibleType.TURBO_DASH -> {
+                drawBox3D(c, vw, vh, cx + 1.4f, cy + 2.8f, 0f, 4.4f, 6.0f, 3.6f, 0xFFFFE038.toInt(), emissive = 0.88f, bevelHighlight = true)
+                drawBox3D(c, vw, vh, cx - 1.4f, cy - 2.8f, 0f, 4.4f, 6.0f, 3.6f, 0xFFFFB828.toInt(), emissive = 0.92f)
+            }
+            CollectibleType.COIN, CollectibleType.STAR_COIN -> Unit
         }
     }
 

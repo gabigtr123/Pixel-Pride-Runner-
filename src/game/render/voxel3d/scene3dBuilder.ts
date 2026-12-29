@@ -1,64 +1,7 @@
 import { BIOMES, GROUND_Y, MAX_PARTICLES } from '../../constants';
 import { buildCustomSpriteSet } from '../../creator';
-import {
-  BOSS_AUTOMATON_PALETTE,
-  BOSS_AUTOMATON_SPRITE,
-  BOSS_BEETLE_PALETTE,
-  BOSS_BEETLE_SPRITE,
-  BOSS_DRONE_PALETTE,
-  BOSS_DRONE_SPRITE,
-  BOSS_GOLEM_PALETTE,
-  BOSS_GOLEM_SPRITE,
-  BOSS_KRAKEN_PALETTE,
-  BOSS_KRAKEN_SPRITE,
-  BOSS_KRAMPUS_PALETTE,
-  BOSS_KRAMPUS_SPRITE,
-  BOSS_OMEGA_PALETTE,
-  BOSS_OMEGA_SPRITE,
-  BOSS_WYRM_PALETTE,
-  BOSS_WYRM_SPRITE,
-  CHARACTER_SPRITES,
-  DOUBLE_STAR_PALETTE,
-  DOUBLE_STAR_SPRITE,
-  GIFT_PALETTE,
-  GIFT_SPRITE,
-  HEART_PALETTE,
-  HEART_SPRITE,
-  HOPPER_CROUCH,
-  HOPPER_IDLE,
-  HOPPER_PALETTE,
-  MAGNET_PALETTE,
-  MAGNET_SPRITE,
-  PET_CYBER_CAT_PALETTE,
-  PET_CYBER_CAT_SPRITE,
-  PET_DRAGON_PALETTE,
-  PET_DRAGON_SPRITE,
-  PET_FOX_PALETTE,
-  PET_FOX_SPRITE,
-  PET_OWL_PALETTE,
-  PET_OWL_SPRITE,
-  PET_PHOENIX_PALETTE,
-  PET_PHOENIX_SPRITE,
-  PET_REINDEER_PALETTE,
-  PET_REINDEER_SPRITE,
-  SHIELD_PALETTE,
-  SHIELD_SPRITE,
-  SLOWMO_PALETTE,
-  SLOWMO_SPRITE,
-  SWOOPER_DOWN,
-  SWOOPER_PALETTE,
-  SWOOPER_UP,
-  TURBO_DASH_PALETTE,
-  TURBO_DASH_SPRITE,
-  XMAS_HOPPER_CROUCH,
-  XMAS_HOPPER_IDLE,
-  XMAS_HOPPER_PALETTE,
-  XMAS_SWOOPER_DOWN,
-  XMAS_SWOOPER_PALETTE,
-  XMAS_SWOOPER_UP,
-  type PixelGrid,
-} from '../../sprites';
-import type { BiomePalette, BossKind, GameState } from '../../types';
+import { CHARACTER_SPRITES } from '../../sprites';
+import type { BiomePalette, GameState } from '../../types';
 import { getSmoothWorldScroll } from '../backdropRenderer';
 import {
   mixRgb,
@@ -70,14 +13,12 @@ import {
   type RGB,
 } from './math3d';
 import {
-  BOSS_VOXEL_PROFILE,
-  buildVoxelSpriteModel,
-  HAZARD_VOXEL_PROFILE,
-  HERO_VOXEL_PROFILE,
-  PET_VOXEL_PROFILE,
-  PICKUP_VOXEL_PROFILE,
-  type VoxelExtrudeProfile,
-} from './voxelizer';
+  emitBoss3DModel,
+  emitEnemy3DModel,
+  emitHero3DModel,
+  emitPet3DModel,
+  emitPickup3DModel,
+} from './models3d';
 import type { Sky3DParams, VoxelBatchWriter } from './webgl3dRenderer';
 
 export interface Scene3DFlags {
@@ -96,44 +37,6 @@ const PLASTIC_PALETTE: ReadonlyArray<RGB> = [
   parseHexRgb('#F47818'), // Bright Orange
   parseHexRgb('#F2F5FA'), // Crisp White
 ];
-
-const NEON_HOPPER_PALETTE: Record<string, string> = {
-  K: '#0A051E',
-  G: '#00F5FF',
-  g: '#0088C8',
-  L: '#B8FFFF',
-  W: '#FFFFFF',
-  R: '#FF2E97',
-  Y: '#FFE848',
-};
-
-const NEON_SWOOPER_PALETTE: Record<string, string> = {
-  K: '#0A051E',
-  P: '#C838FF',
-  p: '#5C14A8',
-  L: '#FF6CE6',
-  E: '#00F5FF',
-  R: '#FF2E97',
-};
-
-const PLASTIC_HOPPER_PALETTE: Record<string, string> = {
-  K: '#142038',
-  G: '#24C448',
-  g: '#189634',
-  L: '#78F48C',
-  W: '#FFFFFF',
-  R: '#E82C2C',
-  Y: '#F8C818',
-};
-
-const PLASTIC_SWOOPER_PALETTE: Record<string, string> = {
-  K: '#142038',
-  P: '#1E6CE0',
-  p: '#1248A0',
-  L: '#68B4FF',
-  E: '#F8C818',
-  R: '#E82C2C',
-};
 
 const GHOST_HOLO_PALETTE: Record<string, string> = {
   K: '#0E4878',
@@ -163,46 +66,6 @@ function hashInt(n: number): number {
   x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
   x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
   return ((x ^ (x >>> 16)) >>> 0) / 4294967295;
-}
-
-function getBossVisual(kind: BossKind): { grid: PixelGrid; palette: Record<string, string> } {
-  switch (kind) {
-    case 'golem':
-      return { grid: BOSS_GOLEM_SPRITE, palette: BOSS_GOLEM_PALETTE };
-    case 'drone':
-      return { grid: BOSS_DRONE_SPRITE, palette: BOSS_DRONE_PALETTE };
-    case 'wyrm':
-      return { grid: BOSS_WYRM_SPRITE, palette: BOSS_WYRM_PALETTE };
-    case 'krampus':
-      return { grid: BOSS_KRAMPUS_SPRITE, palette: BOSS_KRAMPUS_PALETTE };
-    case 'kraken':
-      return { grid: BOSS_KRAKEN_SPRITE, palette: BOSS_KRAKEN_PALETTE };
-    case 'automaton':
-      return { grid: BOSS_AUTOMATON_SPRITE, palette: BOSS_AUTOMATON_PALETTE };
-    case 'omega':
-      return { grid: BOSS_OMEGA_SPRITE, palette: BOSS_OMEGA_PALETTE };
-    default:
-      return { grid: BOSS_BEETLE_SPRITE, palette: BOSS_BEETLE_PALETTE };
-  }
-}
-
-function getPetVisual(petId: GameState['petId']): { grid: PixelGrid; palette: Record<string, string> } | null {
-  switch (petId) {
-    case 'fox':
-      return { grid: PET_FOX_SPRITE, palette: PET_FOX_PALETTE };
-    case 'owl':
-      return { grid: PET_OWL_SPRITE, palette: PET_OWL_PALETTE };
-    case 'dragon':
-      return { grid: PET_DRAGON_SPRITE, palette: PET_DRAGON_PALETTE };
-    case 'reindeer':
-      return { grid: PET_REINDEER_SPRITE, palette: PET_REINDEER_PALETTE };
-    case 'cyberCat':
-      return { grid: PET_CYBER_CAT_SPRITE, palette: PET_CYBER_CAT_PALETTE };
-    case 'phoenix':
-      return { grid: PET_PHOENIX_SPRITE, palette: PET_PHOENIX_PALETTE };
-    default:
-      return null;
-  }
 }
 
 /**
@@ -442,74 +305,6 @@ export function computeSky3DParams(
     chromaticFlash: Math.max(0, Math.min(1, state.camera.chromaticFlash)),
     waterShimmer,
   };
-}
-
-/**
- * Emits a cached sculpted 3D voxel sprite model into the batch at world position (baseX, baseY, baseZ),
- * using flat scalar parameters for zero per-call heap allocations.
- */
-function emitVoxelSprite(
-  batch: VoxelBatchWriter,
-  grid: PixelGrid,
-  palette: Record<string, string>,
-  profile: VoxelExtrudeProfile,
-  baseX: number,
-  baseY: number,
-  baseZ: number,
-  pixelScaleX: number,
-  pixelScaleY: number,
-  depthScale: number,
-  rotY = 0,
-  rotZ = 0,
-  whiteFlash = false,
-  emissiveBoost = 0,
-  glossBoost = 0,
-): void {
-  const model = buildVoxelSpriteModel(grid, palette, profile);
-  const halfW = model.width * 0.5;
-
-  const cosZ = rotZ !== 0 ? Math.cos(rotZ) : 1;
-  const sinZ = rotZ !== 0 ? Math.sin(rotZ) : 0;
-  const cosY = rotY !== 0 ? Math.cos(rotY) : 1;
-  const sinY = rotY !== 0 ? Math.sin(rotY) : 0;
-  const pivotY = model.height * pixelScaleY * 0.45;
-
-  const spans = model.spans;
-  for (let i = 0; i < spans.length; i++) {
-    const s = spans[i];
-    const lx = (s.cx - halfW) * pixelScaleX;
-    const ly = s.cy * pixelScaleY - pivotY;
-    const lz = s.cz * depthScale;
-
-    // Rotate local span center around Z (tilt/ko) then Y (spin)
-    const rx = lx * cosZ - ly * sinZ;
-    const ry = lx * sinZ + ly * cosZ;
-    const fx = rx * cosY + lz * sinY;
-    const fz = -rx * sinY + lz * cosY;
-
-    const r = whiteFlash ? 1.0 : s.r;
-    const g = whiteFlash ? 1.0 : s.g;
-    const b = whiteFlash ? 1.0 : s.b;
-    const em = whiteFlash ? 0.92 : Math.min(1, s.emissive + emissiveBoost);
-    const gl = Math.min(0.95, s.gloss + glossBoost);
-
-    batch.addBox(
-      baseX + fx,
-      baseY + pivotY + ry,
-      baseZ + fz,
-      s.sx * pixelScaleX * 1.01,
-      s.sy * pixelScaleY * 1.01,
-      s.sz * depthScale,
-      r,
-      g,
-      b,
-      em,
-      gl,
-      rotY,
-      rotZ,
-      0,
-    );
-  }
 }
 
 /**
@@ -1119,45 +914,7 @@ function emitPickups(
       batch.addPrism(cx, cy, 0, 14.0, 3.6, 14.0, 1.0, 0.88, 0.18, 0.68, 0.96, spin * 1.1, 0, Math.PI * 0.5);
       batch.addBox(cx, cy, 0, 6.2, 6.2, 5.0, 1.0, 1.0, 0.82, 0.92, 0.98, spin * 1.1, Math.PI * 0.25);
     } else {
-      let grid: PixelGrid = SHIELD_SPRITE;
-      let palette: Record<string, string> = SHIELD_PALETTE;
-      if (pk.kind === 'gift') {
-        grid = GIFT_SPRITE;
-        palette = GIFT_PALETTE;
-      } else if (pk.kind === 'heart') {
-        grid = HEART_SPRITE;
-        palette = HEART_PALETTE;
-      } else if (pk.kind === 'magnet') {
-        grid = MAGNET_SPRITE;
-        palette = MAGNET_PALETTE;
-      } else if (pk.kind === 'doubleScore') {
-        grid = DOUBLE_STAR_SPRITE;
-        palette = DOUBLE_STAR_PALETTE;
-      } else if (pk.kind === 'slowMo') {
-        grid = SLOWMO_SPRITE;
-        palette = SLOWMO_PALETTE;
-      } else if (pk.kind === 'turboDash') {
-        grid = TURBO_DASH_SPRITE;
-        palette = TURBO_DASH_PALETTE;
-      }
-      const scale = pk.kind === 'gift' ? 1.05 : 1.0;
-      emitVoxelSprite(
-        batch,
-        grid,
-        palette,
-        PICKUP_VOXEL_PROFILE,
-        cx,
-        cy - pk.height * 0.45,
-        0,
-        scale,
-        scale,
-        1.1,
-        spin * 0.75,
-        0,
-        false,
-        0.24,
-        0,
-      );
+      emitPickup3DModel(batch, pk.kind, cx, cy, spin * 0.85);
     }
   }
 }
@@ -1214,78 +971,28 @@ function emitHazards(
       }
     } else if (h.kind === 'hopper') {
       const crouch = !h.isActive && h.telegraphTimer > 0;
-      const grid = flags.christmasTheme
-        ? crouch
-          ? XMAS_HOPPER_CROUCH
-          : XMAS_HOPPER_IDLE
-        : crouch
-          ? HOPPER_CROUCH
-          : HOPPER_IDLE;
-      const pal = flags.neonTheme
-        ? NEON_HOPPER_PALETTE
-        : flags.christmasTheme
-          ? XMAS_HOPPER_PALETTE
-          : flags.plasticTheme
-            ? PLASTIC_HOPPER_PALETTE
-            : HOPPER_PALETTE;
-      const sx = crouch ? 1.15 : 1.0;
-      const sy = crouch ? 0.85 : 1.0;
       const telegraphBlink = crouch && Math.floor(state.elapsed * 18) % 2 === 0;
-      emitVoxelSprite(
-        batch,
-        grid,
-        pal,
-        HAZARD_VOXEL_PROFILE,
-        cx,
-        baseY,
-        0,
-        sx,
-        sy,
-        1.15,
-        0,
+      emitEnemy3DModel(batch, 'hopper', cx, baseY, state.elapsed, h.id, {
+        crouch,
+        stomped: h.stomped,
         koSpin,
-        h.hitFlash > 0 || telegraphBlink,
-        flags.neonTheme ? 0.3 : 0,
-        flags.plasticTheme ? 0.42 : 0,
-      );
-      if (flags.plasticTheme && !h.stomped) {
-        batch.addPrism(cx, baseY + h.height * sy + 0.8, 0, 4.0, 1.5, 4.0, 0.22, 0.82, 0.34, 0, 0.92);
-      }
+        whiteFlash: h.hitFlash > 0 || telegraphBlink,
+        neonTheme: flags.neonTheme,
+        christmasTheme: flags.christmasTheme,
+        plasticTheme: flags.plasticTheme,
+      });
     } else {
       // Swooper — do not render sprite prematurely during telegraph (overlay3dRenderer draws flashing '!' badge)
       if (h.telegraphTimer > 0 && !h.stomped) continue;
-      const wingUp = Math.floor(state.elapsed * 9 + h.id) % 2 === 0;
-      const grid = flags.christmasTheme
-        ? wingUp
-          ? XMAS_SWOOPER_UP
-          : XMAS_SWOOPER_DOWN
-        : wingUp
-          ? SWOOPER_UP
-          : SWOOPER_DOWN;
-      const pal = flags.neonTheme
-        ? NEON_SWOOPER_PALETTE
-        : flags.christmasTheme
-          ? XMAS_SWOOPER_PALETTE
-          : flags.plasticTheme
-            ? PLASTIC_SWOOPER_PALETTE
-            : SWOOPER_PALETTE;
-      emitVoxelSprite(
-        batch,
-        grid,
-        pal,
-        HAZARD_VOXEL_PROFILE,
-        cx,
-        baseY,
-        0,
-        1.05,
-        1.05,
-        1.15,
-        0,
-        koSpin + Math.sin(state.elapsed * 8 + h.id) * 0.12,
-        h.hitFlash > 0,
-        flags.neonTheme ? 0.35 : 0,
-        flags.plasticTheme ? 0.42 : 0,
-      );
+      emitEnemy3DModel(batch, 'swooper', cx, baseY, state.elapsed, h.id, {
+        crouch: false,
+        stomped: h.stomped,
+        koSpin,
+        whiteFlash: h.hitFlash > 0,
+        neonTheme: flags.neonTheme,
+        christmasTheme: flags.christmasTheme,
+        plasticTheme: flags.plasticTheme,
+      });
     }
   }
 }
@@ -1302,17 +1009,6 @@ function emitPlayerPetGhostAndBoss(
       : (CHARACTER_SPRITES[state.characterId === 'custom' ? 'stride' : state.characterId] ??
         CHARACTER_SPRITES.stride);
 
-  // Pick exact animation frame
-  let grid: PixelGrid;
-  if (p.isDucking) {
-    grid = heroSet.frames.duck;
-  } else if (!p.onGround) {
-    grid = heroSet.frames.jump;
-  } else {
-    const runIdx = Math.floor(p.runCycleDist * 0.11) % heroSet.frames.run.length;
-    grid = heroSet.frames.run[Math.abs(runIdx)];
-  }
-
   const blinkHide = p.invulnTimer > 0 && p.hurtAnimationTimer > 0 && Math.floor(state.elapsed * 18) % 2 === 1 && !p.koActive;
   const px = p.x + p.width * 0.5;
   const py = worldYFrom2D(p.y);
@@ -1322,27 +1018,29 @@ function emitPlayerPetGhostAndBoss(
   const rotZ = (p.koActive ? -p.koRot : -p.tiltAngle) + emoteSpin;
   const whiteFlash = p.hitFlashTimer > 0 || p.hurtAnimationTimer > 0.12;
   const heroH = (p.isDucking ? p.duckHeight : p.standHeight) * scaleY;
-  const pivotY = py + heroH * 0.45;
+  const bodyLean = p.isDucking ? -0.28 : p.onGround ? -0.08 : 0;
+  const effRotZ = rotZ + bodyLean;
+  const runBob = p.onGround && !p.isDucking ? Math.abs(Math.sin(p.runCycleDist * 0.145)) * 1.25 : 0;
+  const pivotY = py + (p.isDucking ? 8.2 : 11.9) * scaleY;
+  const headLocalY = (p.isDucking ? 11.6 : 14.3 + runBob) * scaleY;
 
   if (!blinkHide) {
-    // 1. Hero Sculpted 3D Voxel Figurine
-    emitVoxelSprite(
-      batch,
-      grid,
-      heroSet.palette,
-      HERO_VOXEL_PROFILE,
+    // 1. Hero Articulated 3D Voxel Figurine (zero 2D sprite-stacking!)
+    emitHero3DModel(batch, state.characterId, heroSet.palette, state.customCharacter, {
       px,
       py,
-      0,
+      pz: 0,
       scaleX,
       scaleY,
-      1.2,
-      0,
       rotZ,
+      runCycleDist: p.runCycleDist,
+      onGround: p.onGround,
+      isDucking: p.isDucking,
+      elapsed: state.elapsed,
       whiteFlash,
-      state.flowOverdriveTimer > 0 || p.turboDashTimer > 0 ? 0.22 : 0,
-      flags.plasticTheme ? 0.45 : 0,
-    );
+      emissiveBoost: state.flowOverdriveTimer > 0 || p.turboDashTimer > 0 ? 0.22 : 0,
+      glossBoost: flags.plasticTheme ? 0.45 : 0,
+    });
 
     // Plastic Brick minifigure head stud (only when no tall hat covers the head, rotated with hero!)
     const tallHat = state.hatId === 'crown' || state.hatId === 'wizard' || state.hatId === 'santa';
@@ -1353,7 +1051,7 @@ function emitPlayerPetGhostAndBoss(
         px,
         pivotY,
         0,
-        heroH * 0.55 + 1.0,
+        headLocalY + 1.0,
         0,
         4.6,
         1.8,
@@ -1363,7 +1061,7 @@ function emitPlayerPetGhostAndBoss(
         0.2,
         0,
         0.94,
-        rotZ,
+        effRotZ,
       );
     }
 
@@ -1390,25 +1088,24 @@ function emitPlayerPetGhostAndBoss(
       }
     }
 
-    // 3. 3D Hats locked to Hero head pivot (rotate cleanly with tilt & hide/tumble cleanly during KO!)
+    // 3. 3D Hats locked to Hero head pivot (rotate cleanly with lean, tilt & hide cleanly during KO!)
     if (!p.koActive) {
-      const headLocalY = heroH * 0.55 + 1.5;
       const crownFlashBoost = p.emoteTimer > 0 && p.activeEmote === 'crownFlash' ? 0.45 : 0;
       if (state.hatId === 'crown') {
-        addRotatedHeroPiece(batch, 'box', px, pivotY, 0, headLocalY, 0, 9.5, 3.0, 7.5, 1.0, 0.84, 0.16, 0.38 + crownFlashBoost, 0.92, rotZ);
-        addRotatedHeroPiece(batch, 'pyramid', px, pivotY, -3, headLocalY + 2.8, 0, 2.8, 3.2, 2.8, 1.0, 0.90, 0.25, 0.48 + crownFlashBoost, 0.95, rotZ);
-        addRotatedHeroPiece(batch, 'pyramid', px, pivotY, 0, headLocalY + 3.4, 0, 3.0, 4.0, 3.0, 1.0, 0.90, 0.25, 0.52 + crownFlashBoost, 0.95, rotZ);
-        addRotatedHeroPiece(batch, 'pyramid', px, pivotY, 3, headLocalY + 2.8, 0, 2.8, 3.2, 2.8, 1.0, 0.90, 0.25, 0.48 + crownFlashBoost, 0.95, rotZ);
+        addRotatedHeroPiece(batch, 'box', px, pivotY, 0, headLocalY + 1.2, 0, 9.5, 3.0, 7.5, 1.0, 0.84, 0.16, 0.38 + crownFlashBoost, 0.92, effRotZ);
+        addRotatedHeroPiece(batch, 'pyramid', px, pivotY, -3, headLocalY + 4.0, 0, 2.8, 3.2, 2.8, 1.0, 0.90, 0.25, 0.48 + crownFlashBoost, 0.95, effRotZ);
+        addRotatedHeroPiece(batch, 'pyramid', px, pivotY, 0, headLocalY + 4.6, 0, 3.0, 4.0, 3.0, 1.0, 0.90, 0.25, 0.52 + crownFlashBoost, 0.95, effRotZ);
+        addRotatedHeroPiece(batch, 'pyramid', px, pivotY, 3, headLocalY + 4.0, 0, 2.8, 3.2, 2.8, 1.0, 0.90, 0.25, 0.48 + crownFlashBoost, 0.95, effRotZ);
       } else if (state.hatId === 'wizard') {
-        addRotatedHeroPiece(batch, 'prism', px, pivotY, 0, headLocalY - 0.5, 0, 12.5, 1.6, 12.5, 0.32, 0.22, 0.78, 0.18, 0.4, rotZ);
-        addRotatedHeroPiece(batch, 'pyramid', px, pivotY, -0.8, headLocalY + 5.2, 0, 8.6, 10.5, 8.6, 0.38, 0.26, 0.88, 0.22, 0.45, rotZ);
+        addRotatedHeroPiece(batch, 'prism', px, pivotY, 0, headLocalY + 0.5, 0, 12.5, 1.6, 12.5, 0.32, 0.22, 0.78, 0.18, 0.4, effRotZ);
+        addRotatedHeroPiece(batch, 'pyramid', px, pivotY, -0.8, headLocalY + 6.2, 0, 8.6, 10.5, 8.6, 0.38, 0.26, 0.88, 0.22, 0.45, effRotZ);
       } else if (state.hatId === 'santa') {
-        addRotatedHeroPiece(batch, 'box', px, pivotY, 0, headLocalY, 0, 11.0, 2.2, 8.5, 0.96, 0.98, 1.0, 0.05, 0.45, rotZ);
-        addRotatedHeroPiece(batch, 'pyramid', px, pivotY, -1.2, headLocalY + 4.5, 0, 8.5, 8.0, 7.5, 0.90, 0.16, 0.24, 0.08, 0.35, rotZ);
-        addRotatedHeroPiece(batch, 'box', px, pivotY, -4.8, headLocalY + 7.2, 0, 3.0, 3.0, 3.0, 1.0, 1.0, 1.0, 0.22, 0.5, rotZ);
+        addRotatedHeroPiece(batch, 'box', px, pivotY, 0, headLocalY + 1.0, 0, 11.0, 2.2, 8.5, 0.96, 0.98, 1.0, 0.05, 0.45, effRotZ);
+        addRotatedHeroPiece(batch, 'pyramid', px, pivotY, -1.2, headLocalY + 5.5, 0, 8.5, 8.0, 7.5, 0.90, 0.16, 0.24, 0.08, 0.35, effRotZ);
+        addRotatedHeroPiece(batch, 'box', px, pivotY, -4.8, headLocalY + 8.2, 0, 3.0, 3.0, 3.0, 1.0, 1.0, 1.0, 0.22, 0.5, effRotZ);
       } else if (state.hatId === 'visor') {
-        // Seated flush across front of hero face (z = 1.6)
-        addRotatedHeroPiece(batch, 'box', px, pivotY, 2.2, headLocalY - 4.4, 1.6, 8.2, 2.5, 5.4, 0.0, 0.96, 1.0, 0.90, 0.95, rotZ);
+        // Seated flush across front of hero face
+        addRotatedHeroPiece(batch, 'box', px, pivotY, 4.6, headLocalY - 3.8, 0, 2.4, 2.6, 9.2, 0.0, 0.96, 1.0, 0.90, 0.95, effRotZ);
       } else if (state.hatId === 'halo') {
         const hover = Math.sin(state.elapsed * 6) * 1.2;
         for (let a = 0; a < 6; a++) {
@@ -1419,7 +1116,7 @@ function emitPlayerPetGhostAndBoss(
             px,
             pivotY,
             Math.cos(ang) * 5.8,
-            headLocalY + 4.8 + hover,
+            headLocalY + 5.4 + hover,
             Math.sin(ang) * 5.8,
             2.4,
             1.4,
@@ -1429,7 +1126,7 @@ function emitPlayerPetGhostAndBoss(
             0.45,
             0.95,
             0.95,
-            rotZ,
+            effRotZ,
           );
         }
       }
@@ -1522,82 +1219,51 @@ function emitPlayerPetGhostAndBoss(
     }
   }
 
-  // 10. 3D Voxel Pet Companion
-  const petVis = getPetVisual(state.petId);
-  if (petVis) {
-    const petBob = Math.sin(state.elapsed * 5.4) * 3.4;
-    emitVoxelSprite(
-      batch,
-      petVis.grid,
-      petVis.palette,
-      PET_VOXEL_PROFILE,
-      px - 22,
-      py + 20 + petBob,
-      -7.5,
-      1.05,
-      1.05,
-      1.1,
-      Math.sin(state.elapsed * 2.4) * 0.14,
-      0,
-      false,
-      0,
-      0,
-    );
+  // 10. Articulated 3D Voxel Pet Companion
+  if (state.petId !== 'none') {
+    const isGroundPet = state.petId === 'fox' || state.petId === 'cyberCat' || state.petId === 'reindeer';
+    const petY = isGroundPet
+      ? py + Math.abs(Math.sin(state.elapsed * 8.5)) * 2.8
+      : py + 18 + Math.sin(state.elapsed * 5.4) * 3.4;
+    emitPet3DModel(batch, state.petId, px - 22, petY, -7.5, state.elapsed);
   }
 
-  // 11. 3D Holographic Ghost Runner (racing alongside at z = -9.5!)
+  // 11. Articulated 3D Holographic Ghost Runner (racing alongside at z = -9.5!)
   if (state.phase === 'playing' && state.activeGhost && state.ghostState) {
     const gx = 76 + (state.ghostState.distanceMeters - state.distance) * 10;
     if (gx > -40 && gx < 520) {
       const gy = worldYFrom2D(state.ghostState.feetY);
-      const gGrid = state.ghostState.ducking
-        ? heroSet.frames.duck
-        : heroSet.frames.run[Math.floor(state.elapsed * 10) % heroSet.frames.run.length];
-      emitVoxelSprite(
-        batch,
-        gGrid,
-        GHOST_HOLO_PALETTE,
-        HERO_VOXEL_PROFILE,
-        gx,
-        gy,
-        -9.5,
-        1.0,
-        1.0,
-        1.0,
-        0,
-        0,
-        false,
-        0.65,
-        0,
-      );
+      const ghostHero = state.activeGhost.hero ?? state.characterId;
+      emitHero3DModel(batch, ghostHero, GHOST_HOLO_PALETTE, state.customCharacter, {
+        px: gx,
+        py: gy,
+        pz: -9.5,
+        scaleX: 1.0,
+        scaleY: 1.0,
+        rotZ: 0,
+        runCycleDist: state.elapsed * 75,
+        onGround: gy <= 1.0,
+        isDucking: Boolean(state.ghostState.ducking),
+        elapsed: state.elapsed,
+        whiteFlash: false,
+        emissiveBoost: 0.65,
+        glossBoost: 0.2,
+        isGhost: true,
+      });
     }
   }
 
-  // 12. Towering 3D Voxel Boss (2D-parity scale, charge telegraph aura & Omega 3-phase rings!)
+  // 12. Towering Articulated 3D Voxel Boss (all 8 bespoke 3D models, charge telegraph & Omega 3-phase rings!)
   if (state.boss) {
     const boss = state.boss;
-    const vis = getBossVisual(boss.kind);
     const bx = boss.x + boss.width * 0.5;
     const by = worldYFrom2D(boss.y + boss.height);
-    const pScale = boss.kind === 'omega' ? 2.0 : 1.82;
     const telegraphing = boss.attackTimer > 0 && boss.attackTimer < 0.45;
-    emitVoxelSprite(
-      batch,
-      vis.grid,
-      vis.palette,
-      BOSS_VOXEL_PROFILE,
-      bx,
-      by,
-      0,
-      pScale,
-      pScale,
-      1.6,
-      Math.sin(state.elapsed * 2.2) * 0.14,
-      0,
-      boss.hitFlash > 0 || (telegraphing && Math.floor(state.elapsed * 20) % 2 === 0),
-      boss.enraged || telegraphing ? 0.30 : 0.10,
-      0,
-    );
+    emitBoss3DModel(batch, boss.kind, bx, by, boss.width, boss.height, state.elapsed, {
+      whiteFlash: boss.hitFlash > 0 || (telegraphing && Math.floor(state.elapsed * 20) % 2 === 0),
+      enraged: Boolean(boss.enraged),
+      omegaPhase: state.omegaPhase,
+    });
 
     // Charge telegraph warning ring around boss
     if (telegraphing) {

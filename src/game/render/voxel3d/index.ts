@@ -17,6 +17,14 @@ import { VoxelSceneBatch, WebGL3DRenderer } from './webgl3dRenderer';
 export type { Camera3DFrame, Camera3DMode } from './math3d';
 export { computeCamera3D, projectPointToScreen, worldYFrom2D } from './math3d';
 export { buildVoxelSpriteModel, computePixelDepthMap } from './voxelizer';
+export {
+  emitBoss3DModel,
+  emitEnemy3DModel,
+  emitHero3DModel,
+  emitPet3DModel,
+  emitPickup3DModel,
+  type Hero3DAnim,
+} from './models3d';
 export { buildScene3D, computeSky3DParams, getBiomeArchetype } from './scene3dBuilder';
 export { VoxelSceneBatch, WebGL3DRenderer } from './webgl3dRenderer';
 

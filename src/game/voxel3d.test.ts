@@ -8,6 +8,11 @@ import {
   computeCamera3D,
   computePixelDepthMap,
   computeSky3DParams,
+  emitBoss3DModel,
+  emitEnemy3DModel,
+  emitHero3DModel,
+  emitPet3DModel,
+  emitPickup3DModel,
   getBiomeArchetype,
   projectPointToScreen,
   VoxelSceneBatch,
@@ -319,3 +324,100 @@ test('3D Biome Archetypes, Daytime Star Gating & Dynamic Lights: Frost Tundra (#
   const flowSky = computeSky3DParams(st, BIOMES[0], flags);
   assert.ok((flowSky.heroLightRadius ?? 0) >= 60, 'Flow Overdrive should emit dynamic hero light');
 });
+
+test('3D Articulated Models: all 8 Heroes, Enemies, 8 Bosses, 6 Pets & 7 Power-ups emit genuine multi-part 3D geometry', () => {
+  const batch = new VoxelSceneBatch();
+
+  // 1. All 8 Heroes (including Custom Hero) animate across stride & crouch cleanly
+  const heroes = ['stride', 'lily', 'knight', 'ninja', 'astro', 'volt', 'golem', 'custom'] as const;
+  for (const id of heroes) {
+    batch.reset();
+    const pal = CHARACTER_SPRITES[id === 'custom' ? 'stride' : id].palette;
+    emitHero3DModel(batch, id, pal, { name: 'Nova', gender: 'female', skinId: 'warm', hairId: 'blue', scarfId: 'red', outfitId: 'classic' }, {
+      px: 90,
+      py: 0,
+      pz: 0,
+      scaleX: 1.12,
+      scaleY: 1.12,
+      rotZ: 0,
+      runCycleDist: 10,
+      onGround: true,
+      isDucking: false,
+      elapsed: 2.5,
+      whiteFlash: false,
+      emissiveBoost: 0,
+      glossBoost: 0,
+    });
+    const standTotal = batch.boxCount + batch.pyramidCount + batch.prismCount;
+    assert.ok(standTotal >= 14, `Hero ${id} should emit >=14 articulated 3D parts, got ${standTotal}`);
+    // Record first leg X at stride=10 vs stride=26 to verify real limb articulation!
+    const legX1 = batch.boxData[0];
+
+    batch.reset();
+    emitHero3DModel(batch, id, pal, undefined, {
+      px: 90,
+      py: 0,
+      pz: 0,
+      scaleX: 1.12,
+      scaleY: 1.12,
+      rotZ: 0,
+      runCycleDist: 26,
+      onGround: true,
+      isDucking: false,
+      elapsed: 2.8,
+      whiteFlash: false,
+      emissiveBoost: 0,
+      glossBoost: 0,
+    });
+    const legX2 = batch.boxData[0];
+    assert.notEqual(legX1, legX2, `Hero ${id} legs must swing dynamically across runCycleDist`);
+  }
+
+  // 2. Hopper & Swooper enemies
+  for (const kind of ['hopper', 'swooper'] as const) {
+    batch.reset();
+    emitEnemy3DModel(batch, kind, 240, 0, 1.8, 7, {
+      crouch: false,
+      stomped: false,
+      koSpin: 0,
+      whiteFlash: false,
+      neonTheme: false,
+      christmasTheme: false,
+      plasticTheme: false,
+    });
+    const total = batch.boxCount + batch.pyramidCount + batch.prismCount;
+    assert.ok(total >= 9, `Enemy ${kind} should emit >=9 articulated 3D parts, got ${total}`);
+  }
+
+  // 3. All 8 Bosses
+  const bosses = ['beetle', 'golem', 'drone', 'wyrm', 'krampus', 'kraken', 'automaton', 'omega'] as const;
+  for (const kind of bosses) {
+    batch.reset();
+    emitBoss3DModel(batch, kind, 360, 0, 48, 44, 3.4, {
+      whiteFlash: false,
+      enraged: true,
+      omegaPhase: 3,
+    });
+    const total = batch.boxCount + batch.pyramidCount + batch.prismCount;
+    assert.ok(total >= 7, `Boss ${kind} should emit >=7 articulated 3D parts, got ${total}`);
+  }
+
+  // 4. All 6 Pets
+  const pets = ['fox', 'owl', 'dragon', 'reindeer', 'cyberCat', 'phoenix'] as const;
+  for (const pet of pets) {
+    batch.reset();
+    emitPet3DModel(batch, pet, 64, 12, -7.5, 4.1);
+    const total = batch.boxCount + batch.pyramidCount + batch.prismCount;
+    assert.ok(total >= 5, `Pet ${pet} should emit >=5 articulated 3D parts, got ${total}`);
+  }
+
+  // 5. All 7 Non-Coin Pickups
+  const pickups = ['shield', 'heart', 'magnet', 'gift', 'doubleScore', 'slowMo', 'turboDash'] as const;
+  for (const pk of pickups) {
+    batch.reset();
+    emitPickup3DModel(batch, pk, 200, 32, 1.2);
+    const total = batch.boxCount + batch.pyramidCount + batch.prismCount;
+    assert.ok(total >= 2, `Pickup ${pk} should emit >=2 sculpted 3D parts, got ${total}`);
+  }
+});
+
