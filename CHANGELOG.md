@@ -2,6 +2,15 @@
 
 All notable milestones and updates for **Pixel Stride** are documented here.
 
+## [v8.7.0-beta.3] — Pre-Release Beta (True Articulated 3D Voxel Heroes, Enemies, Bosses, Pets & Power-Ups)
+- **Zero 2D Sprite-Stacking — Genuine Articulated 3D Models on Web & Native Android (`models3d.ts`, `scene3dBuilder.ts`, `World3DRenderer.kt`):**
+  - Replaced all 2D sprite-extrusion and layered sprite-copying in 3D mode (removing `emitVoxelSprite` on Web and deleting `drawExtrudedSprite3D` on Android) with handcrafted, multi-part articulated 3D voxel figurines built natively out of 3D primitives.
+  - **All 8 Heroes + Custom Hero + Holographic Ghost**: Articulated swinging 3D arms, legs & chunky boots driven by stride kinematics, crouch poses, 3D torso/belt/scarf collar & fluttering tail, sculpted 3D heads/visors/eyes, hero-specific 3D gear (Knight helmet plume & pauldrons, Ninja katana & headband tails, Astro twin jetpack cylinders & beacon antenna, Volt lightning crest, Golem granite brow & glowing amber core, Lily bouncing ponytail & lily flower, Stride windswept spikes), and 3D hats aligned cleanly to the head pivot.
+  - **Enemies**: Articulated 3D **Hopper** (stepped frog-mech dome, bulging `-X` eyes, bouncing feet, crouch squash, theme crests) and 3D **Swooper** (aerodynamic bat-drone with real flapping 3D wings).
+  - **All 8 Bosses**: Bespoke animated 3D boss models for **Iron Beetle** (curved golden horn + 6 scuttling legs), **Sand Golem** (turquoise rune core + swinging boulder fists), **Neon Drone** (cyberpunk core + twin thruster pods), **Crystal Wyrm** (5-segment undulating crystal serpent), **Frost Krampus** (ram horns + icy pauldrons), **Abyss Kraken** (4 waving tentacles), **Chrono Automaton** (spinning golden back gear + piston arms), and **Omega Eclipse** (eclipse halo crown + 4 flapping cosmic wings).
+  - **All 6 Pets & 7 Power-Ups**: Sculpted 3D **Fox**, **Owl**, **Dragon**, **Reindeer** (glowing Rudolph nose), **Cyber Cat**, and **Phoenix**, plus rotating 3D **Shield**, **Heart**, **U-shaped Horseshoe Magnet**, **Gift Box**, **Double-Score Gem**, **Slow-Mo Hourglass**, and **Turbo Lightning Bolt**.
+- **Expanded Tests (`src/game/voxel3d.test.ts`)**: Added unit coverage verifying all 8 Heroes (including dynamic stride limb animation), Enemies, 8 Bosses, 6 Pets, and 7 Power-Ups (`91/91` Web tests passing).
+
 ## [v8.7.0-beta.2] — Pre-Release Beta (3D Voxel Diorama HDR Visual Overhaul & Deep Web/Android Bug Fixes)
 - **WebGL2 3D Engine & HD-2D Post-Processing Upgrade (`webgl3dRenderer.ts`, `math3d.ts`, `voxelizer.ts`, `scene3dBuilder.ts`, `overlay3dRenderer.ts`, `App.tsx`):**
   - Upgraded directional shadow mapping to **texel-snapped `2048×2048`** with a **9-tap rotated Vogel disk PCF** (eliminating shadow swimming & grid banding), single calibrated bias (no peter-panning), and shadow-pass exclusion for overhead clouds & distant peaks.
