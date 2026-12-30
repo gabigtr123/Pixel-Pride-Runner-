@@ -1,4 +1,6 @@
-const CACHE_NAME = 'pixel-stride-pwa-v8.6.1';
+const IS_BETA_SCOPE = self.location.pathname.includes('/beta/');
+const CACHE_PREFIX = IS_BETA_SCOPE ? 'pixel-stride-beta-pwa-' : 'pixel-stride-pwa-';
+const CACHE_NAME = `${CACHE_PREFIX}v8.6.1`;
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -15,7 +17,18 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((k) => {
+              if (k === CACHE_NAME) return false;
+              return IS_BETA_SCOPE
+                ? k.startsWith('pixel-stride-beta-pwa-')
+                : !k.startsWith('pixel-stride-beta-pwa-');
+            })
+            .map((k) => caches.delete(k)),
+        ),
+      )
       .then(() => self.clients.claim()),
   );
 });
@@ -25,6 +38,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.includes('/fdroid/')) return;
+  if (!IS_BETA_SCOPE && url.pathname.includes('/beta/')) return;
 
   // Immutable content-hashed Vite bundles: cache-first with safe offline fallback
   if (url.pathname.includes('/assets/')) {
