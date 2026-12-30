@@ -8,7 +8,7 @@ interface WorldSelectProps {
   activeWorldId: WorldId;
   onPreviewWorld: (worldId: WorldId) => void;
   onSelectStage: (stage: StageDefinition) => void;
-  onStartEndless: () => void;
+  onStartEndless: (zenMode: boolean) => void;
   onClose: () => void;
 }
 
@@ -148,25 +148,34 @@ export const WorldSelect: React.FC<WorldSelectProps> = ({
           })}
         </div>
 
-        {/* Footer: Endless Horizon Bar */}
+        {/* Footer: Endless & Zen Horizon Bar */}
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
           <div className="text-xs text-[#FBF7F0]/70">
             <span className="font-medium text-[#FBF7F0]">Endless Horizon</span>
             <span className="mx-2 text-white/30">·</span>
-            <span>Continuous dawn-to-starlight flow across every landscape</span>
+            <span>Dawn-to-starlight flow, or meditative Zen with zero game over</span>
           </div>
-          <button
-            type="button"
-            onClick={onStartEndless}
-            className="rounded-full bg-[#FBF7F0] px-5 py-2 text-[11px] font-semibold uppercase tracking-[0.22em] text-[#181628] transition hover:bg-white cursor-pointer"
-          >
-            Enter Endless
-            {save.endlessBestDistance > 0 && (
-              <span className="ml-2 font-normal text-[#181628]/65 tabular-nums">
-                ({save.endlessBestDistance}m)
-              </span>
-            )}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onStartEndless(true)}
+              className="glass-pill rounded-full px-4 py-2 text-[11px] font-medium uppercase tracking-[0.2em] text-[#FBF7F0] transition hover:bg-white/15 cursor-pointer"
+            >
+              Zen Mode
+            </button>
+            <button
+              type="button"
+              onClick={() => onStartEndless(false)}
+              className="rounded-full border border-transparent bg-[#FBF7F0] px-5 py-2 text-[11px] font-semibold uppercase tracking-[0.22em] text-[#181628] transition hover:bg-white cursor-pointer"
+            >
+              Endless
+              {save.endlessBestDistance > 0 && (
+                <span className="ml-2 font-normal text-[#181628]/65 tabular-nums">
+                  ({save.endlessBestDistance}m)
+                </span>
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </div>

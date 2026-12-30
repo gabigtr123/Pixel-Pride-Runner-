@@ -93,7 +93,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
       </div>
 
       {/* Center-Top Floating Wordmark (Leaves lower horizon & runner completely unobstructed!) */}
-      <div className="mb-auto mt-6 flex flex-col items-center text-center sm:mt-10 animate-fade-in">
+      <div className="mb-auto mt-3 flex flex-col items-center text-center sm:mt-5 animate-fade-in">
         <h1 className="font-display text-6xl font-normal tracking-[0.38em] text-[#FBF7F0] drop-shadow-[0_6px_30px_rgba(0,0,0,0.28)] sm:text-8xl pl-[0.38em]">
           STRIDE
         </h1>

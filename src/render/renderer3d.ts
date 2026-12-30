@@ -1,4 +1,5 @@
 import type { RunState, WorldStructure } from '../core/types.ts';
+import { sampleGhostAt } from '../core/physics.ts';
 import {
   hexToRgb,
   lerpHex,
@@ -48,12 +49,11 @@ float hash21(vec2 p) {
 
 void main() {
   float y = clamp(vUv.y, 0.0, 1.0);
-  // Smooth 3-stop minimalist sky gradient matching 2D renderer
   vec3 col = y < 0.48
     ? mix(uSkyHorizon, uSkyMid, smoothstep(0.0, 0.48, y))
     : mix(uSkyMid, uSkyTop, smoothstep(0.48, 1.0, y));
 
-  // Twinkling twilight starfield & gossamer aurora
+  // Twinkling starfield & gossamer aurora
   if (uStarAlpha > 0.02 && y > 0.42) {
     vec2 grid = floor(vec2(vUv.x * 78.0, vUv.y * 44.0));
     float h = hash21(grid);
@@ -65,17 +65,26 @@ void main() {
       col += vec3(1.0, 0.98, 0.93) * star * 0.85;
     }
     if (uStarAlpha > 0.45) {
-      float wave = 0.74 + 0.045 * sin(vUv.x * 5.0 + uTime * 0.35) + 0.02 * cos(vUv.x * 11.0 - uTime * 0.22);
-      float band = exp(-pow((y - wave) * 14.0, 2.0)) * uStarAlpha * 0.14;
-      col += vec3(0.48, 0.92, 0.88) * band;
+      float wave1 = 0.72 + 0.045 * sin(vUv.x * 4.8 + uTime * 0.35) + 0.02 * cos(vUv.x * 10.5 - uTime * 0.22);
+      float wave2 = 0.64 + 0.038 * cos(vUv.x * 6.2 - uTime * 0.28);
+      float band1 = exp(-pow((y - wave1) * 11.0, 2.0)) * uStarAlpha * 0.24;
+      float band2 = exp(-pow((y - wave2) * 13.0, 2.0)) * uStarAlpha * 0.14;
+      col += vec3(0.46, 0.94, 0.88) * band1 + vec3(0.76, 0.56, 0.96) * band2;
     }
   }
 
-  // Minimalist Celestial Sun / Moon Disc + Soft Atmospheric Halo
+  // Minimalist Celestial Sun / Moon Disc + Volumetric Diagonal Sunbeams
   vec2 sunUv = vec2(0.74, 0.74);
   vec2 diff = (vUv - sunUv) * vec2(uAspect, 1.0);
   float dist = length(diff);
   float sunR = 0.068;
+
+  // Feathered diagonal atmospheric god-rays drifting quietly from the celestial disc
+  float diag = (vUv.x - sunUv.x) * uAspect * 0.78 - (vUv.y - sunUv.y) * 0.92;
+  float beam1 = pow(max(0.0, 0.5 + 0.5 * sin(diag * 11.0 + uTime * 0.2)), 3.0);
+  float beam2 = pow(max(0.0, 0.5 + 0.5 * cos(diag * 6.5 - uTime * 0.14 + 1.2)), 2.5);
+  float rayMask = exp(-dist * 1.15) * smoothstep(0.0, 0.45, vUv.y) * (1.0 - smoothstep(0.82, 1.0, vUv.y));
+  col += uCelestialGlow * (beam1 * 0.12 + beam2 * 0.09) * rayMask;
 
   float halo = exp(-dist * 5.2) * 0.38;
   float ring = smoothstep(0.004, 0.0, abs(dist - sunR * 1.65)) * 0.15;
@@ -139,10 +148,17 @@ uniform vec3 uSkyTop;
 uniform vec3 uSkyHorizon;
 uniform vec3 uMistColor;
 uniform vec3 uCamPos;
+uniform float uTime;
 uniform float uLightPulse;
 uniform sampler2DShadow uShadowMap;
 
 out vec4 fragColor;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 34.5);
+  return fract(p.x * p.y);
+}
 
 float computeShadow(vec4 lightPos, vec3 n) {
   vec3 proj = lightPos.xyz / lightPos.w * 0.5 + 0.5;
@@ -165,31 +181,36 @@ void main() {
   float ndl = max(dot(n, uSunDir), 0.0);
   float shadow = computeShadow(vLightPos, n);
 
-  // Monument Valley clean architectural shading:
-  // Crisp warm sunlit planes + luminous pastel hemisphere sky fill + subtle shadow tint
+  // Monument Valley crisp architectural plane shading
   float hemi = n.y * 0.5 + 0.5;
   vec3 skyFill = mix(uSkyTop * 0.52, uSkyHorizon * 0.92, hemi);
   vec3 sunKey = vec3(1.08, 1.03, 0.96) * (ndl * (0.38 + 0.62 * shadow));
 
-  // Gentle Fresnel architectural rim on sloped crests & hero
+  // Gentle Fresnel rim on sloped crests & hero
   vec3 viewDir = normalize(uCamPos - vWorldPos);
   float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0) * 0.14 * max(n.y, 0.0);
 
-  vec3 lit = vColor * (skyFill * 0.66 + sunKey * 0.68) + uSkyHorizon * rim;
-  // Blend emissive luminous accents (Light Gates, Shards, Ribbon Rails, Scarf Glow) cleanly
+  // Journey-inspired micro-sand/marble sparkle along sunlit walkable crests
+  float sparkle = 0.0;
+  if (n.y > 0.72 && vWorldPos.z > -2.5 && vEmissive < 0.1) {
+    vec2 cell = floor(vWorldPos.xz * 4.5);
+    float h = hash21(cell);
+    float twinkle = 0.5 + 0.5 * sin(uTime * 3.5 + h * 50.0 + vWorldPos.x * 1.2);
+    sparkle = step(0.955, h) * twinkle * shadow * 0.22;
+  }
+
+  vec3 lit = vColor * (skyFill * 0.66 + sunKey * 0.68) + uSkyHorizon * (rim + sparkle);
   vec3 surface = mix(lit, vColor * 1.18, clamp(vEmissive, 0.0, 1.0));
 
-  // Atmospheric depth mist into background Z (keeps foreground playable plane z=0 razor-sharp!)
+  // Atmospheric depth mist into background Z (keeps playable plane z=0 razor-sharp!)
   float depthZ = max(0.0, -vWorldPos.z - 2.6);
   float mistFactor = 1.0 - exp(-depthZ * 0.044);
-  // Subtle lower chasm mist below the playable altitude
   float lowMist = smoothstep(uCamPos.y - 9.0, uCamPos.y - 24.0, vWorldPos.y) * 0.55;
   float totalMist = clamp(max(mistFactor, lowMist), 0.0, 0.92);
 
   vec3 finalCol = mix(surface, uMistColor, totalMist);
   finalCol = mix(finalCol, uSkyHorizon, uLightPulse * 0.12);
 
-  // Gentle single-gamma sRGB polish (no double-gamma washout!)
   finalCol = clamp(finalCol, 0.0, 1.0);
   fragColor = vec4(finalCol, 1.0);
 }`;
@@ -256,7 +277,6 @@ export class Monument3DRenderer {
 
   private batch = new GeometryBatch();
 
-  // Cached uniform locations
   private skyLocs: Record<string, WebGLUniformLocation | null>;
   private shadowLightVpLoc: WebGLUniformLocation | null;
   private sceneLocs: Record<string, WebGLUniformLocation | null>;
@@ -297,6 +317,7 @@ export class Monument3DRenderer {
       uSkyHorizon: gl.getUniformLocation(this.sceneProg, 'uSkyHorizon'),
       uMistColor: gl.getUniformLocation(this.sceneProg, 'uMistColor'),
       uCamPos: gl.getUniformLocation(this.sceneProg, 'uCamPos'),
+      uTime: gl.getUniformLocation(this.sceneProg, 'uTime'),
       uLightPulse: gl.getUniformLocation(this.sceneProg, 'uLightPulse'),
       uShadowMap: gl.getUniformLocation(this.sceneProg, 'uShadowMap'),
     };
@@ -325,7 +346,6 @@ export class Monument3DRenderer {
     gl.vertexAttribPointer(3, 1, gl.FLOAT, false, stride, 36);
     gl.bindVertexArray(null);
 
-    // 1536x1536 PCF hardware shadow map
     const shadowTex = gl.createTexture();
     const shadowFbo = gl.createFramebuffer();
     if (!shadowTex || !shadowFbo) {
@@ -380,12 +400,10 @@ export class Monument3DRenderer {
     const cam = state.camera;
     const aspect = Math.max(0.5, this.cssW / Math.max(1, this.cssH));
 
-    // Exact 1:1 lateral framing with 2D renderer at playable plane z = 0!
     const dist = (cam.viewHeight * 0.5) / Math.tan(FOV_RAD * 0.5);
     const shakeX = cam.shake > 0 ? Math.sin(state.time * 58) * cam.shake * 0.25 : 0;
     const shakeY = cam.shake > 0 ? Math.cos(state.time * 67) * cam.shake * 0.18 : 0;
 
-    // Gentle +1.6m elevated architectural eye lets you appreciate top bevels & shadows
     const eye: [number, number, number] = [cam.x + shakeX, cam.y + 1.65 + shakeY, dist];
     const target: [number, number, number] = [cam.x + shakeX, cam.y + shakeY, 0];
     const proj = mat4Perspective(FOV_RAD, aspect, 1.0, 160.0);
@@ -396,24 +414,23 @@ export class Monument3DRenderer {
     const worldLeft = cam.x - halfW - 6;
     const worldRight = cam.x + halfW + 6;
 
-    // Build all 3D diorama geometry for this frame into zero-GC batch
     this.batch.reset();
     this.buildBackgroundMonuments(state, palette, worldLeft, worldRight);
+    this.buildBirds3D(state, palette, worldLeft, worldRight);
     this.buildTerrain3D(state, palette, worldLeft, worldRight);
     if (state.mode === 'stage' && state.stageLength > 0) {
       this.buildSanctumGate3D(state, palette, worldLeft, worldRight);
     }
     this.buildStructures3D(state, palette, worldLeft, worldRight);
     this.buildShards3D(state, palette, worldLeft, worldRight);
+    this.buildGhostCompanion3D(state, palette, worldLeft, worldRight);
     this.buildScarf3D(state, palette);
     this.buildHero3D(state, palette);
     this.buildParticles3D(state);
 
-    // Upload dynamic vertex slice once per frame
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.batch.data.subarray(0, this.batch.vertexCount * FLOATS_PER_VERTEX));
 
-    // Directional Sun Shadow Matrix centered around the playable corridor
     const sunDir = palette.sunDir;
     const lightEye: [number, number, number] = [
       cam.x + sunDir[0] * 34,
@@ -452,7 +469,6 @@ export class Monument3DRenderer {
     const celestialGlow = hexToRgb(palette.celestialGlow);
     const mistColor = hexToRgb(palette.mist);
 
-    // 2a. Minimalist Sky & Celestial Disc Pass
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(this.skyProg);
     gl.uniform3fv(this.skyLocs.uSkyTop, skyTop);
@@ -467,7 +483,6 @@ export class Monument3DRenderer {
     gl.bindVertexArray(this.skyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    // 2b. Monument Valley Sculpted 3D Scene Pass
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LESS);
     gl.useProgram(this.sceneProg);
@@ -478,6 +493,7 @@ export class Monument3DRenderer {
     gl.uniform3fv(this.sceneLocs.uSkyHorizon, skyHorizon);
     gl.uniform3fv(this.sceneLocs.uMistColor, mistColor);
     gl.uniform3fv(this.sceneLocs.uCamPos, eye);
+    gl.uniform1f(this.sceneLocs.uTime, state.time);
     gl.uniform1f(this.sceneLocs.uLightPulse, state.lightPulse);
 
     gl.activeTexture(gl.TEXTURE0);
@@ -499,9 +515,9 @@ export class Monument3DRenderer {
     const farC = hexToRgb(p.farLayer);
     const midC = hexToRgb(p.midLayer);
     const shadeC = hexToRgb(p.archShade);
+    const accentGlow = hexToRgb(p.accentGlow);
     const baseFloor = state.camera.y - 34;
 
-    // Distant sculptural 3D dune / mountain ridges receding into mist (z = -15 & z = -28)
     const layers = [
       { z: -26, col: farC, amp: 5.2, base: state.camera.y - 2.0, freq: 0.045, step: 4.5 },
       { z: -13, col: midC, amp: 3.4, base: state.camera.y - 4.4, freq: 0.075, step: 3.2 },
@@ -530,7 +546,6 @@ export class Monument3DRenderer {
       }
     }
 
-    // Monument Valley distant background spires, obelisks & aqueducts
     for (let i = 0; i < state.landmarks.length; i++) {
       const lm = state.landmarks[i];
       if (lm.x < worldLeft - 24 || lm.x > worldRight + 24) continue;
@@ -543,7 +558,7 @@ export class Monument3DRenderer {
         const count = lm.kind === 'monolithPair' ? 2 : 1;
         for (let k = 0; k < count; k++) {
           const ox = lm.x + k * 2.8 * s;
-          const h = (k === 0 ? 11.5 : 8.2) * s;
+          const h = (k === 0 ? 10.2 : 7.6) * s;
           b.pushBox(ox, y + h * 0.5 - 3, z, 1.35 * s, h + 6, 1.35 * s, topC, topC, shadeC);
           b.pushPyramid(ox, y + h, z, 0.72 * s, 1.6 * s, 0.72 * s, topC, shadeC);
         }
@@ -566,17 +581,60 @@ export class Monument3DRenderer {
           const px = lm.x - bayW * 0.5 + k * bayW;
           b.pushBox(px, deckY - 6.5 * s, z, 0.9 * s, 12.5 * s, 1.5 * s, topC, topC, shadeC);
         }
-      } else if (lm.kind === 'ring') {
-        const segs = 12;
-        const R = 3.2 * s;
-        const cy = y + 5.2 * s;
+      } else if (lm.kind === 'ring' || lm.kind === 'astrolabe') {
+        // Monument Valley rotating celestial astrolabe rings
+        const segs = 16;
+        const R = 3.4 * s;
+        const cy = y + 6.2 * s;
+        const rot1 = state.time * 0.35;
         for (let k = 0; k < segs; k++) {
-          const a = (k / segs) * Math.PI * 2;
+          const a = (k / segs) * Math.PI * 2 + rot1;
           const rx = lm.x + Math.cos(a) * R;
           const ry = cy + Math.sin(a) * R;
-          b.pushBox(rx, ry, z, 0.55 * s, 0.55 * s, 0.65 * s, topC, topC, shadeC);
+          b.pushBox(rx, ry, z, 0.42 * s, 0.42 * s, 0.52 * s, topC, topC, shadeC);
+        }
+        if (lm.kind === 'astrolabe') {
+          const R2 = 2.15 * s;
+          const rot2 = -state.time * 0.65;
+          for (let k = 0; k < 12; k++) {
+            const a = (k / 12) * Math.PI * 2 + rot2;
+            const rx = lm.x + Math.cos(a) * R2;
+            const ry = cy + Math.sin(a) * R2 * 0.65;
+            const rz = z + Math.sin(a) * R2 * 0.65;
+            b.pushBox(rx, ry, rz, 0.26 * s, 0.26 * s, 0.26 * s, accentGlow, topC, shadeC, 0.45);
+          }
+          b.pushOctahedron(lm.x, cy, z, 0.52 * s, 1.4, state.time * 1.1, accentGlow, topC, 0.85);
         }
       }
+    }
+  }
+
+  private buildBirds3D(
+    state: RunState,
+    p: WorldPalette,
+    worldLeft: number,
+    worldRight: number
+  ): void {
+    const b = this.batch;
+    const birdC = hexToRgb(p.heroBody);
+    for (let i = 0; i < state.birds.length; i++) {
+      const bird = state.birds[i];
+      if (!bird.active || bird.x < worldLeft - 10 || bird.x > worldRight + 10) continue;
+      const s = bird.scale * 1.45;
+      const flap = Math.sin(bird.wingPhase) * s * 0.72;
+      // Origami twin-wing gliding silhouette in 3D space
+      b.pushTri(
+        bird.x + s * 0.7, bird.y, bird.z,
+        bird.x - s * 0.4, bird.y, bird.z,
+        bird.x - s * 0.1, bird.y + flap, bird.z + s * 1.1,
+        birdC[0], birdC[1], birdC[2], 0
+      );
+      b.pushTri(
+        bird.x + s * 0.7, bird.y, bird.z,
+        bird.x - s * 0.1, bird.y + flap, bird.z - s * 1.1,
+        bird.x - s * 0.4, bird.y, bird.z,
+        birdC[0], birdC[1], birdC[2], 0
+      );
     }
   }
 
@@ -594,11 +652,16 @@ export class Monument3DRenderer {
     const zFront = 2.35;
     const zBack = -2.35;
     const skirtBottom = state.camera.y - 34;
-    const step = 0.85;
+    const step = 0.65;
 
     for (let i = 0; i < state.spans.length; i++) {
       const span = state.spans[i];
       if (span.endX < worldLeft - 2 || span.startX > worldRight + 2) continue;
+
+      const hasPrevAdjacent =
+        i > 0 && Math.abs(state.spans[i - 1].endX - span.startX) < 0.2;
+      const hasNextAdjacent =
+        i + 1 < state.spans.length && Math.abs(state.spans[i + 1].startX - span.endX) < 0.2;
 
       const x0 = Math.max(span.startX, worldLeft - 2);
       const x1 = Math.min(span.endX, worldRight + 2);
@@ -608,8 +671,7 @@ export class Monument3DRenderer {
       let prevX = x0;
       let prevY = sampleSpan(span, prevX).y;
 
-      // Clean architectural chasm-start cliff face
-      if (Math.abs(x0 - span.startX) < 0.05) {
+      if (!hasPrevAdjacent && Math.abs(x0 - span.startX) < 0.05) {
         b.pushQuad(
           prevX, skirtBottom, zBack,
           prevX, skirtBottom, zFront,
@@ -625,7 +687,6 @@ export class Monument3DRenderer {
         const bevelY0 = prevY - 0.34;
         const bevelY1 = curY - 0.34;
 
-        // Sunlit walkable smooth top ribbon
         b.pushQuad(
           prevX, prevY, zFront,
           curX, curY, zFront,
@@ -634,7 +695,6 @@ export class Monument3DRenderer {
           crestC[0], crestC[1], crestC[2], 0
         );
 
-        // Crisp front cornice lip (bridges sunlit top to sculptural cliff body)
         b.pushQuad(
           prevX, bevelY0, zFront + 0.08,
           curX, bevelY1, zFront + 0.08,
@@ -643,7 +703,6 @@ export class Monument3DRenderer {
           crestC[0] * 0.86, crestC[1] * 0.86, crestC[2] * 0.86, 0
         );
 
-        // Sculptural front cliff face descending deep below viewport (zero bottom-edge gaps!)
         const midY0 = prevY - 4.2;
         const midY1 = curY - 4.2;
         b.pushQuad(
@@ -665,8 +724,7 @@ export class Monument3DRenderer {
         prevY = curY;
       }
 
-      // Clean chasm-end cliff face
-      if (Math.abs(x1 - span.endX) < 0.05) {
+      if (!hasNextAdjacent && Math.abs(x1 - span.endX) < 0.05) {
         b.pushQuad(
           prevX, skirtBottom, zFront,
           prevX, skirtBottom, zBack,
@@ -700,8 +758,38 @@ export class Monument3DRenderer {
 
       const cx = s.x + s.width * 0.5;
 
+      if (s.kind === 'updraft') {
+        // Ascending luminous 3D wind filaments rising smoothly out of the chasm
+        for (let k = 0; k < 6; k++) {
+          const phase = (state.time * 1.45 + k * 0.19) % 1;
+          const fx = s.x + s.width * (0.12 + k * 0.15) + Math.sin(state.time * 3.0 + k) * 0.25;
+          const fy = s.y + phase * s.height;
+          const fz = Math.cos(state.time * 2.5 + k * 1.4) * 0.9;
+          const h = 1.65 * Math.sin(phase * Math.PI);
+          if (h > 0.15) {
+            b.pushBox(fx, fy, fz, 0.09, h, 0.09, accentGlow, accentGlow, accent, 0.92);
+          }
+        }
+        continue;
+      }
+
+      if (s.kind === 'bridge') {
+        const drop = s.fallOffset ?? 0;
+        if (drop > 24) continue;
+        const shake = s.triggered && !s.collapsed ? Math.sin(state.time * 75) * 0.09 : 0;
+        const slabs = 3;
+        const gap = 0.22;
+        const slabW = (s.width - gap * (slabs - 1)) / slabs;
+        for (let k = 0; k < slabs; k++) {
+          const sx = s.x + slabW * 0.5 + k * (slabW + gap);
+          const sy = s.y + s.height * 0.5 + shake - drop * (1 + k * 0.22);
+          b.pushBox(sx, sy, 0, slabW, s.height, 2.7, archTop, archFace, archShade);
+          b.pushBox(sx, sy + s.height * 0.38, 0, slabW + 0.08, s.height * 0.24, 2.95, archTop, archTop, archFace);
+        }
+        continue;
+      }
+
       if (s.kind === 'platform') {
-        // Monument Valley Viaduct: overhanging sunlit deck + lower corbel + twin columns
         b.pushBox(cx, s.y + s.height - 0.14, 0, s.width + 0.35, 0.28, 3.3, archTop, archTop, archFace);
         b.pushBox(cx, s.y + s.height * 0.38, 0, s.width, s.height * 0.72, 2.8, archTop, archFace, archShade);
 
@@ -719,11 +807,9 @@ export class Monument3DRenderer {
         const clearance = s.clearance ?? 1.18;
         const lintelBot = s.y + clearance;
         const lintelH = s.height - clearance;
-        // Elevated lintel + sunlit cap (hero slides under OR runs on top!)
         b.pushBox(cx, lintelBot + lintelH - 0.12, 0, s.width + 0.3, 0.24, 3.4, archTop, archTop, archFace);
         b.pushBox(cx, lintelBot + lintelH * 0.44, 0, s.width, lintelH * 0.88, 2.9, archTop, archFace, archShade);
 
-        // Recessed front/back columns framing the slide tunnel cleanly
         const pH = clearance + 0.6;
         const pCy = s.y + clearance * 0.5 - 0.25;
         b.pushBox(s.x + 0.4, pCy, -1.25, 0.65, pH, 0.65, archTop, archFace, archShade);
@@ -735,7 +821,6 @@ export class Monument3DRenderer {
 
       if (s.kind === 'ribbon') {
         const endY = s.endY ?? s.y;
-        // Slender architectural stone finials at both ends
         const postH0 = Math.max(4, s.y - colBottom);
         const postH1 = Math.max(4, endY - colBottom);
         b.pushBox(s.x, s.y - postH0 * 0.5, 0, 0.32, postH0, 0.32, archTop, archFace, archShade);
@@ -743,14 +828,12 @@ export class Monument3DRenderer {
         b.pushOctahedron(s.x, s.y + 0.32, 0, 0.28, 1.3, state.time * 1.5, accentGlow, accent, 0.85);
         b.pushOctahedron(s.x + s.width, endY + 0.32, 0, 0.28, 1.3, -state.time * 1.5, accentGlow, accent, 0.85);
 
-        // Luminous 3D catenary ribbon
         const segs = 18;
         for (let k = 0; k < segs; k++) {
           const xA = s.x + (s.width * k) / segs;
           const xB = s.x + (s.width * (k + 1)) / segs;
           const yA = sampleRibbonY(s.x, s.y, s.width, endY, xA).y;
           const yB = sampleRibbonY(s.x, s.y, s.width, endY, xB).y;
-          // Top gleaming strip
           b.pushQuad(
             xA, yA + 0.06, 0.26,
             xB, yB + 0.06, 0.26,
@@ -758,7 +841,6 @@ export class Monument3DRenderer {
             xA, yA + 0.06, -0.26,
             accentGlow[0], accentGlow[1], accentGlow[2], 0.92
           );
-          // Front glowing edge
           b.pushQuad(
             xA, yA - 0.08, 0.26,
             xB, yB - 0.08, 0.26,
@@ -771,18 +853,15 @@ export class Monument3DRenderer {
       }
 
       if (s.kind === 'monolith') {
-        // Tall Observatory Monolith with pyramid crown + luminous wall-kick launch channel
         const bodyH = s.height * 0.88;
         b.pushBox(cx, s.y + bodyH * 0.5 - 0.3, 0, s.width, bodyH + 0.6, 2.3, archTop, archFace, archShade);
         b.pushPyramid(cx, s.y + bodyH, 0, s.width * 0.5, s.height * 0.22, 1.15, archTop, archShade);
-        // Glowing etched launch strip on front (-X) face
         const glowCol = s.triggered ? accentGlow : accent;
         b.pushBox(s.x - 0.06, s.y + bodyH * 0.52, 0, 0.14, bodyH * 0.76, 0.65, glowCol, glowCol, glowCol, 0.88);
         continue;
       }
 
       if (s.kind === 'gate') {
-        // 3D Luminous Diamond Portal Arch spanning Z so the runner flies right through it!
         const cy = s.y + s.height * 0.5;
         const ry = s.height * 0.52;
         const rz = 1.65;
@@ -799,9 +878,6 @@ export class Monument3DRenderer {
         for (let k = 0; k < 4; k++) {
           const a = pts[k];
           const c = pts[(k + 1) % 4];
-          const mx = (a[0] + c[0]) * 0.5;
-          const my = (a[1] + c[1]) * 0.5;
-          const mz = (a[2] + c[2]) * 0.5;
           const segSteps = 3;
           for (let j = 0; j < segSteps; j++) {
             const t = (j + 0.5) / segSteps;
@@ -810,18 +886,13 @@ export class Monument3DRenderer {
             const pz = a[2] + (c[2] - a[2]) * t;
             b.pushBox(px, py, pz, thick * 1.4, thick * 2.2, thick * 2.2, accentGlow, col, col, emissive);
           }
-          void mx;
-          void my;
-          void mz;
         }
-        // Subtle floating gem at top apex of Light Gate
         b.pushOctahedron(cx, cy + ry + 0.35, 0, 0.22, 1.35, state.time * 2.4, accentGlow, accent, 0.95);
         continue;
       }
 
       if (s.kind === 'barrier') {
         if (s.shattered) continue;
-        // Faceted glowing Crystal Spire (Light-Dash shatterable!)
         b.pushPyramid(cx, s.y, 0, s.width * 0.58, s.height, 0.95, accentGlow, accent, 0.72);
         b.pushPyramid(cx - 0.22, s.y, 0.48, s.width * 0.32, s.height * 0.62, 0.48, accentGlow, accent, 0.65);
         b.pushPyramid(cx + 0.22, s.y, -0.45, s.width * 0.32, s.height * 0.58, 0.48, accentGlow, accent, 0.65);
@@ -829,7 +900,6 @@ export class Monument3DRenderer {
       }
 
       if (s.kind === 'hazard') {
-        // Sharp 3D Obsidian Thorn Triad with unmistakable crimson rim highlight
         b.pushPyramid(cx, s.y - 0.05, 0, s.width * 0.28, s.height, 0.68, hazardGlow, hazard, 0.16);
         b.pushPyramid(cx - s.width * 0.26, s.y - 0.05, 0.55, s.width * 0.22, s.height * 0.74, 0.52, hazardGlow, hazard, 0.14);
         b.pushPyramid(cx + s.width * 0.26, s.y - 0.05, -0.48, s.width * 0.22, s.height * 0.72, 0.52, hazardGlow, hazard, 0.14);
@@ -856,14 +926,12 @@ export class Monument3DRenderer {
     const gy = span ? sampleSpan(span, gx).y : 0;
     const gateH = 7.4;
 
-    // Grand twin Monument Valley obelisk columns flanking the path in Z
     b.pushBox(gx, gy + gateH * 0.5, -2.2, 1.15, gateH, 1.15, archTop, archFace, archShade);
     b.pushBox(gx, gy + gateH * 0.5, 2.2, 1.15, gateH, 1.15, archTop, archFace, archShade);
     b.pushBox(gx, gy + gateH + 0.45, 0, 1.5, 0.9, 6.2, archTop, archFace, archShade);
     b.pushPyramid(gx, gy + gateH + 0.9, -2.2, 0.65, 1.4, 0.65, archTop, archShade);
     b.pushPyramid(gx, gy + gateH + 0.9, 2.2, 0.65, 1.4, 0.65, archTop, archShade);
 
-    // Floating radiant Sanctum Octahedron & slender sky light pillar
     b.pushOctahedron(
       gx,
       gy + gateH * 0.58 + Math.sin(state.time * 2.4) * 0.28,
@@ -909,6 +977,21 @@ export class Monument3DRenderer {
     }
   }
 
+  private buildGhostCompanion3D(
+    state: RunState,
+    p: WorldPalette,
+    worldLeft: number,
+    worldRight: number
+  ): void {
+    const g = sampleGhostAt(state.ghostPlayback, state.time);
+    if (!g || g.x < worldLeft - 2 || g.x > worldRight + 2) return;
+    const b = this.batch;
+    const glow = hexToRgb(p.accentGlow);
+    // Serene floating holographic echo gliding slightly behind z = -0.85
+    b.pushFrustum(g.x, g.y + 0.3, g.y + 1.24, -0.85, 0.32, 0.14, 6, glow, 0.16, 0.85);
+    b.pushOctahedron(g.x + 0.12, g.y + 1.4, -0.85, 0.2, 1.1, state.time * 1.6, glow, glow, 0.92);
+  }
+
   private buildScarf3D(state: RunState, p: WorldPalette): void {
     const scarf = state.scarf;
     if (scarf.length < 2) return;
@@ -923,9 +1006,8 @@ export class Monument3DRenderer {
       const t1 = i / scarf.length;
       const h0 = 0.13 * (1 - t0 * 0.72);
       const h1 = 0.13 * (1 - t1 * 0.72);
-      // Gentle sinusoidal depth billow in Z makes the 3D scarf come alive!
-      const z0 = Math.sin(state.time * 9.0 - (i - 1) * 0.55) * 0.14 * t0;
-      const z1 = Math.sin(state.time * 9.0 - i * 0.55) * 0.14 * t1;
+      const z0 = Math.sin(state.time * 9.0 - (i - 1) * 0.55) * 0.16 * t0;
+      const z1 = Math.sin(state.time * 9.0 - i * 0.55) * 0.16 * t1;
 
       b.pushQuad(
         a.x, a.y - h0, z0 + 0.05,
@@ -951,7 +1033,6 @@ export class Monument3DRenderer {
     const rimC = hexToRgb(lerpHex(p.scarfBase, p.accentGlow, state.flow));
     const accentGlow = hexToRgb(p.accentGlow);
 
-    // Light Dash luminous trail cone
     if (r.dashing) {
       b.pushQuad(
         r.x - 2.3, r.y + 0.82, 0,
@@ -962,19 +1043,36 @@ export class Monument3DRenderer {
       );
     }
 
+    // Unfurled 3D Wingsuit Cloak Sails when Cloak-Gliding!
+    if (r.gliding) {
+      b.pushTri(
+        r.x + 0.25, r.y + 1.18, 0,
+        r.x - 0.95, r.y + 0.92, 1.15,
+        r.x - 0.55, r.y + 0.65, 0.12,
+        bodyC[0], bodyC[1], bodyC[2], 0
+      );
+      b.pushTri(
+        r.x + 0.25, r.y + 1.18, 0,
+        r.x - 0.55, r.y + 0.65, -0.12,
+        r.x - 0.95, r.y + 0.92, -1.15,
+        bodyC[0], bodyC[1], bodyC[2], 0
+      );
+      // Glowing wingtip strips
+      b.pushBox(r.x - 0.72, r.y + 0.98, 0.85, 0.65, 0.05, 0.08, accentGlow, accentGlow, accentGlow, 0.9);
+      b.pushBox(r.x - 0.72, r.y + 0.98, -0.85, 0.65, 0.05, 0.08, accentGlow, accentGlow, accentGlow, 0.9);
+    }
+
     if (r.sliding) {
-      // Sleek tucked slide silhouette in 3D
       b.pushFrustum(r.x, r.y + 0.06, r.y + 0.72, 0, 0.42 * r.squashX, 0.18, 6, bodyC, -0.35, 0);
       b.pushOctahedron(r.x + 0.08, r.y + 0.68, 0, 0.21, 1.05, 0.4, bodyC, bodyC, 0);
       return;
     }
 
-    // Articulated stride legs
+    const totalLean = r.leanAngle + r.spinAngle;
     const stride = r.grounded ? Math.sin(r.runPhase) * 0.3 : 0.28;
     b.pushBox(r.x + stride * 0.55, r.y + 0.28, 0.14, 0.14, 0.56, 0.14, bodyC, bodyC, bodyC);
     b.pushBox(r.x - stride * 0.55, r.y + 0.28, -0.14, 0.14, 0.56, 0.14, bodyC, bodyC, bodyC);
 
-    // Sculpted Monument Valley / Alto hooded traveler cloak
     b.pushFrustum(
       r.x,
       r.y + 0.34,
@@ -984,13 +1082,12 @@ export class Monument3DRenderer {
       0.16 * r.squashX,
       8,
       bodyC,
-      r.leanAngle,
+      totalLean,
       0
     );
 
-    // Luminous collar trim reflecting Flow aura
     b.pushFrustum(
-      r.x + Math.sin(r.leanAngle) * 0.84,
+      r.x + Math.sin(totalLean) * 0.84,
       r.y + 1.15 * r.squashY,
       r.y + 1.26 * r.squashY,
       0,
@@ -998,15 +1095,13 @@ export class Monument3DRenderer {
       0.19,
       8,
       rimC,
-      r.leanAngle,
+      totalLean,
       0.45 + state.flow * 0.45
     );
 
-    // Minimalist geometric hooded head
-    const headX = r.x + Math.sin(r.leanAngle) * 1.05;
-    const headY = r.y + 1.44 * r.squashY;
+    const headX = r.x + Math.sin(totalLean) * 1.05;
+    const headY = r.y + 0.34 + Math.cos(totalLean) * 1.1 * r.squashY;
     b.pushOctahedron(headX, headY, 0, 0.23, 1.12, 0.35, bodyC, bodyC, 0);
-    // Pointed traveler hood tip trailing behind
     b.pushPyramid(headX - 0.12, headY - 0.05, 0, 0.14, 0.32, 0.14, bodyC, bodyC);
   }
 
@@ -1017,6 +1112,15 @@ export class Monument3DRenderer {
       if (!pt.active) continue;
       const t = pt.life / pt.maxLife;
       const col = hexToRgb(pt.color);
+
+      if (pt.kind === 'wind') {
+        const len = pt.size * 1.4 * Math.sin(t * Math.PI);
+        if (len > 0.15) {
+          b.pushBox(pt.x, pt.y, -2.8, len, 0.04, 0.04, col, col, col, 0.72);
+        }
+        continue;
+      }
+
       const sz = Math.max(0.05, pt.size * t);
       if (pt.kind === 'ring') {
         const rad = pt.size + (1 - t) * 2.4;

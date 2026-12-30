@@ -41,10 +41,10 @@
 }
 
 .glass-panel {
-  background: rgba(16, 15, 26, 0.44);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 250, 240, 0.15);
+  background: rgba(16, 15, 26, 0.58);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(255, 250, 240, 0.16);
 }
 
 @keyframes gentleFadeIn {

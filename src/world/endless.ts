@@ -59,6 +59,7 @@ export function appendEndlessChunk(state: RunState, calmDemo: boolean): void {
 
   // Place atmospheric background monument every chunk
   const landmarkKinds: ScenicLandmark['kind'][] = [
+    'astrolabe',
     'spire',
     'ruinArch',
     'obelisk',
@@ -87,7 +88,6 @@ export function appendEndlessChunk(state: RunState, calmDemo: boolean): void {
     const span = createTerrainSpan(allocId(), knots);
     state.spans.push(span);
 
-    // Occasional scenic arch & shard wave
     const archX = startX + 24;
     const archY = sampleSpan(span, archX).y;
     newStructures.push({
@@ -109,8 +109,8 @@ export function appendEndlessChunk(state: RunState, calmDemo: boolean): void {
     return;
   }
 
-  // Choose from 5 sculptural set-pieces for Endless Horizon
-  const pattern = Math.abs(chunkIndex) % 5;
+  // Choose from 6 sculptural set-pieces for Endless Horizon
+  const pattern = Math.abs(chunkIndex) % 6;
 
   if (pattern === 0) {
     // 1. Downhill Dune Dive + Crystal Barrier + Light Gate
@@ -300,7 +300,7 @@ export function appendEndlessChunk(state: RunState, calmDemo: boolean): void {
 
     state.endlessCursorX = startX + len;
     state.endlessCursorY = knots[knots.length - 1].y;
-  } else {
+  } else if (pattern === 4) {
     // 5. Twin Step-Chasm + Light Gate Glide
     const spanA = createTerrainSpan(allocId(), [
       { x: startX, y: startY },
@@ -332,6 +332,42 @@ export function appendEndlessChunk(state: RunState, calmDemo: boolean): void {
 
     state.endlessCursorX = endStartX + 24;
     state.endlessCursorY = endStartY - 1.0;
+  } else {
+    // 6. Canyon Updraft + Ancient Sandstone Crumble Bridge Sky Crossing
+    const spanA = createTerrainSpan(allocId(), [
+      { x: startX, y: startY },
+      { x: startX + 18, y: startY - 1.2 },
+    ]);
+    const bridgeX = startX + 20;
+    const bridgeY = startY - 1.9;
+    const landX = startX + 42;
+    const landY = startY + 1.6;
+    const spanB = createTerrainSpan(allocId(), [
+      { x: landX, y: landY },
+      { x: landX + 28, y: landY - 1.4 },
+    ]);
+    state.spans.push(spanA, spanB);
+
+    newStructures.push({
+      id: allocId(),
+      kind: 'bridge',
+      x: bridgeX,
+      y: bridgeY,
+      width: 10.5,
+      height: 0.72,
+    });
+    newStructures.push({
+      id: allocId(),
+      kind: 'updraft',
+      x: startX + 33,
+      y: startY - 5.5,
+      width: 6.0,
+      height: 14.5,
+    });
+    addShardArc(newShards, allocId, startX + 31, landX + 6, startY + 1.4, landY + 2.2, 3.2, 6);
+
+    state.endlessCursorX = landX + 28;
+    state.endlessCursorY = landY - 1.4;
   }
 
   state.structures.push(...newStructures);

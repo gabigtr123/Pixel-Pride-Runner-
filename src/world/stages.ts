@@ -162,6 +162,32 @@ class StageBuilder {
     return this;
   }
 
+  updraft(x: number, width = 5.5, height = 13.5, absY?: number): this {
+    const y = absY !== undefined ? absY : this.groundY(x) - 3.5;
+    this.structures.push({
+      id: this.alloc(),
+      kind: 'updraft',
+      x,
+      y,
+      width,
+      height,
+    });
+    return this;
+  }
+
+  bridge(x: number, width = 10.5, absY?: number): this {
+    const y = absY !== undefined ? absY : this.groundY(x - 1) - 0.7;
+    this.structures.push({
+      id: this.alloc(),
+      kind: 'bridge',
+      x,
+      y,
+      width,
+      height: 0.72,
+    });
+    return this;
+  }
+
   shardArc(x0: number, x1: number, yOff0: number, yOff1: number, peak = 1.6, count = 5): this {
     for (let i = 0; i < count; i++) {
       const t = count === 1 ? 0.5 : i / (count - 1);
@@ -199,9 +225,9 @@ class StageBuilder {
 
   populateLandmarks(worldId: WorldId, length: number): this {
     const sets: Record<WorldId, ScenicLandmark['kind'][]> = {
-      dunes: ['ruinArch', 'obelisk', 'spire', 'monolithPair'],
-      sanctum: ['aqueduct', 'ruinArch', 'ring', 'spire'],
-      observatory: ['ring', 'monolithPair', 'spire', 'obelisk'],
+      dunes: ['ruinArch', 'obelisk', 'astrolabe', 'spire', 'monolithPair'],
+      sanctum: ['aqueduct', 'astrolabe', 'ruinArch', 'ring', 'spire'],
+      observatory: ['astrolabe', 'monolithPair', 'ring', 'spire', 'obelisk'],
     };
     const kinds = sets[worldId];
     for (let x = 22; x < length + 70; x += 38) {
@@ -344,10 +370,12 @@ function buildDunes2(): StageDefinition {
     .arch(82, 9.0)
     .shardArc(83, 90, 0.55, 0.55, 0, 4)
     .hazard(112, 2.0)
+    .bridge(131.5, 9.5, -8.8)
     .gate(135.5, 0, -6.2)
     .shardArcAbs(130, 143, -6.8, -6.4, 2.6, 5)
-    // Long downhill momentum dive stretch
+    // Long downhill momentum dive stretch + Updraft lift to high viaduct
     .barrier(164)
+    .updraft(171, 5.5, 13.5)
     .platform(180, 3.0, 15)
     .hazard(186, 2.2)
     .shardArc(182, 193, 4.4, 4.4, 0.6, 5)
@@ -411,10 +439,12 @@ function buildDunes3(): StageDefinition {
     .platform(124, 2.9, 13)
     .shardArc(126, 135, 4.4, 4.4, 0.4, 4)
     .hazard(130, 2.0)
+    .bridge(163.5, 10.5, -4.4)
     .gate(169, 0, -1.8)
     .shardArcAbs(163, 176, -2.4, -2.6, 2.5, 5)
-    // Sweeping dune valley
+    // Sweeping dune valley + Updraft lift over twin arches
     .barrier(196)
+    .updraft(204, 5.5, 13.5)
     .arch(216, 9.0)
     .arch(234, 9.0)
     .shardArc(218, 241, 3.4, 3.4, 0.5, 6)
@@ -461,10 +491,11 @@ function buildSanctum1(): StageDefinition {
       [62, 0],
     ]);
 
-  // Introduces Luminous Ribbon Rails spanning wide marble chasms!
+  // Introduces Luminous Ribbon Rails & Updraft Glides spanning wide marble chasms!
   b.shardArc(24, 44, 1.2, 1.2, 0.8, 5)
     .platform(52, 2.8, 14)
     .shardArc(54, 64, 4.3, 4.3, 0.4, 4)
+    .updraft(64, 5.2, 13.5)
     // Ribbon 1 across first marble chasm
     .ribbon(69.5, 2.2, 19.0, 2.4, true)
     // Span 2: Marble arches & viaduct
@@ -524,9 +555,11 @@ function buildSanctum2(): StageDefinition {
     .platform(102, 2.9, 14)
     .hazard(108, 2.0)
     .gate(132, 0, 2.6)
+    .bridge(146.0, 10.5, -0.6)
     .ribbon(143.0, 1.8, 22.0, 1.2, true)
     // Courtyard terraces
     .arch(184, 9.0)
+    .updraft(196, 5.5, 13.5)
     .platform(206, 3.0, 16)
     .barrier(214)
     .shardArc(208, 220, 4.5, 4.5, 0.5, 5)
@@ -626,6 +659,7 @@ function buildObservatory1(): StageDefinition {
     .platform(63, 4.4, 16)
     .shardArc(65, 77, 5.8, 5.8, 0.5, 5)
     .hazard(70, 2.0)
+    .updraft(108, 6.0, 14.5, -1.0)
     .gate(112, 0, 3.6)
     .shardArcAbs(106, 120, 2.6, 4.2, 2.4, 5)
     // Span 2: Monolith -> Light Gate aerial arc

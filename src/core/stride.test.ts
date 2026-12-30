@@ -5,6 +5,7 @@ import {
   createEndlessRun,
   createStageRun,
   FIXED_DT,
+  sampleGhostAt,
   stepRun,
 } from './physics.ts';
 import type { InputState } from './types.ts';
@@ -261,3 +262,105 @@ test('3D GeometryBatch and matrix helpers produce finite vertices without reallo
     assert.ok(Number.isFinite(vp[i]));
   }
 });
+
+test('cloak wingsuit glide gently caps descent velocity when holding jump mid-air', () => {
+  const run = createEndlessRun('sanctum', false);
+  stepRun(run, { ...IDLE, jumpHeld: true, jumpPressed: true }, FIXED_DT);
+  // Rise past apex then hold jump while descending
+  let sawGlide = false;
+  for (let i = 0; i < 140; i++) {
+    stepRun(run, { ...IDLE, jumpHeld: true }, FIXED_DT);
+    if (run.runner.gliding) {
+      sawGlide = true;
+      assert.ok(run.runner.vy >= -3.1, 'gliding descent speed must be gently capped');
+    }
+  }
+  assert.equal(sawGlide, true, 'holding jump while descending must engage Cloak Glide');
+});
+
+test('updraft wind column lifts runner upward and refreshes air-dash', () => {
+  const run = createEndlessRun('observatory', false);
+  run.runner.dashCooldown = 0.8;
+  run.structures = [
+    {
+      id: 700,
+      kind: 'updraft',
+      x: run.runner.x + 0.5,
+      y: run.runner.y - 2,
+      width: 6.0,
+      height: 14.0,
+    },
+  ];
+  const startY = run.runner.y;
+  for (let i = 0; i < 45; i++) {
+    stepRun(run, { ...IDLE, jumpHeld: true }, FIXED_DT);
+  }
+  assert.ok(run.runner.y > startY + 2.0, 'updraft column should lift runner high into the sky');
+  assert.equal(run.runner.dashCooldown, 0, 'updraft should refresh air-dash');
+  assert.equal(run.structures[0].triggered, true);
+});
+
+test('crumble bridge supports runner during grace window then drops behind them', () => {
+  const run = createEndlessRun('dunes', false);
+  run.spans = [];
+  run.runner.y = 3.0;
+  run.runner.grounded = false;
+  run.runner.vy = -2.0;
+  run.structures = [
+    {
+      id: 701,
+      kind: 'bridge',
+      x: run.runner.x - 1.0,
+      y: 2.0,
+      width: 14.0,
+      height: 0.72,
+    },
+  ];
+
+  let supported = false;
+  for (let i = 0; i < 90; i++) {
+    stepRun(run, IDLE, FIXED_DT);
+    if (run.runner.grounded && Math.abs(run.runner.y - 2.72) < 0.15) {
+      supported = true;
+    }
+  }
+  assert.equal(supported, true, 'bridge must support the runner cleanly on touchdown');
+  assert.equal(run.structures[0].triggered, true);
+  assert.equal(run.structures[0].collapsed, true, 'bridge should crumble after grace window');
+  assert.ok((run.structures[0].fallOffset ?? 0) > 1.0);
+});
+
+test('zen mode rescues runner gracefully into light instead of ending run on hazard', () => {
+  const run = createEndlessRun('dunes', false, true);
+  assert.equal(run.zenMode, true);
+  run.structures = [
+    {
+      id: 702,
+      kind: 'hazard',
+      x: run.runner.x + 1.2,
+      y: run.runner.y,
+      width: 2.0,
+      height: 1.4,
+    },
+  ];
+
+  for (let i = 0; i < 25; i++) {
+    stepRun(run, IDLE, FIXED_DT);
+  }
+  assert.equal(run.phase, 'playing', 'Zen Mode must never enter fallen phase');
+  assert.ok(run.runner.zenRescueTimer > 0, 'Zen rescue glow timer must trigger');
+  assert.ok(run.runner.invulnTimer > 0, 'Zen rescue must grant brief invulnerability');
+});
+
+test('ghost companion records stage trajectory and interpolates smoothly', () => {
+  const stage = getStageById('dunes-1');
+  const run = createStageRun(stage);
+  for (let i = 0; i < 120; i++) {
+    stepRun(run, IDLE, FIXED_DT);
+  }
+  assert.ok(run.ghostRecording.length >= 8, 'stage run must record periodic ghost samples');
+  const mid = sampleGhostAt(run.ghostRecording, 0.5);
+  assert.ok(mid !== null && Number.isFinite(mid.x) && Number.isFinite(mid.y));
+  assert.ok(mid.x > 4.0);
+});
+

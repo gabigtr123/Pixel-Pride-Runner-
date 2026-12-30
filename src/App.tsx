@@ -107,7 +107,8 @@ export function App(): React.ReactElement {
     (stage: StageDefinition) => {
       soundRef.current?.unlock();
       soundRef.current?.setWorld(stage.worldId);
-      runRef.current = createStageRun(stage);
+      const savedGhost = save.ghosts[stage.id] ?? null;
+      runRef.current = createStageRun(stage, savedGhost);
       recordedOutcomeRef.current = false;
       setPreviewWorldId(stage.worldId);
       setShowWorlds(false);
@@ -119,18 +120,22 @@ export function App(): React.ReactElement {
         lastStageId: stage.id,
       }));
     },
-    [syncSave]
+    [save.ghosts, syncSave]
   );
 
-  const startEndless = useCallback(() => {
-    soundRef.current?.unlock();
-    soundRef.current?.setWorld(previewWorldId);
-    runRef.current = createEndlessRun(previewWorldId, false);
-    recordedOutcomeRef.current = false;
-    setShowWorlds(false);
-    setShowHint(false);
-    setHud(getHudSnapshot(runRef.current));
-  }, [previewWorldId]);
+  const startEndless = useCallback(
+    (zenMode = false) => {
+      soundRef.current?.unlock();
+      soundRef.current?.setWorld(previewWorldId);
+      runRef.current = createEndlessRun(previewWorldId, false, zenMode);
+      recordedOutcomeRef.current = false;
+      setShowWorlds(false);
+      setShowHint(false);
+      setHud(getHudSnapshot(runRef.current));
+      syncSave((prev) => ({ ...prev, zenMode }));
+    },
+    [previewWorldId, syncSave]
+  );
 
   const returnToTitle = useCallback(() => {
     const wId = runRef.current.worldId;
@@ -173,7 +178,7 @@ export function App(): React.ReactElement {
     if (cur.mode === 'stage' && cur.stageId) {
       startStage(getStageById(cur.stageId));
     } else {
-      startEndless();
+      startEndless(cur.zenMode);
     }
   }, [startEndless, startStage]);
 
@@ -299,7 +304,14 @@ export function App(): React.ReactElement {
         if (state.phase === 'complete' && state.stageId) {
           const stars = computeStarsEarned(state);
           setSave((prev) =>
-            recordStageCompletion(prev, state.stageId!, state.shardsCollected, state.peakFlow, stars)
+            recordStageCompletion(
+              prev,
+              state.stageId!,
+              state.shardsCollected,
+              state.peakFlow,
+              stars,
+              state.ghostRecording
+            )
           );
         } else if (state.mode === 'endless' && !state.isTitleDemo) {
           setSave((prev) => recordEndlessRun(prev, state.distance, state.shardsCollected));
@@ -380,7 +392,7 @@ export function App(): React.ReactElement {
           save={save}
           onPlayContinue={() => startStage(getStageById(save.lastStageId))}
           onOpenWorlds={() => setShowWorlds(true)}
-          onStartEndless={startEndless}
+          onStartEndless={() => startEndless(false)}
           onSelectPreviewWorld={handlePreviewWorld}
           onToggleDimension={handleToggleDimension}
           onToggleMute={handleToggleMute}

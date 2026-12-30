@@ -25,7 +25,9 @@ export type StructureKind =
   | 'ribbon'    // Flowing luminous aerial ribbon rail (World 2 signature)
   | 'monolith'  // Etched stone wall-kick obelisk (World 3 signature)
   | 'barrier'   // Translucent crystal prism: jump over OR light-dash to shatter
-  | 'hazard';   // Clean dark geometric thorn cluster flush on terrain
+  | 'hazard'    // Clean dark geometric thorn cluster flush on terrain
+  | 'updraft'   // Shimmering vertical wind column that lifts gliding travelers high
+  | 'bridge';   // Ancient sandstone slab that gracefully crumbles after passage
 
 export interface WorldStructure {
   id: number;
@@ -43,6 +45,10 @@ export interface WorldStructure {
   triggered?: boolean;
   shattered?: boolean;
   shatterTime?: number;
+  /** Crumble bridge runtime state */
+  collapseTimer?: number;
+  collapsed?: boolean;
+  fallOffset?: number;
 }
 
 export interface LightShard {
@@ -64,7 +70,26 @@ export interface AmbientParticle {
   life: number;
   maxLife: number;
   color: string;
-  kind: 'dust' | 'spark' | 'shard' | 'ring';
+  kind: 'dust' | 'spark' | 'shard' | 'ring' | 'wind';
+}
+
+export interface AmbientBird {
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  wingPhase: number;
+  scale: number;
+}
+
+export interface GhostSample {
+  t: number;
+  x: number;
+  y: number;
+  sliding: number; // 0 or 1
+  gliding: number; // 0 or 1
 }
 
 export interface InputState {
@@ -83,6 +108,8 @@ export interface RunnerState {
   groundSlope: number;
   sliding: boolean;
   diving: boolean;
+  gliding: boolean;
+  inUpdraft: boolean;
   dashing: boolean;
   dashTimer: number;
   dashCooldown: number;
@@ -92,13 +119,17 @@ export interface RunnerState {
   coyoteTimer: number;
   jumpBufferTimer: number;
   dashBufferTimer: number;
-  /** Visual articulation */
+  /** Visual articulation & aerial mastery */
   runPhase: number;
   leanAngle: number;
+  spinAngle: number;
+  spinArmed: boolean;
+  spinCompleted: boolean;
   squashX: number;
   squashY: number;
   invulnTimer: number;
   wallKickTimer: number;
+  zenRescueTimer: number;
 }
 
 export interface ScarfNode {
@@ -135,7 +166,7 @@ export interface StageDefinition {
 export interface ScenicLandmark {
   x: number;
   y: number;
-  kind: 'spire' | 'ruinArch' | 'obelisk' | 'aqueduct' | 'ring' | 'monolithPair';
+  kind: 'spire' | 'ruinArch' | 'obelisk' | 'aqueduct' | 'ring' | 'monolithPair' | 'astrolabe';
   scale: number;
   layer: 'far' | 'mid';
 }
@@ -149,6 +180,10 @@ export type AudioEvent =
   | { type: 'shatter' }
   | { type: 'wallKick' }
   | { type: 'grindStart' }
+  | { type: 'somersault' }
+  | { type: 'updraft' }
+  | { type: 'bridgeCrumble' }
+  | { type: 'zenRescue' }
   | { type: 'complete' }
   | { type: 'fall' };
 
@@ -161,6 +196,7 @@ export interface RunState {
   stageSubtitle: string;
   stageLength: number;
   baseSpeed: number;
+  zenMode: boolean;
   time: number;
   distance: number;
   shardsCollected: number;
@@ -168,6 +204,7 @@ export interface RunState {
   shardGoal: number;
   shardStreak: number;
   shardStreakTimer: number;
+  somersaultsLanded: number;
   /** Smooth 0..1 luminous flow state (no arcade popups, drives scarf length, camera & audio). */
   flow: number;
   peakFlow: number;
@@ -175,6 +212,8 @@ export interface RunState {
   skyCycle: number;
   /** Subtle white/warm flash on Light Gate or Sanctum crossing (0..1). */
   lightPulse: number;
+  /** Brief tactile freeze (seconds) on Crystal Barrier shatter. */
+  hitstopTimer: number;
   runner: RunnerState;
   scarf: ScarfNode[];
   camera: CameraState;
@@ -184,6 +223,11 @@ export interface RunState {
   landmarks: ScenicLandmark[];
   particles: AmbientParticle[];
   particleCursor: number;
+  birds: AmbientBird[];
+  birdCursor: number;
+  ghostPlayback: GhostSample[] | null;
+  ghostRecording: GhostSample[];
+  ghostRecordTimer: number;
   events: AudioEvent[];
   /** Endless generator frontier cursor (world X). */
   endlessCursorX: number;
@@ -205,9 +249,11 @@ export interface StageRecord {
 export interface SaveData {
   dimension: RenderDimension;
   muted: boolean;
+  zenMode: boolean;
   lastWorldId: WorldId;
   lastStageId: string;
   stages: Record<string, StageRecord>;
+  ghosts: Record<string, GhostSample[]>;
   endlessBestDistance: number;
   endlessBestShards: number;
 }
@@ -219,12 +265,15 @@ export interface HudSnapshot {
   stageId: string | null;
   stageName: string;
   stageSubtitle: string;
+  zenMode: boolean;
   progress: number;
   distance: number;
   shardsCollected: number;
   shardGoal: number;
   flow: number;
   peakFlow: number;
+  somersaultsLanded: number;
   starsEarned: number;
   dashReady: boolean;
+  gliding: boolean;
 }

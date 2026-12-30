@@ -142,7 +142,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
         {showHint ? (
           <div className="mx-auto hidden rounded-full px-4 py-1.5 text-[10px] uppercase tracking-[0.24em] text-[#FBF7F0]/75 sm:block animate-fade-in">
-            Space Jump · Down Slide / Dive · Shift Light Dash
+            Space Jump / Hold Glide · Down Slide / Dive · Shift Light Dash
           </div>
         ) : (
           <div />

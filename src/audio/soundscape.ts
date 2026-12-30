@@ -242,6 +242,21 @@ export class AmbientSoundscape {
         this.playAirWhoosh(440, 1300, 0.14, 0.18);
       } else if (ev.type === 'grindStart') {
         this.playBellTone(scale[6], 0.09, 0.45);
+      } else if (ev.type === 'somersault') {
+        const now = ctx.currentTime;
+        this.playBellTone(scale[5], 0.13, 0.72, now);
+        this.playBellTone(scale[7], 0.12, 0.85, now + 0.06);
+        this.playBellTone(scale[9], 0.10, 0.95, now + 0.12);
+      } else if (ev.type === 'updraft') {
+        this.playAirWhoosh(280, 1250, 0.18, 0.55);
+        this.playBellTone(scale[4], 0.08, 0.65);
+      } else if (ev.type === 'bridgeCrumble') {
+        this.playAirWhoosh(180, 72, 0.14, 0.32);
+      } else if (ev.type === 'zenRescue') {
+        const now = ctx.currentTime;
+        this.playBellTone(scale[2], 0.12, 1.1, now);
+        this.playBellTone(scale[4], 0.11, 1.25, now + 0.08);
+        this.playBellTone(scale[6], 0.10, 1.4, now + 0.16);
       } else if (ev.type === 'complete') {
         const now = ctx.currentTime;
         [0, 2, 4, 5, 7].forEach((idx, n) => {
