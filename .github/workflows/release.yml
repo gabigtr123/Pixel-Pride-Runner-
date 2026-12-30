@@ -182,9 +182,9 @@ jobs:
           RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           FORCE_PRERELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || false }}
         run: |
-          if [[ "$FORCE_PRERELEASE" == "true" ]] || [[ "$RELEASE_TAG" =~ -(alpha|beta|rc) ]]; then
-            echo "Skipping F-Droid/Pages deploy for pre-release ${RELEASE_TAG}."
-            exit 0
-          fi
           gh workflow run deploy-pages.yml --ref main
-          echo "Triggered deploy-pages.yml on main to index ${RELEASE_TAG} in the signed F-Droid repo."
+          if [[ "$FORCE_PRERELEASE" == "true" ]] || [[ "$RELEASE_TAG" =~ -(alpha|beta|rc) ]]; then
+            echo "Triggered deploy-pages.yml on main to sync live /beta/ Web preview for ${RELEASE_TAG} (F-Droid excludes pre-releases)."
+          else
+            echo "Triggered deploy-pages.yml on main to index ${RELEASE_TAG} in the signed F-Droid repo and update GitHub Pages."
+          fi

@@ -21,7 +21,7 @@ on:
       - ".github/ISSUE_TEMPLATE/**"
       - ".github/PULL_REQUEST_TEMPLATE.md"
   release:
-    types: [published, edited]
+    types: [published, edited, prereleased]
   workflow_dispatch:
 
 permissions:
@@ -37,21 +37,44 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout main (stable root)
         uses: actions/checkout@v7
         with:
           ref: main
+
+      - name: Detect latest beta branch
+        id: detect_beta
+        run: |
+          BETA_BRANCH=$(git ls-remote --heads origin 'beta/*' | awk '{sub("refs/heads/", "", $2); print $2}' | sort -V | tail -n 1 || true)
+          echo "branch=${BETA_BRANCH}" >> "$GITHUB_OUTPUT"
+          echo "Detected beta branch: ${BETA_BRANCH:-none}"
+
+      - name: Checkout latest beta branch (for /beta/)
+        if: steps.detect_beta.outputs.branch != ''
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.detect_beta.outputs.branch }}
+          path: beta-src
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
           node-version: "24"
 
-      - name: Install Web dependencies
+      - name: Install Web dependencies (main)
         run: npm install --no-audit --no-fund
 
-      - name: Build Web PWA bundle
+      - name: Build Web PWA bundle (main)
         run: npm run build
+
+      - name: Build Web PWA bundle (/beta/)
+        if: steps.detect_beta.outputs.branch != ''
+        working-directory: beta-src
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+          rm -rf ../dist/beta
+          cp -R dist ../dist/beta
 
       - name: Setup Java 21 (for F-Droid index signing)
         uses: actions/setup-java@v6
