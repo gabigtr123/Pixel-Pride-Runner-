@@ -41,7 +41,7 @@ object WeatherService {
     private const val MAX_RESPONSE_BYTES = 64 * 1024
     private const val FAST_CACHE_MAX_AGE_NS = 10L * 60L * 1_000_000_000L // 10 minutes
     private const val FALLBACK_CACHE_MAX_AGE_NS = 2L * 60L * 60L * 1_000_000_000L // 2 hours
-    private const val USER_AGENT = "PixelStride-Android/8.6.1 (+https://github.com/gabigtr123/Pixel-Pride-Runner-)"
+    private const val USER_AGENT = "PixelStride-Android/8.7.0 (+https://github.com/gabigtr123/Pixel-Pride-Runner-)"
 
     private val ioExecutor = Executors.newFixedThreadPool(2) { r ->
         Thread(r, "PixelStride-WeatherIO").apply { isDaemon = true }

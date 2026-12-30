@@ -1,0 +1,3 @@
+- 3D Lateral Voxel Mode: 1-tap 2D/3D toggle with articulated 3D heroes, enemies, 8 bosses, 6 pets, 7 power-ups & all 10 biomes in a clean side-scrolling view!
+- Camera-Lens Rain (AGSL GPU): Screen-space raindrops with soft localized optical blur, gentle refraction, impact splash rings, sliding drips, plus ground & platform splash crowns in 2D and 3D.
+- Polish & Speed: Modular architecture, zero-alloc HUD button pooling, accessibility upgrades & stability fixes.

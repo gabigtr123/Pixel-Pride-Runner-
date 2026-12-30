@@ -1,0 +1,3 @@
+- Mod 3D Voxel Lateral: Comutare 2D/3D dintr-o atingere cu eroi 3D articulați, inamici, 8 boși, 6 animale, 7 power-up-uri și toate cele 10 biomuri într-o vedere laterală clară!
+- Ploaie pe Lentila Camerei (AGSL GPU): Picături pe ecran cu blur optic localizat, refracție fină, inele de impact și dâre care alunecă, plus coroane de stropi pe sol și platforme în 2D și 3D.
+- Stabilitate & Viteză: Arhitectură modulară, HUD fără alocări, accesibilitate și corecții de stabilitate.

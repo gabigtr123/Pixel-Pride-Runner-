@@ -144,7 +144,7 @@ export function bumpRepoVersion(rootDir, target, { dryRun = false } = {}) {
       rel: 'public/sw.js',
       next: replaceOrThrow(
         fs.readFileSync(swPath, 'utf8'),
-        /(const CACHE_NAME = 'pixel-stride-pwa-v)[^']+(';)/,
+        /(const CACHE_NAME = (?:'pixel-stride-pwa-v|`\$\{CACHE_PREFIX\}v))[^'`]+(['`];)/,
         `$1${nextVersion}$2`,
         'public/sw.js',
       ),

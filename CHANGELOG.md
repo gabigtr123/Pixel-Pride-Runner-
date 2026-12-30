@@ -2,6 +2,17 @@
 
 All notable milestones and updates for **Pixel Stride** are documented here.
 
+## [v8.7.0] — Current Stable Release (3D Lateral Voxel Mode, Camera-Lens Rain & Modular Architecture)
+- **3D Lateral Voxel Mode on Web (WebGL2 + 4× MSAA) & Native Android (`src/game/render/voxel3d/`, `World3DRenderer.kt`):**
+  - Full 1-tap **2D / 3D** toggle (`3` / `KEYCODE_3`, Title bar, Playing HUD, and Command Hub / Weather modal) delivering a straight-on **lateral side-scrolling 3D view** matching 2D normal mode (`yaw = 0°`, level horizon, aspect-adaptive framing across portrait phones, tablets, and widescreen, and automatic Retina DPR resizing on 2D↔3D toggle).
+  - **WebGL2 HDR Engine:** Instanced Box/Pyramid/Prism pipeline with **4× hardware MSAA**, texel-snapped `2048×2048` 9-tap Vogel PCF directional shadows, linear lighting, dynamic Hero/Boss/Volcanic point lights, emissive Bloom, ACES Filmic tone mapping, and procedural Rayleigh sky dome across all 10 biomes & 5 themes.
+  - **Articulated 3D Voxel Models (Web & Android):** Handcrafted multi-part 3D figurines with animated stride kinematics for all 8 Heroes + Custom Hero, Holographic Ghost, Hopper & Swooper enemies, all 8 Bosses, all 6 Pets, and all 7 Power-Ups — keeping the native Android release APK well under 1,250 KB with zero WebView.
+- **Camera-Lens Raindrop Refraction, Localized Blur & Impact Splashes (`webgl3dRenderer.ts`, `weatherRenderer.ts`, `RainLensEffect.kt`, `scene3dBuilder.ts`, `World3DRenderer.kt`, `WorldRenderer.kt`):**
+  - **Screen-Space Raindrops (Web 3D WebGL2 + Web 2D Canvas + Android 15–18 AGSL `RuntimeShader`):** Analytical cell-bounded raindrops with delicate impact splash rings, smooth 9-tap localized optical defocus blur & subtle convex glass refraction, slow gravity-sliding drip trails with micro-beads, lingering drying fade, and clear hero/obstacle lane readability (rendered below crisp Android HUD overlays via `RenderNode`).
+  - **Ground & Platform Splash Crowns:** Expanding water ripple rings and ballistic popping micro-droplets wherever rain strikes the ground, puddles, and elevated platform ledges in both 2D and 3D.
+- **Code Review Fixes, Accessibility & Modular Architecture (#20):**
+  - Added NaN/storage guards, `useDialogFocus` modal focus-trapping & ARIA polish, zero-alloc HUD button pooling & `BiomeTransitionFrame` reuse, shared `colorUtils` / `storage` / `codec` modules, decomposed world renderers & Command Hub tabs, modular Android `GameViewActionHandler.kt` & `ShareCodeCodec.kt`, and scope-isolated `/beta/` GitHub Pages preview support (`96/96` Web unit tests + full Android CI passing).
+
 ## [v8.7.0-beta.4] — Pre-Release Beta (Plain Lateral 3D Side-View & Codebase Architecture Sync)
 - **Plain Lateral 3D Side-View on Web & Native Android (`math3d.ts`, `webgl3dRenderer.ts`, `World3DRenderer.kt`):**
   - Switched both Web (WebGL2) and Native Android 3D renderers to a **straight-on lateral side-scrolling camera** matching 2D normal mode (`yaw = 0°`, `eye.x == target.x`, level ground horizon with subtle ~3.5° elevation to showcase 3D top depth and parallax, aspect-adaptive framing across portrait phones, tablets, and widescreen).
@@ -46,7 +57,7 @@ All notable milestones and updates for **Pixel Stride** are documented here.
 - **Unit Test Coverage (`src/game/voxel3d.test.ts`, `Mode3DTest.kt`):**
   - Added Web & Kotlin unit tests verifying 3D camera matrices, dynamic FOV boosts, Manhattan distance voxel inflation, greedy span compression, multi-theme 3D scene generation, and backwards-compatible persistence.
 
-## [v8.6.1] — Current Stable Release (Deep Web & Android Parity, Stability & Zero-Alloc Pass)
+## [v8.6.1] — Stable Release (Deep Web & Android Parity, Stability & Zero-Alloc Pass)
 - **Web & PWA Fixes, Performance & Resilience:**
   - Guarded the `bossProjectiles` collision loop against `undefined` crashes when Chrono Shield or Second Wind clears projectiles mid-iteration, fixed Hero Creator opening behind Command Hub (`z-[60]` > `z-50`), fixed Odyssey+ Remix ghost save/load/restart (`odyssey_remix_[1-8]`), stopped BGM on Odyssey Victory, extended noise buffer to `0.45s` so thunder never clips, unlocked `AudioContext` synchronously on gestures, and suspended audio on tab hide.
   - Preserved >120Hz substep accumulator remainders, added `onLostPointerCapture` & non-blocking touch-bar gaps, gated ghost Base64 encoding to paused/gameover, cached $O(1)$ ghost cumulative distances & static screen gradients, separated Physics Lab vector labels (`N`, `Fd`, `v`, `mg`), added `ModalErrorBoundary` around lazy modals, split React into a cached `react-vendor` chunk (main chunk `531.6 kB` → `315.6 kB`), and hardened `sw.js` offline navigation fallback & `manifest.webmanifest` icon purposes.
