@@ -962,111 +962,86 @@ vec3 hash32(vec2 p) {
   return fract((p3.xxy + p3.yzz) * p3.zyx);
 }
 
-// Static lens impact droplets: splash ring burst -> plump convex water bead -> gradual fade
-// Returns vec2(convexHeight, impactSplashRing)
-vec2 staticRainSplashes(vec2 uv, float t, float scale, float density) {
-  vec2 st = uv * scale;
+// Analytical, cell-bounded impact raindrop layer (ZERO grid seam lines, ZERO donut artifacts!)
+// Returns vec4(normalX, normalY, blurMask, splashRing)
+vec4 lensImpactLayer(vec2 p, float t, float scale, float density, float seedOffset) {
+  vec2 st = p * scale;
   vec2 id = floor(st);
   vec2 gv = fract(st) - 0.5;
-  vec3 rnd = hash32(id + scale * 13.7);
-  if (rnd.x > density) return vec2(0.0);
+  vec3 rnd = hash32(id + seedOffset);
+  if (rnd.x > density) return vec4(0.0);
 
-  vec2 offs = (rnd.yz - 0.5) * 0.62;
-  vec2 d = gv - offs;
-  // Slightly elongated vertically by gravity on glass
-  d.y *= 0.84;
-  float dist = length(d);
-
-  float cycle = fract(t * (0.28 + rnd.y * 0.24) + rnd.z * 7.13);
-  // Quick swell on impact, long linger, smooth evaporation
-  float fadeIn = smoothstep(0.0, 0.045, cycle);
-  float fadeOut = 1.0 - smoothstep(0.58, 0.96, cycle);
+  // Lifecycle: crisp impact -> brief splash ring -> calm blurred water bead -> fade out
+  float cycle = fract(t * (0.24 + rnd.y * 0.22) + rnd.z * 11.7);
+  float fadeIn = smoothstep(0.0, 0.04, cycle);
+  float fadeOut = 1.0 - smoothstep(0.55, 0.94, cycle);
   float life = fadeIn * fadeOut;
+  if (life <= 0.001) return vec4(0.0);
 
-  float baseR = (0.14 + rnd.z * 0.14) * (0.85 + 0.25 * smoothstep(0.0, 0.12, cycle));
-  float dome = smoothstep(baseR, baseR * 0.15, dist) * life;
-  float h = sqrt(max(0.0, dome)) * (0.72 + 0.35 * rnd.y);
+  // Natural droplet radius strictly bounded inside cell so splash ring NEVER touches cell edges (<= 0.46)
+  float baseR = 0.085 + rnd.z * 0.075;
+  float maxFootprint = baseR * 2.15;
+  float maxOff = max(0.0, 0.46 - maxFootprint);
+  vec2 offs = (rnd.yz - 0.5) * 2.0 * maxOff;
 
-  // Expanding splash impact ring + 4 micro-splatter beads right on lens hit
-  float impactPhase = clamp(cycle / 0.15, 0.0, 1.0);
-  float splashFade = (1.0 - impactPhase) * smoothstep(0.0, 0.025, cycle);
-  float ringR = baseR * (0.55 + impactPhase * 2.15);
-  float ring = smoothstep(0.045, 0.0, abs(dist - ringR)) * splashFade;
-  float ang = atan(d.y, d.x);
-  float crown = 0.62 + 0.38 * sin(ang * 5.0 + rnd.x * 24.0);
-  float splash = ring * crown;
+  vec2 d = gv - offs;
+  vec2 ell = vec2(d.x, d.y * 0.86);
+  float dist = length(ell);
 
-  return vec2(h, splash);
+  // Smooth spherical lens dome (r in [0..1]) — exact analytical normal, zero center flat spot!
+  float rNorm = dist / baseR;
+  float mask = smoothstep(1.0, 0.72, rNorm) * life;
+  vec2 normal = (rNorm < 1.0) ? (ell / baseR) * sqrt(max(0.0, 1.0 - rNorm * rNorm)) * mask : vec2(0.0);
+
+  // Delicate expanding splash ring right when the drop lands on the glass
+  float impactP = clamp(cycle / 0.16, 0.0, 1.0);
+  float ringFade = (1.0 - impactP) * smoothstep(0.0, 0.03, cycle);
+  float ringR = baseR * (0.85 + impactP * 1.15);
+  float ring = smoothstep(0.024, 0.0, abs(dist - ringR)) * ringFade;
+
+  return vec4(normal, mask, ring);
 }
 
-// Gravity-sliding camera-lens raindrop layer with organic stick-slip motion & pinched-off micro-bead trails
-// Returns vec2(dropHeight, wetTrailMask)
-vec2 slidingDripLayer(vec2 uv, float t, float scale, float windX, float density) {
-  vec2 grid = vec2(2.0, 1.0) * scale;
-  vec2 st = uv * grid;
-  // Scroll grid downward slowly
-  st.y += t * 0.24;
+// Sparse slow-sliding gravity drip layer with analytical normals & bounded micro-beads
+// Returns vec4(normalX, normalY, blurMask, trailMask)
+vec4 lensDripLayer(vec2 p, float t, float scale, float windX, float density, float seedOffset) {
+  vec2 grid = vec2(1.8, 0.85) * scale;
+  vec2 st = p * grid;
+  st.y += t * 0.16;
   vec2 id = floor(st);
-  vec3 rnd = hash32(id + scale * 31.1);
-  if (rnd.x > density) return vec2(0.0);
+  vec3 rnd = hash32(id + seedOffset);
+  if (rnd.x > density) return vec4(0.0);
 
-  // Per-column phase offset so drops never fall in lockstep
-  float colShift = rnd.y * 6.28318;
-  st.y += rnd.z;
-  id = floor(st);
-  rnd = hash32(id + scale * 31.1);
   vec2 gv = fract(st) - 0.5;
+  float localT = t * (0.52 + rnd.z * 0.28) + rnd.y * 6.28318;
+  float dropY = -sin(localT + sin(localT + sin(localT) * 0.45)) * 0.30;
+  float xOff = clamp((rnd.y - 0.5) * 0.42 + sin(p.y * 12.0 + rnd.z * 9.0) * 0.06 + windX * 0.04, -0.32, 0.32);
 
-  float localT = t * (0.68 + rnd.z * 0.36) + colShift;
-  // Stick-slip downward gravity slide
-  float dropY = -sin(localT + sin(localT + sin(localT) * 0.55)) * 0.41;
-  // Organic horizontal wiggle + wind drift
-  float wiggle = (rnd.x - 0.5) * 0.55;
-  float yCurve = uv.y * 16.0 + rnd.y * 12.0;
-  wiggle += sin(yCurve) * pow(sin(yCurve * 0.5), 4.0) * 0.16 + windX * 0.08;
-  wiggle = clamp(wiggle, -0.36, 0.36);
+  // Main teardrop bead (strictly bounded within cell)
+  vec2 d = (gv - vec2(xOff, dropY)) / vec2(1.8, 0.85);
+  float baseR = 0.042 + rnd.z * 0.018;
+  vec2 ell = vec2(d.x, d.y * 0.78);
+  float dist = length(ell);
+  float rNorm = dist / baseR;
+  float mainMask = smoothstep(1.0, 0.68, rNorm);
+  vec2 nMain = (rNorm < 1.0) ? (ell / baseR) * sqrt(max(0.0, 1.0 - rNorm * rNorm)) * mainMask : vec2(0.0);
 
-  vec2 dropPos = (gv - vec2(wiggle, dropY)) / vec2(2.0, 1.0);
-  // Teardrop taper: slightly fuller at bottom
-  float dropDist = length(dropPos * vec2(1.0, 0.86));
-  float mainDrop = smoothstep(0.072, 0.012, dropDist);
+  // Soft wet blur trail + tiny micro-beads behind the sliding drop
+  float above = smoothstep(0.0, 0.04, gv.y - dropY) * smoothstep(0.42, dropY, gv.y);
+  float xDist = abs(gv.x - xOff) / 1.8;
+  float trailBlur = smoothstep(baseR * 0.65, 0.0, xDist) * above * 0.45;
 
-  // Pinched-off micro-beads left behind above the sliding main drop
-  vec2 trailPos = (gv - vec2(wiggle, t * 0.24)) / vec2(2.0, 1.0);
-  trailPos.y = (fract(trailPos.y * 7.5) - 0.5) / 7.5;
-  float trailDist = length(trailPos);
-  float aboveMask = smoothstep(-0.02, 0.03, gv.y - dropY);
-  float trailFade = smoothstep(0.48, dropY, gv.y);
-  float microBeads = smoothstep(0.028 * trailFade, 0.006, trailDist) * aboveMask;
+  // Pinched micro-beads along trail (strictly inside cell)
+  float beadY = (fract((gv.y + 0.5) * 6.0) - 0.5) / 6.0;
+  vec2 bd = vec2(gv.x - xOff, beadY) / vec2(1.8, 0.85);
+  float bR = baseR * 0.38;
+  float bNorm = length(bd) / bR;
+  float beadMask = smoothstep(1.0, 0.60, bNorm) * above * 0.75;
+  vec2 nBead = (bNorm < 1.0) ? (bd / bR) * beadMask * 0.55 : vec2(0.0);
 
-  // Soft wet track channel connecting micro-beads
-  float xBand = smoothstep(0.036, 0.008, abs(gv.x - wiggle) * 0.5);
-  float wetStreak = xBand * aboveMask * trailFade * 0.42;
-
-  float height = max(sqrt(max(0.0, mainDrop)) * 1.15, microBeads * 0.68);
-  return vec2(height, max(microBeads, wetStreak));
-}
-
-// Combined lens water field: returns vec3(height, splashRing, trailMask)
-vec3 evaluateLensRain(vec2 uv, float t, float rainAmt, float stormAmt, float windX) {
-  vec2 p = vec2((uv.x - 0.5) * uAspect, uv.y - 0.5);
-  float staticDens = clamp(0.48 + rainAmt * 0.34 + stormAmt * 0.16, 0.0, 0.96);
-  float dripDens = clamp(0.42 + rainAmt * 0.36 + stormAmt * 0.20, 0.0, 0.95);
-
-  vec2 s1 = staticRainSplashes(p + vec2(0.17, -0.09), t, 4.4, staticDens);
-  vec2 s2 = staticRainSplashes(p + vec2(-0.31, 0.23), t * 1.28 + 3.7, 7.2, staticDens * 0.88);
-  vec2 d1 = slidingDripLayer(p, t, 2.35, windX, dripDens);
-  vec2 d2 = slidingDripLayer(p + vec2(0.43, 0.19), t * 1.22 + 5.1, 3.85, windX, dripDens * (0.62 + 0.38 * stormAmt));
-
-  float h = max(max(s1.x, s2.x * 0.85), max(d1.x, d2.x * 0.82));
-  float splash = max(s1.y, s2.y * 0.85);
-  float trail = max(d1.y, d2.y * 0.85);
-
-  // Subtle center-lane readability relief right over the hero/obstacles without losing dramatic impact
-  float centerDist = length((uv - vec2(0.32, 0.62)) * vec2(1.3, 1.8));
-  float gameplayRelief = mix(0.62, 1.0, smoothstep(0.08, 0.42, centerDist));
-
-  return vec3(h * rainAmt * gameplayRelief, splash * rainAmt, trail * rainAmt * gameplayRelief);
+  float mask = max(mainMask, max(beadMask, trailBlur));
+  vec2 normal = nMain + nBead * (1.0 - mainMask);
+  return vec4(normal, mask, trailBlur);
 }
 
 void main() {
@@ -1096,71 +1071,61 @@ void main() {
     col = mix(col, blurCol, clamp(tiltBlur, 0.0, 0.82));
   }
 
-  // ---- Screen-Space Camera-Lens Raindrops: Localized Defocus Blur + Convex Refraction + Splash Rings ----
+  // ---- Screen-Space Camera-Lens Raindrops: Clean Localized Blur + Gentle Convex Refraction ----
   if (uRainIntensity > 0.02) {
     float rAmt = clamp(uRainIntensity, 0.0, 1.0);
     float sAmt = clamp(uStormFactor, 0.0, 1.0);
-    vec3 rf0 = evaluateLensRain(vUv, uElapsed, rAmt, sAmt, uRainWind);
-    float dropH = rf0.x;
-    float splashRing = rf0.y;
-    float wetTrail = rf0.z;
-    float waterMask = clamp(max(smoothstep(0.04, 0.22, dropH), max(splashRing * 0.85, wetTrail * 0.55)), 0.0, 1.0);
+    vec2 p = vec2((vUv.x - 0.5) * uAspect, vUv.y - 0.5);
 
-    // Subtle humid glass mist around outer lens edges during heavy Rain/Storm
-    vec2 edgeV = (vUv - 0.5) * 2.0;
-    float edgeHumid = smoothstep(0.55, 1.38, length(edgeV)) * rAmt * (0.14 + 0.14 * sAmt);
-    if (edgeHumid > 0.01 && waterMask < 0.85) {
-      vec2 mr = uTexelSize * (3.2 + 2.5 * sAmt);
-      vec3 mistBlur = (
-        texture(uSceneTex, clamp(vUv + vec2( mr.x,  mr.y), 0.002, 0.998)).rgb +
-        texture(uSceneTex, clamp(vUv + vec2(-mr.x,  mr.y), 0.002, 0.998)).rgb +
-        texture(uSceneTex, clamp(vUv + vec2( mr.x, -mr.y), 0.002, 0.998)).rgb +
-        texture(uSceneTex, clamp(vUv + vec2(-mr.x, -mr.y), 0.002, 0.998)).rgb
-      ) * 0.25;
-      col = mix(col, mistBlur * vec3(0.95, 0.98, 1.04), edgeHumid * (1.0 - waterMask * 0.65));
-    }
+    // Keep hero & obstacle lane super clean while letting natural drops hit around the glass
+    float laneDist = length((vUv - vec2(0.36, 0.56)) * vec2(1.25, 1.95));
+    float laneMask = mix(0.28, 1.0, smoothstep(0.14, 0.52, laneDist));
 
-    if (waterMask > 0.008) {
-      // Smooth central-difference surface normal (zero dFdx blockiness!)
-      float eps = 0.0026;
-      float hx = evaluateLensRain(vUv + vec2(eps, 0.0), uElapsed, rAmt, sAmt, uRainWind).x;
-      float hy = evaluateLensRain(vUv + vec2(0.0, eps), uElapsed, rAmt, sAmt, uRainWind).x;
-      vec2 n2 = clamp(vec2(dropH - hx, dropH - hy) / eps * 0.065, vec2(-1.0), vec2(1.0));
+    float impDens = (0.16 + 0.14 * sAmt) * rAmt;
+    float dripDens = (0.14 + 0.12 * sAmt) * rAmt;
 
-      // Fade refraction displacement smoothly near viewport edges to prevent border smearing
-      float borderSafe = smoothstep(0.0, 0.05, min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y)));
-      vec2 refractOffset = n2 * (0.052 + 0.022 * sAmt) * borderSafe;
+    vec4 L1 = lensImpactLayer(p + vec2(0.11, -0.07), uElapsed, 8.5, impDens, 13.7);
+    vec4 L2 = lensImpactLayer(p + vec2(-0.29, 0.19), uElapsed * 1.18 + 4.3, 13.0, impDens * 0.85, 47.3);
+    vec4 D1 = lensDripLayer(p + vec2(0.05, 0.13), uElapsed, 5.2, uRainWind, dripDens, 91.1);
+
+    // Combine cleanly via max-dominance (zero muddy overlap)
+    vec2 n2 = L1.xy + L2.xy * 0.8 + D1.xy;
+    float dropMask = clamp(max(max(L1.z, L2.z * 0.9), D1.z) * laneMask, 0.0, 1.0);
+    float splashRing = clamp(max(L1.w, L2.w * 0.85) * (0.55 + 0.45 * laneMask), 0.0, 1.0);
+    float totalMask = clamp(max(dropMask, splashRing * 0.7), 0.0, 1.0);
+
+    if (totalMask > 0.005) {
+      float borderSafe = smoothstep(0.0, 0.04, min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y)));
+      // Subtle, realistic glass refraction (never scrambles background geometry!)
+      vec2 refractOffset = clamp(n2, vec2(-1.0), vec2(1.0)) * (0.011 + 0.005 * sAmt) * borderSafe;
       vec2 refrUv = clamp(vUv - refractOffset, vec2(0.002), vec2(0.998));
 
-      // 7-tap circular lens-defocus bokeh blur right inside every raindrop & splash hit!
-      float blurPx = (4.8 + dropH * 5.2 + splashRing * 4.5 + wetTrail * 2.2) * (0.85 + 0.35 * sAmt);
+      // Smooth 9-tap circular optical defocus blur strictly localized inside each raindrop/splash!
+      float blurPx = (6.5 + 4.0 * sAmt) * (0.55 + 0.45 * dropMask);
       vec2 br = uTexelSize * blurPx;
-      vec3 cCenter = vec3(
-        texture(uSceneTex, clamp(refrUv - refractOffset * 0.09, 0.002, 0.998)).r,
-        texture(uSceneTex, refrUv).g,
-        texture(uSceneTex, clamp(refrUv + refractOffset * 0.09, 0.002, 0.998)).b
-      );
-      vec3 blurSum = cCenter * 0.22;
-      blurSum += texture(uSceneTex, clamp(refrUv + vec2( br.x, 0.0), 0.002, 0.998)).rgb * 0.13;
-      blurSum += texture(uSceneTex, clamp(refrUv + vec2(-br.x, 0.0), 0.002, 0.998)).rgb * 0.13;
-      blurSum += texture(uSceneTex, clamp(refrUv + vec2( br.x * 0.5,  br.y * 0.866), 0.002, 0.998)).rgb * 0.13;
-      blurSum += texture(uSceneTex, clamp(refrUv + vec2(-br.x * 0.5,  br.y * 0.866), 0.002, 0.998)).rgb * 0.13;
-      blurSum += texture(uSceneTex, clamp(refrUv + vec2( br.x * 0.5, -br.y * 0.866), 0.002, 0.998)).rgb * 0.13;
-      blurSum += texture(uSceneTex, clamp(refrUv + vec2(-br.x * 0.5, -br.y * 0.866), 0.002, 0.998)).rgb * 0.13;
+      vec3 blurCol = texture(uSceneTex, refrUv).rgb * 0.20;
+      blurCol += texture(uSceneTex, clamp(refrUv + vec2( br.x, 0.0), 0.002, 0.998)).rgb * 0.10;
+      blurCol += texture(uSceneTex, clamp(refrUv + vec2(-br.x, 0.0), 0.002, 0.998)).rgb * 0.10;
+      blurCol += texture(uSceneTex, clamp(refrUv + vec2(0.0,  br.y), 0.002, 0.998)).rgb * 0.10;
+      blurCol += texture(uSceneTex, clamp(refrUv + vec2(0.0, -br.y), 0.002, 0.998)).rgb * 0.10;
+      blurCol += texture(uSceneTex, clamp(refrUv + vec2( br.x * 0.707,  br.y * 0.707), 0.002, 0.998)).rgb * 0.10;
+      blurCol += texture(uSceneTex, clamp(refrUv + vec2(-br.x * 0.707,  br.y * 0.707), 0.002, 0.998)).rgb * 0.10;
+      blurCol += texture(uSceneTex, clamp(refrUv + vec2( br.x * 0.707, -br.y * 0.707), 0.002, 0.998)).rgb * 0.10;
+      blurCol += texture(uSceneTex, clamp(refrUv + vec2(-br.x * 0.707, -br.y * 0.707), 0.002, 0.998)).rgb * 0.10;
 
-      // Optical glass rim: bright top-left specular catchlight + Fresnel edge + subtle lower meniscus shadow
-      vec3 N3 = normalize(vec3(n2 * 1.45, 0.72));
-      vec3 L3 = normalize(vec3(-0.48, 0.72, 0.50));
-      float spec = pow(max(dot(N3, L3), 0.0), 18.0) * smoothstep(0.08, 0.35, dropH);
-      float rim = pow(clamp(length(n2), 0.0, 1.0), 1.6) * smoothstep(0.04, 0.26, dropH);
-      float meniscusShadow = clamp(-n2.y, 0.0, 1.0) * smoothstep(0.08, 0.30, dropH) * 0.16;
+      // Delicate watery glint & rim (transparent water, never grey soap bubbles!)
+      vec3 N3 = normalize(vec3(n2 * 1.25, 0.85));
+      vec3 L3 = normalize(vec3(-0.45, 0.75, 0.48));
+      float spec = pow(max(dot(N3, L3), 0.0), 26.0) * dropMask;
+      float rim = pow(clamp(length(n2), 0.0, 1.0), 2.2) * dropMask;
+      float lowerShade = clamp(-n2.y, 0.0, 1.0) * dropMask * 0.09;
 
-      vec3 dropCol = blurSum * (1.03 - meniscusShadow) + vec3(0.55, 0.78, 1.0) * (rim * 0.26 + spec * 0.72);
-      col = mix(col, dropCol, waterMask);
+      vec3 waterCol = blurCol * (1.0 - lowerShade) + vec3(0.75, 0.90, 1.0) * (rim * 0.14 + spec * 0.34);
+      col = mix(col, waterCol, dropMask * 0.92);
 
-      // Crisp watery impact splash ring flash right when a raindrop strikes the screen
+      // Subtle translucent impact splash ring flash
       if (splashRing > 0.01) {
-        col += vec3(0.68, 0.88, 1.0) * splashRing * 0.42;
+        col = mix(col, blurCol + vec3(0.32, 0.44, 0.56), splashRing * 0.38);
       }
     }
   }

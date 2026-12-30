@@ -113,92 +113,75 @@ float3 sampleScene(float2 u) {
     return float3(uScene.eval(px).rgb);
 }
 
-float2 staticRainSplashes(float2 uv, float t, float scale, float density) {
-    float2 st = uv * scale;
+float4 lensImpactLayer(float2 p, float t, float scale, float density, float seedOffset) {
+    float2 st = p * scale;
     float2 id = floor(st);
     float2 gv = fract(st) - 0.5;
-    float3 rnd = hash32(id + scale * 13.7);
-    if (rnd.x > density) return float2(0.0);
+    float3 rnd = hash32(id + seedOffset);
+    if (rnd.x > density) return float4(0.0);
 
-    float2 offs = (rnd.yz - 0.5) * 0.62;
-    float2 d = gv - offs;
-    d.y *= 0.84;
-    float dist = length(d);
-
-    float cycle = fract(t * (0.28 + rnd.y * 0.24) + rnd.z * 7.13);
-    float fadeIn = smoothstep(0.0, 0.045, cycle);
-    float fadeOut = 1.0 - smoothstep(0.58, 0.96, cycle);
+    float cycle = fract(t * (0.24 + rnd.y * 0.22) + rnd.z * 11.7);
+    float fadeIn = smoothstep(0.0, 0.04, cycle);
+    float fadeOut = 1.0 - smoothstep(0.55, 0.94, cycle);
     float life = fadeIn * fadeOut;
+    if (life <= 0.001) return float4(0.0);
 
-    float baseR = (0.14 + rnd.z * 0.14) * (0.85 + 0.25 * smoothstep(0.0, 0.12, cycle));
-    float dome = smoothstep(baseR, baseR * 0.15, dist) * life;
-    float h = sqrt(max(0.0, dome)) * (0.72 + 0.35 * rnd.y);
+    float baseR = 0.085 + rnd.z * 0.075;
+    float maxFootprint = baseR * 2.15;
+    float maxOff = max(0.0, 0.46 - maxFootprint);
+    float2 offs = (rnd.yz - 0.5) * 2.0 * maxOff;
 
-    float impactPhase = clamp(cycle / 0.15, 0.0, 1.0);
-    float splashFade = (1.0 - impactPhase) * smoothstep(0.0, 0.025, cycle);
-    float ringR = baseR * (0.55 + impactPhase * 2.15);
-    float ring = smoothstep(0.045, 0.0, abs(dist - ringR)) * splashFade;
-    float ang = atan(d.y, d.x);
-    float crown = 0.62 + 0.38 * sin(ang * 5.0 + rnd.x * 24.0);
-    return float2(h, ring * crown);
+    float2 d = gv - offs;
+    float2 ell = float2(d.x, d.y * 0.86);
+    float dist = length(ell);
+
+    float rNorm = dist / baseR;
+    float mask = smoothstep(1.0, 0.72, rNorm) * life;
+    float2 normal = (rNorm < 1.0) ? (ell / baseR) * sqrt(max(0.0, 1.0 - rNorm * rNorm)) * mask : float2(0.0);
+
+    float impactP = clamp(cycle / 0.16, 0.0, 1.0);
+    float ringFade = (1.0 - impactP) * smoothstep(0.0, 0.03, cycle);
+    float ringR = baseR * (0.85 + impactP * 1.15);
+    float ring = smoothstep(0.024, 0.0, abs(dist - ringR)) * ringFade;
+
+    return float4(normal.x, normal.y, mask, ring);
 }
 
-float2 slidingDripLayer(float2 uv, float t, float scale, float windX, float density) {
-    float2 grid = float2(2.0, 1.0) * scale;
-    float2 st = uv * grid;
-    st.y += t * 0.24;
+float4 lensDripLayer(float2 p, float t, float scale, float windX, float density, float seedOffset) {
+    float2 grid = float2(1.8, 0.85) * scale;
+    float2 st = p * grid;
+    st.y += t * 0.16;
     float2 id = floor(st);
-    float3 rnd = hash32(id + scale * 31.1);
-    if (rnd.x > density) return float2(0.0);
+    float3 rnd = hash32(id + seedOffset);
+    if (rnd.x > density) return float4(0.0);
 
-    float colShift = rnd.y * 6.28318;
-    st.y += rnd.z;
-    id = floor(st);
-    rnd = hash32(id + scale * 31.1);
     float2 gv = fract(st) - 0.5;
+    float localT = t * (0.52 + rnd.z * 0.28) + rnd.y * 6.28318;
+    float dropY = -sin(localT + sin(localT + sin(localT) * 0.45)) * 0.30;
+    float xOff = clamp((rnd.y - 0.5) * 0.42 + sin(p.y * 12.0 + rnd.z * 9.0) * 0.06 + windX * 0.04, -0.32, 0.32);
 
-    float localT = t * (0.68 + rnd.z * 0.36) + colShift;
-    float dropY = -sin(localT + sin(localT + sin(localT) * 0.55)) * 0.41;
-    float wiggle = (rnd.x - 0.5) * 0.55;
-    float yCurve = uv.y * 16.0 + rnd.y * 12.0;
-    wiggle += sin(yCurve) * pow(sin(yCurve * 0.5), 4.0) * 0.16 + windX * 0.08;
-    wiggle = clamp(wiggle, -0.36, 0.36);
+    float2 d = (gv - float2(xOff, dropY)) / float2(1.8, 0.85);
+    float baseR = 0.042 + rnd.z * 0.018;
+    float2 ell = float2(d.x, d.y * 0.78);
+    float dist = length(ell);
+    float rNorm = dist / baseR;
+    float mainMask = smoothstep(1.0, 0.68, rNorm);
+    float2 nMain = (rNorm < 1.0) ? (ell / baseR) * sqrt(max(0.0, 1.0 - rNorm * rNorm)) * mainMask : float2(0.0);
 
-    float2 dropPos = (gv - float2(wiggle, dropY)) / float2(2.0, 1.0);
-    float dropDist = length(dropPos * float2(1.0, 0.86));
-    float mainDrop = smoothstep(0.072, 0.012, dropDist);
+    float above = smoothstep(0.0, 0.04, gv.y - dropY) * smoothstep(0.42, dropY, gv.y);
+    float xDist = abs(gv.x - xOff) / 1.8;
+    float trailBlur = smoothstep(baseR * 0.65, 0.0, xDist) * above * 0.45;
 
-    float2 trailPos = (gv - float2(wiggle, t * 0.24)) / float2(2.0, 1.0);
-    trailPos.y = (fract(trailPos.y * 7.5) - 0.5) / 7.5;
-    float trailDist = length(trailPos);
-    float aboveMask = smoothstep(-0.02, 0.03, gv.y - dropY);
-    float trailFade = smoothstep(0.48, dropY, gv.y);
-    float microBeads = smoothstep(0.028 * trailFade, 0.006, trailDist) * aboveMask;
+    float beadY = (fract((gv.y + 0.5) * 6.0) - 0.5) / 6.0;
+    float2 bd = float2(gv.x - xOff, beadY) / float2(1.8, 0.85);
+    float bR = baseR * 0.38;
+    float bNorm = length(bd) / bR;
+    float beadMask = smoothstep(1.0, 0.60, bNorm) * above * 0.75;
+    float2 nBead = (bNorm < 1.0) ? (bd / bR) * beadMask * 0.55 : float2(0.0);
 
-    float xBand = smoothstep(0.036, 0.008, abs(gv.x - wiggle) * 0.5);
-    float wetStreak = xBand * aboveMask * trailFade * 0.42;
-
-    float height = max(sqrt(max(0.0, mainDrop)) * 1.15, microBeads * 0.68);
-    return float2(height, max(microBeads, wetStreak));
-}
-
-float3 evaluateLensRain(float2 uv, float aspect, float t, float rainAmt, float stormAmt, float windX) {
-    float2 p = float2((uv.x - 0.5) * aspect, uv.y - 0.5);
-    float staticDens = clamp(0.48 + rainAmt * 0.34 + stormAmt * 0.16, 0.0, 0.96);
-    float dripDens = clamp(0.42 + rainAmt * 0.36 + stormAmt * 0.20, 0.0, 0.95);
-
-    float2 s1 = staticRainSplashes(p + float2(0.17, -0.09), t, 4.4, staticDens);
-    float2 s2 = staticRainSplashes(p + float2(-0.31, 0.23), t * 1.28 + 3.7, 7.2, staticDens * 0.88);
-    float2 d1 = slidingDripLayer(p, t, 2.35, windX, dripDens);
-    float2 d2 = slidingDripLayer(p + float2(0.43, 0.19), t * 1.22 + 5.1, 3.85, windX, dripDens * (0.62 + 0.38 * stormAmt));
-
-    float h = max(max(s1.x, s2.x * 0.85), max(d1.x, d2.x * 0.82));
-    float splash = max(s1.y, s2.y * 0.85);
-    float trail = max(d1.y, d2.y * 0.85);
-
-    float centerDist = length((uv - float2(0.32, 0.62)) * float2(1.3, 1.8));
-    float gameplayRelief = mix(0.62, 1.0, smoothstep(0.08, 0.42, centerDist));
-    return float3(h * rainAmt * gameplayRelief, splash * rainAmt, trail * rainAmt * gameplayRelief);
+    float mask = max(mainMask, max(beadMask, trailBlur));
+    float2 normal = nMain + nBead * (1.0 - mainMask);
+    return float4(normal.x, normal.y, mask, trailBlur);
 }
 
 half4 main(float2 fragCoord) {
@@ -214,61 +197,51 @@ half4 main(float2 fragCoord) {
 
     float rAmt = clamp(uRainIntensity, 0.0, 1.0);
     float sAmt = clamp(uStormFactor, 0.0, 1.0);
-    float3 rf0 = evaluateLensRain(uv, aspect, uElapsed, rAmt, sAmt, uRainWind);
-    float dropH = rf0.x;
-    float splashRing = rf0.y;
-    float wetTrail = rf0.z;
-    float waterMask = clamp(max(smoothstep(0.04, 0.22, dropH), max(splashRing * 0.85, wetTrail * 0.55)), 0.0, 1.0);
+    float2 p = float2((uv.x - 0.5) * aspect, uv.y - 0.5);
 
-    float2 edgeV = (uv - 0.5) * 2.0;
-    float edgeHumid = smoothstep(0.55, 1.38, length(edgeV)) * rAmt * (0.14 + 0.14 * sAmt);
-    if (edgeHumid > 0.01 && waterMask < 0.85) {
-        float2 mr = texel * (3.2 + 2.5 * sAmt);
-        float3 mistBlur = (
-            sampleScene(uv + float2( mr.x,  mr.y)) +
-            sampleScene(uv + float2(-mr.x,  mr.y)) +
-            sampleScene(uv + float2( mr.x, -mr.y)) +
-            sampleScene(uv + float2(-mr.x, -mr.y))
-        ) * 0.25;
-        col = mix(col, mistBlur * float3(0.95, 0.98, 1.04), edgeHumid * (1.0 - waterMask * 0.65));
-    }
+    float laneDist = length((uv - float2(0.36, 0.56)) * float2(1.25, 1.95));
+    float laneMask = mix(0.28, 1.0, smoothstep(0.14, 0.52, laneDist));
 
-    if (waterMask > 0.008) {
-        float eps = 0.0026;
-        float hx = evaluateLensRain(uv + float2(eps, 0.0), aspect, uElapsed, rAmt, sAmt, uRainWind).x;
-        float hy = evaluateLensRain(uv + float2(0.0, eps), aspect, uElapsed, rAmt, sAmt, uRainWind).x;
-        float2 n2 = clamp(float2(dropH - hx, dropH - hy) / eps * 0.065, float2(-1.0), float2(1.0));
+    float impDens = (0.16 + 0.14 * sAmt) * rAmt;
+    float dripDens = (0.14 + 0.12 * sAmt) * rAmt;
 
-        float borderSafe = smoothstep(0.0, 0.05, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
-        float2 refractOffset = n2 * (0.052 + 0.022 * sAmt) * borderSafe;
+    float4 L1 = lensImpactLayer(p + float2(0.11, -0.07), uElapsed, 8.5, impDens, 13.7);
+    float4 L2 = lensImpactLayer(p + float2(-0.29, 0.19), uElapsed * 1.18 + 4.3, 13.0, impDens * 0.85, 47.3);
+    float4 D1 = lensDripLayer(p + float2(0.05, 0.13), uElapsed, 5.2, uRainWind, dripDens, 91.1);
+
+    float2 n2 = L1.xy + L2.xy * 0.8 + D1.xy;
+    float dropMask = clamp(max(max(L1.z, L2.z * 0.9), D1.z) * laneMask, 0.0, 1.0);
+    float splashRing = clamp(max(L1.w, L2.w * 0.85) * (0.55 + 0.45 * laneMask), 0.0, 1.0);
+    float totalMask = clamp(max(dropMask, splashRing * 0.7), 0.0, 1.0);
+
+    if (totalMask > 0.005) {
+        float borderSafe = smoothstep(0.0, 0.04, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
+        float2 refractOffset = clamp(n2, float2(-1.0), float2(1.0)) * (0.011 + 0.005 * sAmt) * borderSafe;
         float2 refrUv = clamp(uv - refractOffset, float2(0.002), float2(0.998));
 
-        float blurPx = (4.8 + dropH * 5.2 + splashRing * 4.5 + wetTrail * 2.2) * (0.85 + 0.35 * sAmt);
+        float blurPx = (6.5 + 4.0 * sAmt) * (0.55 + 0.45 * dropMask);
         float2 br = texel * blurPx;
-        float3 cCenter = float3(
-            sampleScene(refrUv - refractOffset * 0.09).r,
-            sampleScene(refrUv).g,
-            sampleScene(refrUv + refractOffset * 0.09).b
-        );
-        float3 blurSum = cCenter * 0.22;
-        blurSum += sampleScene(refrUv + float2( br.x, 0.0)) * 0.13;
-        blurSum += sampleScene(refrUv + float2(-br.x, 0.0)) * 0.13;
-        blurSum += sampleScene(refrUv + float2( br.x * 0.5,  br.y * 0.866)) * 0.13;
-        blurSum += sampleScene(refrUv + float2(-br.x * 0.5,  br.y * 0.866)) * 0.13;
-        blurSum += sampleScene(refrUv + float2( br.x * 0.5, -br.y * 0.866)) * 0.13;
-        blurSum += sampleScene(refrUv + float2(-br.x * 0.5, -br.y * 0.866)) * 0.13;
+        float3 blurCol = sampleScene(refrUv) * 0.20;
+        blurCol += sampleScene(refrUv + float2( br.x, 0.0)) * 0.10;
+        blurCol += sampleScene(refrUv + float2(-br.x, 0.0)) * 0.10;
+        blurCol += sampleScene(refrUv + float2(0.0,  br.y)) * 0.10;
+        blurCol += sampleScene(refrUv + float2(0.0, -br.y)) * 0.10;
+        blurCol += sampleScene(refrUv + float2( br.x * 0.707,  br.y * 0.707)) * 0.10;
+        blurCol += sampleScene(refrUv + float2(-br.x * 0.707,  br.y * 0.707)) * 0.10;
+        blurCol += sampleScene(refrUv + float2( br.x * 0.707, -br.y * 0.707)) * 0.10;
+        blurCol += sampleScene(refrUv + float2(-br.x * 0.707, -br.y * 0.707)) * 0.10;
 
-        float3 N3 = normalize(float3(n2 * 1.45, 0.72));
-        float3 L3 = normalize(float3(-0.48, 0.72, 0.50));
-        float spec = pow(max(dot(N3, L3), 0.0), 18.0) * smoothstep(0.08, 0.35, dropH);
-        float rim = pow(clamp(length(n2), 0.0, 1.0), 1.6) * smoothstep(0.04, 0.26, dropH);
-        float meniscusShadow = clamp(-n2.y, 0.0, 1.0) * smoothstep(0.08, 0.30, dropH) * 0.16;
+        float3 N3 = normalize(float3(n2 * 1.25, 0.85));
+        float3 L3 = normalize(float3(-0.45, 0.75, 0.48));
+        float spec = pow(max(dot(N3, L3), 0.0), 26.0) * dropMask;
+        float rim = pow(clamp(length(n2), 0.0, 1.0), 2.2) * dropMask;
+        float lowerShade = clamp(-n2.y, 0.0, 1.0) * dropMask * 0.09;
 
-        float3 dropCol = blurSum * (1.03 - meniscusShadow) + float3(0.55, 0.78, 1.0) * (rim * 0.24 + spec * 0.65);
-        col = mix(col, dropCol, waterMask);
+        float3 waterCol = blurCol * (1.0 - lowerShade) + float3(0.75, 0.90, 1.0) * (rim * 0.14 + spec * 0.34);
+        col = mix(col, waterCol, dropMask * 0.92);
 
         if (splashRing > 0.01) {
-            col += float3(0.68, 0.88, 1.0) * splashRing * 0.40;
+            col = mix(col, blurCol + float3(0.32, 0.44, 0.56), splashRing * 0.38);
         }
     }
 

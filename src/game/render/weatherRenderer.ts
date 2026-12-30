@@ -552,30 +552,20 @@ export function drawScreenRainLens2D(
   ) => {
     if (alpha <= 0.02 || rx < 1.5) return;
 
-    // 1. Fresh impact splash burst ring + micro-droplets right when drop hits the lens
+    // 1. Delicate impact splash burst ring right when drop hits the lens
     if (impactPhase > 0 && impactPhase < 1) {
-      const ringAlpha = (1 - impactPhase) * alpha * 0.72;
-      const ringR = rx * (0.85 + impactPhase * 2.15);
+      const ringAlpha = (1 - impactPhase) * alpha * 0.48;
+      const ringR = rx * (0.95 + impactPhase * 1.35);
       ctx.save();
-      ctx.strokeStyle = `rgba(210, 242, 255, ${ringAlpha.toFixed(3)})`;
-      ctx.lineWidth = Math.max(1.2, minDim * 0.0022 * (1 - impactPhase * 0.5));
+      ctx.strokeStyle = `rgba(210, 240, 255, ${ringAlpha.toFixed(3)})`;
+      ctx.lineWidth = Math.max(1.0, minDim * 0.0016 * (1 - impactPhase * 0.5));
       ctx.beginPath();
       ctx.ellipse(cx, cy, ringR, ringR * 0.92, 0, 0, Math.PI * 2);
       ctx.stroke();
-
-      ctx.fillStyle = `rgba(225, 248, 255, ${(ringAlpha * 0.9).toFixed(3)})`;
-      for (let s = 0; s < 4; s++) {
-        const ang = s * 1.5708 + (cx * 0.03);
-        const sr = ringR * 1.08;
-        const dr = Math.max(1.1, rx * 0.16 * (1 - impactPhase * 0.6));
-        ctx.beginPath();
-        ctx.arc(cx + Math.cos(ang) * sr, cy + Math.sin(ang) * sr, dr, 0, Math.PI * 2);
-        ctx.fill();
-      }
       ctx.restore();
     }
 
-    // 2. Convex blurred & refracted water lens bead
+    // 2. Convex blurred & gently refracted water lens bead
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.beginPath();
@@ -583,38 +573,35 @@ export function drawScreenRainLens2D(
     ctx.clip();
 
     if (hasBlurSnapshot && rainBlurCanvas) {
-      // Slight lens magnification + inverted vertical refraction shift inside the droplet
-      const zoom = 1.08;
-      const shiftX = (cx - cw * 0.5) * -0.025;
-      const shiftY = ry * 0.45;
+      // Subtle lens magnification + gentle vertical refraction inside the droplet
+      const zoom = 1.03;
+      const shiftX = (cx - cw * 0.5) * -0.008;
+      const shiftY = ry * 0.18;
       const dw = cw * zoom;
       const dh = ch * zoom;
       const dx = cx - (cx / cw) * dw + shiftX;
       const dy = cy - (cy / ch) * dh + shiftY;
       ctx.drawImage(rainBlurCanvas, dx, dy, dw, dh);
-      // Slight translucent water tint for optical depth
-      ctx.fillStyle = 'rgba(170, 218, 255, 0.11)';
-      ctx.fillRect(cx - rx - 1, cy - ry - 1, rx * 2 + 2, ry * 2 + 2);
     } else {
-      ctx.fillStyle = 'rgba(180, 224, 255, 0.24)';
+      ctx.fillStyle = 'rgba(180, 224, 255, 0.16)';
       ctx.fillRect(cx - rx, cy - ry, rx * 2, ry * 2);
     }
 
-    // Subtle dark lower meniscus crescent for 3D bubble thickness
-    ctx.strokeStyle = 'rgba(12, 28, 56, 0.34)';
-    ctx.lineWidth = Math.max(1.2, rx * 0.22);
+    // Subtle lower meniscus rim for delicate water depth
+    ctx.strokeStyle = 'rgba(12, 28, 56, 0.18)';
+    ctx.lineWidth = Math.max(1.0, rx * 0.14);
     ctx.beginPath();
-    ctx.arc(cx, cy + ry * 0.08, Math.max(rx, ry) * 0.92, 0.22 * Math.PI, 0.78 * Math.PI);
+    ctx.arc(cx, cy + ry * 0.06, Math.max(rx, ry) * 0.94, 0.24 * Math.PI, 0.76 * Math.PI);
     ctx.stroke();
 
-    // Bright top-left sky specular catchlight
-    ctx.fillStyle = 'rgba(242, 252, 255, 0.82)';
+    // Small crisp top-left sky specular catchlight
+    ctx.fillStyle = 'rgba(242, 252, 255, 0.55)';
     ctx.beginPath();
     ctx.ellipse(
       cx - rx * 0.30,
       cy - ry * 0.32,
-      Math.max(1.2, rx * 0.28),
-      Math.max(1.0, ry * 0.18),
+      Math.max(1.0, rx * 0.22),
+      Math.max(0.8, ry * 0.14),
       -0.45,
       0,
       Math.PI * 2,
@@ -622,20 +609,20 @@ export function drawScreenRainLens2D(
     ctx.fill();
     ctx.restore();
 
-    // Crisp thin Fresnel rim around the droplet
+    // Thin translucent Fresnel rim
     ctx.save();
-    ctx.strokeStyle = `rgba(205, 240, 255, ${(alpha * 0.42).toFixed(3)})`;
-    ctx.lineWidth = Math.max(1.0, minDim * 0.0014);
+    ctx.strokeStyle = `rgba(210, 240, 255, ${(alpha * 0.26).toFixed(3)})`;
+    ctx.lineWidth = Math.max(0.8, minDim * 0.0011);
     ctx.beginPath();
     ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   };
 
-  // Layer A: Dramatic static impact droplets hitting the lens, splashing, blurring & evaporating
-  const staticCount = Math.round((22 + stormAmt * 16) * rainAmt);
+  // Layer A: Natural static impact droplets (clean, sparse, clear center lane)
+  const staticCount = Math.round((12 + stormAmt * 10) * rainAmt);
   for (let i = 0; i < staticCount; i++) {
-    const speed = 0.24 + hash2D(i * 17 + 3) * 0.22;
+    const speed = 0.22 + hash2D(i * 17 + 3) * 0.20;
     const rawCycle = t * speed + hash2D(i * 31 + 7) * 9.0;
     const bucket = Math.floor(rawCycle);
     const cycle = rawCycle - bucket;
@@ -645,52 +632,50 @@ export function drawScreenRainLens2D(
     const cx = u * cw;
     const cy = v * ch;
 
-    // Slight relief right over the hero so obstacles remain readable
-    const heroDist = Math.hypot((u - 0.30) * 1.4, (v - 0.62) * 1.8);
-    const relief = heroDist < 0.28 ? 0.62 : 1.0;
+    // Keep hero & obstacle lane super readable
+    const heroDist = Math.hypot((u - 0.36) * 1.25, (v - 0.56) * 1.95);
+    const relief = heroDist < 0.26 ? 0.30 : heroDist < 0.45 ? 0.65 : 1.0;
 
     const fadeIn = Math.min(1, cycle / 0.05);
-    const fadeOut = cycle > 0.62 ? Math.max(0, 1 - (cycle - 0.62) / 0.34) : 1;
-    const alpha = fadeIn * fadeOut * rainAmt * relief * 0.92;
+    const fadeOut = cycle > 0.58 ? Math.max(0, 1 - (cycle - 0.58) / 0.36) : 1;
+    const alpha = fadeIn * fadeOut * rainAmt * relief * 0.88;
 
-    const baseR = minDim * (0.012 + hash2D(bucket * 11 + i * 37) * (0.018 + stormAmt * 0.006));
-    const swell = 0.82 + 0.24 * Math.min(1, cycle / 0.14);
+    const baseR = minDim * (0.0065 + hash2D(bucket * 11 + i * 37) * (0.0085 + stormAmt * 0.003));
+    const swell = 0.86 + 0.18 * Math.min(1, cycle / 0.14);
     const rx = baseR * swell;
-    const ry = rx * (1.14 + hash2D(i * 7 + bucket) * 0.16);
+    const ry = rx * (1.12 + hash2D(i * 7 + bucket) * 0.14);
     const impactPhase = cycle < 0.16 ? cycle / 0.16 : -1;
 
     drawOpticalDrop(cx, cy, rx, ry, alpha, impactPhase);
   }
 
-  // Layer B: Heavy gravity-sliding drips with organic wobble & pinched-off micro-bead trails
-  const dripCount = Math.round((8 + stormAmt * 7) * rainAmt);
-  const windShift = (w.windVx / 140) * cw * 0.04;
+  // Layer B: Sparse slow-sliding gravity drips with subtle micro-bead trails
+  const dripCount = Math.round((4 + stormAmt * 4) * rainAmt);
+  const windShift = (w.windVx / 140) * cw * 0.025;
   for (let i = 0; i < dripCount; i++) {
-    const rate = 0.16 + hash2D(i * 41 + 9) * 0.14 + stormAmt * 0.05;
+    const rate = 0.14 + hash2D(i * 41 + 9) * 0.12 + stormAmt * 0.04;
     const rawPhase = t * rate + hash2D(i * 61 + 2) * 5.0;
     const bucket = Math.floor(rawPhase);
     const p = rawPhase - bucket;
 
-    // Stick-slip gravity progression down the lens
-    const slideY = p + Math.sin(p * Math.PI * 4 + i) * 0.032;
+    const slideY = p + Math.sin(p * Math.PI * 4 + i) * 0.024;
     const baseX = (0.05 + hash2D(bucket * 37 + i * 23) * 0.90) * cw;
-    const wiggle = Math.sin(slideY * 14 + i * 2.1) * minDim * 0.012 + windShift * slideY;
+    const wiggle = Math.sin(slideY * 12 + i * 2.1) * minDim * 0.007 + windShift * slideY;
     const cx = baseX + wiggle;
-    const cy = (0.04 + slideY * 0.94) * ch;
+    const cy = (0.04 + slideY * 0.92) * ch;
 
     const fade = Math.min(1, p / 0.08) * (p > 0.82 ? Math.max(0, 1 - (p - 0.82) / 0.18) : 1);
-    const alpha = fade * rainAmt * 0.95;
-    const rx = minDim * (0.014 + hash2D(bucket * 13 + i * 29) * 0.011);
-    const ry = rx * 1.38;
+    const alpha = fade * rainAmt * 0.86;
+    const rx = minDim * (0.0085 + hash2D(bucket * 13 + i * 29) * 0.0055);
+    const ry = rx * 1.32;
 
-    // Pinched-off micro-beads trailing above the sliding drop
-    for (let k = 1; k <= 4; k++) {
-      const tp = slideY - k * 0.055;
+    for (let k = 1; k <= 3; k++) {
+      const tp = slideY - k * 0.048;
       if (tp <= 0.01) continue;
-      const tFade = (1 - k * 0.20) * alpha * 0.78;
-      const tx = baseX + Math.sin(tp * 14 + i * 2.1) * minDim * 0.012 + windShift * tp;
-      const ty = (0.04 + tp * 0.94) * ch;
-      const tr = rx * (0.46 - k * 0.06);
+      const tFade = (1 - k * 0.25) * alpha * 0.65;
+      const tx = baseX + Math.sin(tp * 12 + i * 2.1) * minDim * 0.007 + windShift * tp;
+      const ty = (0.04 + tp * 0.92) * ch;
+      const tr = rx * (0.44 - k * 0.06);
       drawOpticalDrop(tx, ty, tr, tr * 1.15, tFade, -1);
     }
 
