@@ -281,6 +281,13 @@ export function computeSky3DParams(
   const rainIntensity = Math.max(0, Math.min(1, Math.max(activeRain, lingerWet)));
   const stormFactor = state.weather.current === 'storm' ? Math.max(0, Math.min(1, state.weather.intensity)) : 0;
   const rainWind = Math.max(-1, Math.min(1, state.weather.windVx / 140));
+  const clearSkyFactor = Math.max(
+    0,
+    (1 - nf * 0.92) * (1 - state.weather.fogDensity * 0.85) * (1 - rainIntensity * 0.85),
+  );
+  const sunShaftStrength = isNeon
+    ? 0.22
+    : Math.max(0, Math.min(0.45, clearSkyFactor * (0.28 + sunsetBell * 0.22)));
 
   return {
     skyTop,
@@ -313,6 +320,7 @@ export function computeSky3DParams(
     rainIntensity,
     stormFactor,
     rainWind,
+    sunShaftStrength,
   };
 }
 

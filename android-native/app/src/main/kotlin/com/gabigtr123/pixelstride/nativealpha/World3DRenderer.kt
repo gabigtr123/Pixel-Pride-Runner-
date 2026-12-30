@@ -70,6 +70,17 @@ internal class World3DRenderer(
     private var nightFactor = 0f
     private var activeFogColor = 0xFF70B8F0.toInt()
     private var activeSkyTint = 0xFF5490E0.toInt()
+    private var activeSunWarmTint = 0xFFFFE6B8.toInt()
+    private var activeSunWarmMix = 0.14f
+    private var sunShaftStrength = 0f
+    private var heroLightX = 0f
+    private var heroLightY = 0f
+    private var heroLightColor = 0xFF70E8FF.toInt()
+    private var heroLightRadius = 0f
+    private var accentLightX = 0f
+    private var accentLightY = 0f
+    private var accentLightColor = 0xFFFF6828.toInt()
+    private var accentLightRadius = 0f
 
     companion object {
         private val PLASTIC_COLORS = intArrayOf(
@@ -126,6 +137,19 @@ internal class World3DRenderer(
         fun shadeWithSkyBounce(color: Int, factor: Float, skyTint: Int, coolMix: Float): Int {
             val shaded = shadeColor(color, factor)
             return if (coolMix > 0.01f) lerpColor(shaded, skyTint, coolMix) else shaded
+        }
+
+        fun shadeWithWarmSun(color: Int, factor: Float, warmTint: Int, warmMix: Float): Int {
+            val shaded = shadeColor(color, factor)
+            return if (warmMix > 0.01f) lerpColor(shaded, warmTint, warmMix) else shaded
+        }
+
+        fun addLocalLight(color: Int, lightColor: Int, intensity: Float): Int {
+            if (intensity <= 0.01f) return color
+            val r = (Color.red(color) + Color.red(lightColor) * intensity).toInt().coerceIn(0, 255)
+            val g = (Color.green(color) + Color.green(lightColor) * intensity).toInt().coerceIn(0, 255)
+            val b = (Color.blue(color) + Color.blue(lightColor) * intensity).toInt().coerceIn(0, 255)
+            return Color.rgb(r, g, b)
         }
 
         internal fun setLookAtMat(out: FloatArray, ex: Float, ey: Float, ez: Float, tx: Float, ty: Float, tz: Float) {
@@ -305,6 +329,74 @@ internal class World3DRenderer(
         sunDirY /= sLen
         sunDirZ /= sLen
 
+        // Split-tone warm sunlit highlight tint & volumetric sun-shaft intensity
+        val wEng = engine.weatherEngine
+        val clearSkyFactor = ((1f - nightFactor * 0.85f) *
+            (1f - wEng.fogDensity * 0.85f) *
+            (1f - wEng.wetness * 0.72f) *
+            (1f - wEng.snowAccumulation * 0.80f)).coerceIn(0f, 1f)
+        activeSunWarmTint = when {
+            isNeon -> 0xFF70ECFF.toInt()
+            nightFactor > 0.65f -> 0xFF9AC4FF.toInt()
+            sunsetBell > 0.2f -> lerpColor(0xFFFFE4AE.toInt(), 0xFFFF9658.toInt(), sunsetBell * 0.82f)
+            else -> 0xFFFFE4AE.toInt()
+        }
+        activeSunWarmMix = when {
+            isNeon -> 0.16f
+            nightFactor > 0.65f -> 0.10f
+            else -> 0.12f + sunsetBell * 0.11f
+        }
+        sunShaftStrength = if (isNeon) {
+            0.22f
+        } else if (biome.celestialType == CelestialType.SUN || biome.celestialType == CelestialType.DAWN) {
+            clearSkyFactor * (0.28f + sunsetBell * 0.24f)
+        } else {
+            0f
+        }
+
+        // Dynamic Hero & Boss/Volcanic point lights (strictly primitive fields, zero allocations)
+        val pHeight = engine.currentPlayerHeight()
+        heroLightX = engine.playerX + engine.playerWidth * 0.5f
+        heroLightY = (engine.groundY - (engine.playerY + pHeight * 0.55f)).coerceAtLeast(6f)
+        val heroGlowing = isNeon || nightFactor > 0.35f || engine.flowOverdriveTimer > 0f || engine.dashTimer > 0f || engine.hasShield
+        heroLightColor = when {
+            engine.flowOverdriveTimer > 0f -> 0xFFFFDC66.toInt()
+            engine.hasShield -> 0xFF68F0FF.toInt()
+            else -> engine.hero.accentColor
+        }
+        heroLightRadius = when {
+            engine.flowOverdriveTimer > 0f || engine.dashTimer > 0f -> 118f
+            engine.hasShield -> 102f
+            isNeon -> 108f
+            nightFactor > 0.35f -> 88f
+            heroGlowing -> 82f
+            else -> 0f
+        }
+
+        val activeBoss = engine.activeBoss
+        if (activeBoss != null) {
+            accentLightX = activeBoss.x + activeBoss.width * 0.5f
+            accentLightY = (engine.groundY - (activeBoss.y + activeBoss.height * 0.5f)).coerceAtLeast(10f)
+            accentLightColor = if (activeBoss.enraged || activeBoss.kind == BossKind.OMEGA_ECLIPSE) {
+                0xFFFF3868.toInt()
+            } else {
+                0xFFFF7A32.toInt()
+            }
+            accentLightRadius = 128f
+        } else if (biomeIdx == 5 && !isPlastic) {
+            accentLightX = heroLightX + 74f
+            accentLightY = 6f
+            accentLightColor = 0xFFFF5A1F.toInt()
+            accentLightRadius = 96f
+        } else if (isNeon) {
+            accentLightX = heroLightX + 86f
+            accentLightY = 18f
+            accentLightColor = 0xFFFF2E97.toInt()
+            accentLightRadius = 96f
+        } else {
+            accentLightRadius = 0f
+        }
+
         computeCameraMatrices(vw, vh, engine)
 
         // 1. Procedural 3D Sky Dome + Gated Night Stars + Crescent Moon/Sun + Soft Aurora
@@ -382,12 +474,38 @@ internal class World3DRenderer(
         c.drawPath(polyPath, fillPaint)
     }
 
+    private fun applyLocalLights(color: Int, wx: Float, wy: Float, wz: Float): Int {
+        if (abs(wz) > 46f) return color
+        var out = color
+        if (heroLightRadius > 1f) {
+            val dx = wx - heroLightX
+            val dy = wy - heroLightY
+            val d2 = dx * dx + dy * dy + wz * wz
+            val r2 = heroLightRadius * heroLightRadius
+            if (d2 < r2) {
+                val att = 1f - hypot(hypot(dx, dy), wz) / heroLightRadius
+                out = addLocalLight(out, heroLightColor, att * att * 0.28f)
+            }
+        }
+        if (accentLightRadius > 1f) {
+            val dx = wx - accentLightX
+            val dy = wy - accentLightY
+            val d2 = dx * dx + dy * dy + wz * wz
+            val r2 = accentLightRadius * accentLightRadius
+            if (d2 < r2) {
+                val att = 1f - hypot(hypot(dx, dy), wz) / accentLightRadius
+                out = addLocalLight(out, accentLightColor, att * att * 0.30f)
+            }
+        }
+        return out
+    }
+
     /**
      * Zero-allocation perspective-projected 3D shaded box with:
-     * - Correct directional lighting (+X sun-lit brighter than -X shadow side!)
-     * - Cool sky-tinted shadow bounce & atmospheric depth fog for distant geometry
+     * - Split-tone directional lighting (warm sunlit +Y/+X vs rich cool sky-tinted -X/-Y shadows)
+     * - Dynamic Hero & Boss/Volcanic local point-light bounce across nearby voxels
      * - Solid bottom (-Y) face for clouds, elevated platforms & floating obelisks
-     * - Crisp sunlit top-front bevel edge highlight for tactile MagicaVoxel diorama pop
+     * - Dual-edge tactile voxel beveling (sunlit top-front catchlight + cool bottom crease AO)
      */
     private fun drawBox3D(
         c: Canvas,
@@ -439,22 +557,26 @@ internal class World3DRenderer(
         }
         if (maxX < -48f || minX > vw + 48f || maxY < -48f || minY > vh + 48f) return
 
-        val col = if (fogBlend > 0.01f && emissive < 0.5f) {
+        var col = if (fogBlend > 0.01f && emissive < 0.5f) {
             lerpColor(baseColor, activeFogColor, fogBlend * (1f - emissive * 0.7f))
         } else {
             baseColor
         }
+        if (emissive < 0.4f) {
+            col = applyLocalLights(col, cx, cy, cz)
+        }
 
         val nightDim = if (emissive > 0.4f) 1.08f else (1f - nightFactor * 0.24f)
-        val topLit = ((0.68f + sunDirY * 0.44f) * nightDim).coerceAtLeast(0.48f)
-        val botLit = (0.44f * nightDim).coerceAtLeast(0.28f)
+        val topLit = ((0.70f + sunDirY * 0.44f) * nightDim).coerceAtLeast(0.48f)
+        val botLit = (0.42f * nightDim).coerceAtLeast(0.28f)
         val frontLit = ((0.56f + sunDirZ * 0.42f) * nightDim).coerceAtLeast(0.38f)
-        // Sun is at +X (sunDirX > 0): +X face catches direct sun, -X face sits in cool sky shadow!
-        val rightSunLit = ((0.56f + max(0f, sunDirX) * 0.44f) * nightDim).coerceAtLeast(0.38f)
+        // Sun is at +X (sunDirX > 0): +X face catches warm direct sun, -X face sits in lush cool sky shadow!
+        val rightSunLit = ((0.58f + max(0f, sunDirX) * 0.44f) * nightDim).coerceAtLeast(0.38f)
         val leftShadowLit = ((0.44f + max(0f, -sunDirX) * 0.34f) * nightDim).coerceAtLeast(0.32f)
-        val coolShadowMix = if (emissive > 0.4f) 0f else 0.14f
+        val coolShadowMix = if (emissive > 0.4f) 0f else 0.18f
+        val warmSunMix = if (emissive > 0.4f) 0f else activeSunWarmMix
 
-        // Visible side face (-X shadow side vs +X sun-lit side)
+        // Visible side face (-X cool shadow side vs +X warm sunlit side)
         if (camEyeX < x0) {
             drawQuad(
                 c, pxOut[3], pyOut[3], pxOut[0], pyOut[0], pxOut[4], pyOut[4], pxOut[7], pyOut[7],
@@ -463,7 +585,7 @@ internal class World3DRenderer(
         } else if (camEyeX > x1) {
             drawQuad(
                 c, pxOut[1], pyOut[1], pxOut[2], pyOut[2], pxOut[6], pyOut[6], pxOut[5], pyOut[5],
-                shadeColor(col, rightSunLit),
+                shadeWithWarmSun(col, rightSunLit, activeSunWarmTint, warmSunMix * 0.85f),
             )
         }
 
@@ -471,29 +593,44 @@ internal class World3DRenderer(
         if (camEyeY < y0) {
             drawQuad(
                 c, pxOut[0], pyOut[0], pxOut[1], pyOut[1], pxOut[2], pyOut[2], pxOut[3], pyOut[3],
-                shadeWithSkyBounce(col, botLit, activeSkyTint, coolShadowMix * 1.2f),
+                shadeWithSkyBounce(col, botLit, activeSkyTint, coolShadowMix * 1.25f),
             )
         }
 
-        // Front face (+Z)
+        // Front face (+Z) with subtle warm/cool balance
         if (camEyeZ > z1) {
-            drawQuad(c, pxOut[0], pyOut[0], pxOut[1], pyOut[1], pxOut[5], pyOut[5], pxOut[4], pyOut[4], shadeColor(col, frontLit))
+            drawQuad(
+                c, pxOut[0], pyOut[0], pxOut[1], pyOut[1], pxOut[5], pyOut[5], pxOut[4], pyOut[4],
+                shadeWithSkyBounce(col, frontLit, activeSkyTint, coolShadowMix * 0.25f),
+            )
         }
 
-        // Top face (+Y)
+        // Top face (+Y) with warm sunlit tint + dual-edge MagicaVoxel beveling
         if (camEyeY > y1) {
-            drawQuad(c, pxOut[4], pyOut[4], pxOut[5], pyOut[5], pxOut[6], pyOut[6], pxOut[7], pyOut[7], shadeColor(col, topLit))
+            drawQuad(
+                c, pxOut[4], pyOut[4], pxOut[5], pyOut[5], pxOut[6], pyOut[6], pxOut[7], pyOut[7],
+                shadeWithWarmSun(col, topLit, activeSunWarmTint, warmSunMix),
+            )
             if (bevelHighlight && camEyeZ > z1) {
+                // Warm sunlit top-front bevel catchlight
                 linePaint.strokeWidth = 1.6f
-                linePaint.color = shadeColor(col, (topLit * 1.18f).coerceAtMost(1.35f), alpha = 155)
+                linePaint.color = shadeColor(
+                    lerpColor(col, activeSunWarmTint, warmSunMix * 1.4f),
+                    (topLit * 1.20f).coerceAtMost(1.38f),
+                    alpha = 165,
+                )
                 c.drawLine(pxOut[4], pyOut[4], pxOut[5], pyOut[5], linePaint)
+                // Subtle cool-indigo bottom-front crease AO edge for tactile diorama depth
+                linePaint.strokeWidth = 1.2f
+                linePaint.color = shadeColor(activeSkyTint, 0.24f, alpha = 92)
+                c.drawLine(pxOut[0], pyOut[0], pxOut[1], pyOut[1], linePaint)
             }
         }
     }
 
     /**
      * Zero-allocation perspective-projected 4-sided 3D Pyramid with screen-space frustum culling
-     * and directional +X sunlit vs -X cool-shadow slope lighting.
+     * and split-tone +X warm sunlit vs -X cool-shadow slope lighting.
      */
     private fun drawPyramid3D(
         c: Canvas,
@@ -535,24 +672,34 @@ internal class World3DRenderer(
         }
         if (maxX < -48f || minX > vw + 48f || maxY < -48f || minY > vh + 48f) return
 
-        val col = if (fogBlend > 0.01f && emissive < 0.5f) {
+        var col = if (fogBlend > 0.01f && emissive < 0.5f) {
             lerpColor(baseColor, activeFogColor, fogBlend * (1f - emissive * 0.7f))
         } else {
             baseColor
         }
+        if (emissive < 0.4f) {
+            col = applyLocalLights(col, cx, baseY + sy * 0.4f, cz)
+        }
 
         val nightDim = if (emissive > 0.4f) 1.08f else (1f - nightFactor * 0.24f)
+        val warmSunMix = if (emissive > 0.4f) 0f else activeSunWarmMix
         if (camEyeX < cx) {
-            // Viewing -X shadow slope
+            // Viewing -X cool shadow slope
             drawTri(
                 c, pxOut[3], pyOut[3], pxOut[0], pyOut[0], pxOut[4], pyOut[4],
-                shadeWithSkyBounce(col, 0.70f * nightDim, activeSkyTint, if (emissive > 0.4f) 0f else 0.14f),
+                shadeWithSkyBounce(col, 0.70f * nightDim, activeSkyTint, if (emissive > 0.4f) 0f else 0.18f),
             )
         } else {
-            // Viewing +X sun-lit slope
-            drawTri(c, pxOut[1], pyOut[1], pxOut[2], pyOut[2], pxOut[4], pyOut[4], shadeColor(col, 0.94f * nightDim))
+            // Viewing +X warm sun-lit slope
+            drawTri(
+                c, pxOut[1], pyOut[1], pxOut[2], pyOut[2], pxOut[4], pyOut[4],
+                shadeWithWarmSun(col, 0.96f * nightDim, activeSunWarmTint, warmSunMix * 0.9f),
+            )
         }
-        drawTri(c, pxOut[0], pyOut[0], pxOut[1], pyOut[1], pxOut[4], pyOut[4], shadeColor(col, 1.04f * nightDim))
+        drawTri(
+            c, pxOut[0], pyOut[0], pxOut[1], pyOut[1], pxOut[4], pyOut[4],
+            shadeWithWarmSun(col, 1.04f * nightDim, activeSunWarmTint, warmSunMix * 0.5f),
+        )
     }
 
     private fun drawSkyDome(
@@ -650,6 +797,37 @@ internal class World3DRenderer(
         val celY = vh * (0.20f + sunsetBell * 0.08f)
         val celR = min(vw, vh) * 0.075f
         val isMoon = !isNeon && (biome.celestialType == CelestialType.MOON || nf > 0.65f)
+
+        // Soft feathered volumetric sun shafts radiating downward-left from the sun disc (zero allocations)
+        if (sunShaftStrength > 0.04f && !isMoon) {
+            val drift = sin(engine.elapsed * 0.42f) * vw * 0.014f
+            for (b in 0 until 3) {
+                val pulse = 0.72f + 0.28f * sin(engine.elapsed * (0.58f + b * 0.17f) + b * 2.1f)
+                val topSpread = celR * (0.55f + b * 0.42f)
+                val botSpread = vw * (0.065f + b * 0.032f)
+                val targetX = celX - vw * (0.14f + b * 0.18f) + drift * (0.7f + b * 0.25f)
+                val targetY = vh * (0.74f + b * 0.06f)
+                val outerAlpha = (sunShaftStrength * pulse * 22f).toInt().coerceIn(0, 32)
+                val innerAlpha = (sunShaftStrength * pulse * 28f).toInt().coerceIn(0, 38)
+                drawQuad(
+                    c,
+                    celX - topSpread, celY,
+                    celX + topSpread, celY,
+                    targetX + botSpread, targetY,
+                    targetX - botSpread, targetY,
+                    shadeColor(biome.celestialColor, 1.04f, alpha = outerAlpha),
+                )
+                drawQuad(
+                    c,
+                    celX - topSpread * 0.46f, celY,
+                    celX + topSpread * 0.46f, celY,
+                    targetX + botSpread * 0.48f, targetY,
+                    targetX - botSpread * 0.48f, targetY,
+                    shadeColor(biome.celestialColor, 1.08f, alpha = innerAlpha),
+                )
+            }
+        }
+
         fillPaint.color = shadeColor(biome.celestialColor, 1.0f, alpha = 52)
         c.drawCircle(celX, celY, celR * 2.1f, fillPaint)
         fillPaint.color = shadeColor(biome.celestialColor, 1.0f, alpha = 92)

@@ -39,6 +39,7 @@ export interface Sky3DParams {
   rainIntensity?: number;
   stormFactor?: number;
   rainWind?: number;
+  sunShaftStrength?: number;
 }
 
 export interface VoxelBatchWriter {
@@ -741,8 +742,50 @@ vec3 toLinear(vec3 srgb) {
   return pow(max(srgb, vec3(0.0)), vec3(2.2));
 }
 
-vec3 acesToneMap(vec3 x) {
-  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+// AgX Punchy Filmic Tone Mapping (preserves vibrant neons, golds & sunsets without ACES yellow hue-shift)
+vec3 agxToneMap(vec3 val) {
+  const mat3 agxMat = mat3(
+    0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+    0.0784335999999992, 0.878468636469772, 0.0784336,
+    0.0792237451477643, 0.0791661274605434, 0.879142973793104
+  );
+  const mat3 agxOut = mat3(
+    1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+    -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+    -0.0990297440797205, -0.0989611768448433, 1.15107367264116
+  );
+  vec3 v = max(val, vec3(1e-6));
+  v = agxMat * v;
+  v = clamp((log2(v) + 12.47393) / 16.5, 0.0, 1.0);
+  vec3 v2 = v * v;
+  vec3 v4 = v2 * v2;
+  vec3 poly = 15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232;
+  return clamp(agxOut * poly, 0.0, 1.0);
+}
+
+// Cook-Torrance GGX Microfacet PBR helpers
+float dGGX(float ndoth, float rough) {
+  float a = rough * rough;
+  float a2 = a * a;
+  float d = (ndoth * ndoth) * (a2 - 1.0) + 1.0;
+  return a2 / max(3.14159265 * d * d, 0.0001);
+}
+
+float gSchlickGGX(float ndotx, float rough) {
+  float r = rough + 1.0;
+  float k = (r * r) * 0.125;
+  return ndotx / max(ndotx * (1.0 - k) + k, 0.0001);
+}
+
+vec3 fSchlick(float cosTheta, vec3 f0) {
+  return f0 + (1.0 - f0) * pow(clamp(1.0 - cosTheta, 0.0, 1.0), 5.0);
+}
+
+// Band-free procedural 3D micro-grain for tactile voxel terrain/stone/foliage surfaces
+float voxelMicroGrain(vec3 p) {
+  vec3 q = floor(p * 0.42);
+  float h = fract(sin(dot(q, vec3(127.1, 311.7, 74.7))) * 43758.5453);
+  return h * 2.0 - 1.0;
 }
 
 // Interleaved gradient noise for banding-free rotated Vogel disk PCF
@@ -762,7 +805,7 @@ float sampleShadowPCF(vec4 sc, float ndotl) {
   float ca = cos(angle);
   float sa = sin(angle);
   mat2 rot = mat2(ca, -sa, sa, ca);
-  vec2 spread = vec2(1.9 / ${SHADOW_MAP_SIZE}.0);
+  vec2 spread = vec2(2.0 / ${SHADOW_MAP_SIZE}.0);
 
   // 9-tap Vogel spiral disk — velvety soft diorama shadows with zero 3x3 grid banding
   const vec2 POISSON[9] = vec2[9](
@@ -790,14 +833,16 @@ void main() {
   vec3 L = normalize(uSunDir);
   vec3 V = normalize(uCamPos - vWorldPos);
 
-  // Animated water ripple normal perturbation on glossy low river / ocean surfaces
+  // Animated water ripple normal perturbation + shimmering interference caustics on rivers/oceans
   bool isWaterPlane = uWaterShimmer > 0.5 && N.y > 0.92 && vWorldPos.y < -19.0 && vGloss > 0.84;
-  float waterSparkle = 0.0;
+  float waterCaustic = 0.0;
   if (isWaterPlane) {
-    float w1 = sin(vWorldPos.x * 0.14 + uElapsed * 2.6 + vWorldPos.z * 0.09);
+    float w1 = sin(vWorldPos.x * 0.14 + uElapsed * 2.5 + vWorldPos.z * 0.09);
     float w2 = cos(vWorldPos.x * 0.23 - uElapsed * 1.9 + vWorldPos.z * 0.16);
-    N = normalize(vec3((w1 + w2 * 0.6) * 0.08, 1.0, (w2 - w1 * 0.5) * 0.08));
-    waterSparkle = smoothstep(0.68, 0.96, w1 * w2 * 0.5 + 0.5) * 0.14;
+    float w3 = sin((vWorldPos.x - vWorldPos.z) * 0.18 + uElapsed * 2.1);
+    N = normalize(vec3((w1 + w2 * 0.6) * 0.085, 1.0, (w2 - w1 * 0.5 + w3 * 0.35) * 0.085));
+    float cNet = abs(w1 * w2 + w3 * 0.45);
+    waterCaustic = smoothstep(0.62, 1.05, cNet) * 0.24;
   }
 
   // Uniform world-space MagicaVoxel micro-bevel seam + crisp sunlit top-edge catchlight
@@ -807,83 +852,130 @@ void main() {
   float seamW = clamp(min(vFaceMetrics.x, vFaceMetrics.y) * 0.14, 0.12, 0.42);
   float edgeMask = smoothstep(0.0, seamW, edgeWorld);
 
-  // Subtle crease darkening + sunlit top bevel sheen (never stretches across large terrain slabs!)
-  float edgeAO = mix(1.0, mix(0.89, 1.0, edgeMask), vFaceMetrics.z);
-  // Ground contact AO near track surface (y ~= 0) & overhang lip shadow (y in -5.5..-2.2)
-  float groundContact = 1.0 - (1.0 - smoothstep(0.0, 2.4, abs(vWorldPos.y))) * (1.0 - abs(N.y)) * 0.13;
+  // Tactile cavity / edge / ground-contact / cliff-overhang AO
+  float edgeAO = mix(1.0, mix(0.86, 1.0, edgeMask), vFaceMetrics.z);
+  float groundContact = 1.0 - (1.0 - smoothstep(0.0, 2.8, abs(vWorldPos.y))) * (1.0 - abs(N.y)) * 0.17;
   float overhangAO = 1.0 - smoothstep(-5.8, -3.4, vWorldPos.y) * (1.0 - smoothstep(-3.0, -1.6, vWorldPos.y))
-    * step(0.4, abs(N.z)) * step(10.0, abs(vWorldPos.z)) * 0.16;
+    * step(0.4, abs(N.z)) * step(10.0, abs(vWorldPos.z)) * 0.20;
+  float totalAO = clamp(edgeAO * groundContact * overhangAO, 0.52, 1.0);
 
-  float topSheen = (N.y > 0.5) ? 1.06 : ((N.y < -0.5) ? 0.72 : 1.0);
+  // Subtle vertical painterly gradient on upright faces + micro-grain on matte terrain/rocks
+  float vertShade = mix(1.0, mix(0.93, 1.05, vUv.y), (1.0 - abs(N.y)) * vFaceMetrics.z);
+  float grainMask = (1.0 - smoothstep(0.55, 0.85, vGloss)) * (1.0 - vEmissive) * step(4.5, max(vFaceMetrics.x, vFaceMetrics.y));
+  float microTex = 1.0 + voxelMicroGrain(vWorldPos) * 0.024 * grainMask;
+  float topSheen = (N.y > 0.5) ? 1.07 : ((N.y < -0.5) ? 0.70 : 1.0);
 
-  // Linear-space albedo & lights
-  vec3 albedo = toLinear(vColor) * edgeAO * groundContact * overhangAO * topSheen;
+  // Linear-space albedo & environment lights
+  vec3 rawAlbedo = toLinear(vColor) * vertShade * microTex * topSheen;
   vec3 sunColLin = toLinear(uSunColor);
   vec3 ambSkyLin = toLinear(uAmbientSky);
   vec3 ambGndLin = toLinear(uAmbientGround);
   vec3 rimColLin = toLinear(uRimColor);
   vec3 fogColLin = toLinear(uFogColor);
 
-  // Crisp directional diffuse + 9-tap rotated Vogel disk PCF shadow
+  // Occlusion-based chromatic color ramping: shift crevices & shadows toward rich cool sky hues (never dead grey!)
+  vec3 shadowHueTint = normalize(ambSkyLin + vec3(0.08, 0.10, 0.22)) * 0.82;
+  vec3 albedo = mix(rawAlbedo * shadowHueTint * 1.15, rawAlbedo, totalAO);
+
+  // Directional sun diffuse with subtle wrap-lighting + 9-tap Vogel disk PCF shadow
   float rawNdotL = dot(N, L);
-  float diff = clamp((rawNdotL + 0.12) / 1.12, 0.0, 1.0);
-  float shadow = sampleShadowPCF(vShadowCoord, max(0.0, rawNdotL));
+  float ndotl = max(rawNdotL, 0.0);
+  float wrapDiff = clamp((rawNdotL + 0.16) / 1.16, 0.0, 1.0);
+  float ndotv = max(dot(N, V), 0.001);
+  float shadow = sampleShadowPCF(vShadowCoord, ndotl);
 
-  // Cool sky-tinted hemisphere bounce (in shadow, direct sun drops cleanly while sky bounce stays rich & luminous!)
-  float hemi = N.y * 0.5 + 0.5;
-  vec3 ambient = mix(ambGndLin, ambSkyLin, hemi) * 0.56;
-  // Subtle sky-blue fill boost inside cast shadows to eliminate muddy grey/brown shadows
-  vec3 shadowFill = ambSkyLin * (1.0 - shadow) * 0.12;
-
-  // Blinn-Phong specular highlight + tactile sunlit bevel edge sparkle
+  // Stylized Cook-Torrance GGX Microfacet PBR Specular BRDF
   vec3 H = normalize(L + V);
-  float specPow = mix(12.0, 82.0, vGloss);
-  float spec = pow(max(dot(N, H), 0.0), specPow) * vGloss * 0.78 * shadow * step(0.0, rawNdotL);
+  float ndoth = max(dot(N, H), 0.0);
+  float vdoth = max(dot(V, H), 0.0);
+  float roughness = clamp(1.0 - vGloss * 0.84, 0.13, 0.94);
+  float metalness = smoothstep(0.68, 0.96, vGloss) * 0.52;
+  vec3 F0 = mix(vec3(0.04), rawAlbedo, metalness);
+  float D = dGGX(ndoth, roughness);
+  float G = gSchlickGGX(ndotl, roughness) * gSchlickGGX(ndotv, roughness);
+  vec3 F = fSchlick(vdoth, F0);
+  vec3 kS = F;
+  vec3 kD = (vec3(1.0) - kS) * (1.0 - metalness * 0.65);
+  vec3 specBRDF = (D * G * F) / max(4.0 * ndotl * ndotv, 0.001);
+  vec3 sunSpec = min(specBRDF * ndotl, vec3(2.2)) * sunColLin * shadow * (0.45 + 0.85 * vGloss);
+
+  // Sky-to-ground hemisphere IBL diffuse + glossy environment mirror reflection
+  float hemi = N.y * 0.5 + 0.5;
+  vec3 ambient = mix(ambGndLin, ambSkyLin, hemi) * (0.48 + 0.14 * totalAO);
+  // Chromatic sky-bounce fill inside cast shadows for lush Octopath/Pixar shadow depth
+  vec3 shadowBounce = ambSkyLin * (1.0 - shadow) * (0.14 + 0.08 * hemi);
+  vec3 R = reflect(-V, N);
+  float rUp = clamp(R.y * 0.5 + 0.5, 0.0, 1.0);
+  vec3 envReflCol = mix(mix(ambGndLin, fogColLin, smoothstep(0.0, 0.55, rUp)), ambSkyLin * 1.25, smoothstep(0.45, 1.0, rUp));
+  vec3 fEnv = fSchlick(ndotv, F0);
+  float envStrength = isWaterPlane ? 0.82 : (vGloss * vGloss * 0.42);
+  vec3 envSpec = envReflCol * fEnv * envStrength * (0.45 + 0.55 * totalAO);
+
+  // Subsurface Scattering (SSS) backlit translucency on matte foliage, clouds & snow ridges
+  float backScatter = pow(clamp(dot(V, -L + N * 0.42), 0.0, 1.0), 3.0);
+  float sssMask = (1.0 - smoothstep(0.35, 0.72, vGloss)) * (1.0 - vEmissive);
+  vec3 sssGlow = rawAlbedo * sunColLin * backScatter * sssMask * (0.20 + 0.18 * shadow);
+
+  // Tactile sunlit micro-bevel catchlights along crisp voxel edges
   float bevelCatch = vFaceMetrics.z * (1.0 - smoothstep(0.0, seamW * 1.1, distV))
-    * step(0.5, vUv.y) * (1.0 - abs(N.y)) * (0.04 + 0.09 * vGloss) * (0.35 + 0.65 * shadow);
-  float topRimBevel = vFaceMetrics.z * (1.0 - edgeMask) * max(0.0, N.y) * (0.05 + 0.08 * vGloss);
+    * step(0.5, vUv.y) * (1.0 - abs(N.y)) * (0.045 + 0.10 * vGloss) * (0.35 + 0.65 * shadow);
+  float topRimBevel = vFaceMetrics.z * (1.0 - edgeMask) * max(0.0, N.y) * (0.055 + 0.09 * vGloss);
 
   // Directional Fresnel rim light for crisp 3D miniature figure-ground separation
-  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-  vec3 rim = rimColLin * fresnel * uRimStrength * (0.32 + 0.68 * hemi);
+  float fresnel = pow(1.0 - ndotv, 3.2);
+  vec3 rim = rimColLin * fresnel * uRimStrength * (0.30 + 0.70 * hemi);
 
-  // Dynamic local point-light pools (Hero glow + Boss / Accent glow!)
+  // Dynamic local point-light pools (Hero glow + Boss / Accent glow) with soft specular sheen
   vec3 localLight = vec3(0.0);
   if (uHeroLightRadius > 1.0) {
     vec3 toHero = uHeroLightPos - vWorldPos;
     float dH = length(toHero);
     float attH = clamp(1.0 - dH / uHeroLightRadius, 0.0, 1.0);
-    float ndlH = max(0.25, dot(N, toHero / max(dH, 0.001)));
-    localLight += toLinear(uHeroLightColor) * (attH * attH * ndlH * 0.85);
+    vec3 lH = toHero / max(dH, 0.001);
+    float ndlH = max(0.24, dot(N, lH));
+    vec3 hCol = toLinear(uHeroLightColor);
+    localLight += hCol * (attH * attH * ndlH * 0.92);
+    float specH = pow(max(dot(N, normalize(lH + V)), 0.0), mix(14.0, 48.0, vGloss)) * vGloss * attH * attH * 0.35;
+    sunSpec += hCol * specH;
   }
   if (uAccentLightRadius > 1.0) {
     vec3 toAcc = uAccentLightPos - vWorldPos;
     float dA = length(toAcc);
     float attA = clamp(1.0 - dA / uAccentLightRadius, 0.0, 1.0);
-    float ndlA = max(0.25, dot(N, toAcc / max(dA, 0.001)));
-    localLight += toLinear(uAccentLightColor) * (attA * attA * ndlA * 0.95);
+    vec3 lA = toAcc / max(dA, 0.001);
+    float ndlA = max(0.24, dot(N, lA));
+    vec3 aCol = toLinear(uAccentLightColor);
+    localLight += aCol * (attA * attA * ndlA * 1.02);
+    float specA = pow(max(dot(N, normalize(lA + V)), 0.0), mix(14.0, 48.0, vGloss)) * vGloss * attA * attA * 0.35;
+    sunSpec += aCol * specA;
   }
 
-  vec3 lit = albedo * (ambient + shadowFill + sunColLin * diff * shadow * 1.18 + localLight)
-    + sunColLin * (spec + bevelCatch + topRimBevel + waterSparkle)
+  // Combine diffuse + GGX specular + IBL sky reflection + SSS + water caustics + rim
+  vec3 directDiff = kD * albedo * sunColLin * wrapDiff * shadow * 1.24;
+  vec3 lit = albedo * (ambient + shadowBounce + localLight)
+    + directDiff
+    + sunSpec
+    + envSpec
+    + sssGlow
+    + sunColLin * (bevelCatch + topRimBevel + waterCaustic)
     + rim;
 
   // Emissive channel outputs HDR radiance (>1.0) so post-processing Bloom produces soft optical halos!
-  vec3 emissiveCol = toLinear(vColor) * (1.45 + vEmissive * 1.15) + vec3(0.04);
+  vec3 emissiveCol = toLinear(vColor) * (1.48 + vEmissive * 1.18) + vec3(0.035);
   vec3 finalCol = mix(lit, emissiveCol, clamp(vEmissive, 0.0, 1.0));
 
-  // Atmospheric distance fog with subtle warm sun in-scattering & strictly ordered smoothstep depth mist!
+  // Atmospheric distance fog with warm Mie sun in-scattering & ordered depth mist
   float dist = length(uCamPos - vWorldPos);
   float fogDist = max(0.0, dist - 235.0);
   float fogFactor = 1.0 - exp(-fogDist * uFogDensity);
-  float depthMist = (1.0 - smoothstep(-175.0, -32.0, vWorldPos.z)) * 0.36;
+  float depthMist = (1.0 - smoothstep(-175.0, -32.0, vWorldPos.z)) * 0.38;
   float totalFog = clamp(max(fogFactor, depthMist * (1.0 - vEmissive * 0.72)), 0.0, 0.84);
-  float sunScatter = pow(max(dot(-V, L), 0.0), 6.0) * 0.24;
-  vec3 atmFogCol = mix(fogColLin, sunColLin * 1.1, sunScatter);
+  float sunScatter = pow(max(dot(-V, L), 0.0), 5.0) * 0.28;
+  vec3 atmFogCol = mix(fogColLin, sunColLin * 1.15, sunScatter);
   finalCol = mix(finalCol, atmFogCol, totalFog);
 
   if (uDirectToScreen > 0.5) {
-    finalCol = pow(acesToneMap(finalCol), vec3(1.0 / 2.2));
+    finalCol = pow(agxToneMap(finalCol * 1.08), vec3(1.0 / 2.2));
   }
   outColor = vec4(max(finalCol, vec3(0.0)), 1.0);
 }
@@ -934,7 +1026,7 @@ void main() {
 }
 `;
 
-// Pass 6: HD-2D Miniature Composite + Dramatic Screen-Space Camera-Lens Raindrops (Refraction + Localized Blur + Impact Splashes + Drip Trails) + Bloom + ACES Filmic
+// Pass 6: HD-2D Miniature Composite + Volumetric Sun Shafts + Screen-Space Camera-Lens Raindrops + Bloom + AgX Punchy Filmic
 const POST_COMPOSITE_FRAG_SRC = `#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -951,9 +1043,37 @@ uniform float uStormFactor;
 uniform float uRainWind;
 uniform float uElapsed;
 uniform float uAspect;
+uniform vec2 uSunScreenPos;
+uniform float uSunShaftStrength;
+uniform vec3 uSunColor;
 
-vec3 acesToneMap(vec3 x) {
-  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+vec3 toLinear(vec3 srgb) {
+  return pow(max(srgb, vec3(0.0)), vec3(2.2));
+}
+
+// AgX Punchy Filmic Tone Mapping (preserves vibrant neons, golds & sunsets without ACES yellow hue-shift)
+vec3 agxToneMap(vec3 val) {
+  const mat3 agxMat = mat3(
+    0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+    0.0784335999999992, 0.878468636469772, 0.0784336,
+    0.0792237451477643, 0.0791661274605434, 0.879142973793104
+  );
+  const mat3 agxOut = mat3(
+    1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+    -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+    -0.0990297440797205, -0.0989611768448433, 1.15107367264116
+  );
+  vec3 v = max(val, vec3(1e-6));
+  v = agxMat * v;
+  v = clamp((log2(v) + 12.47393) / 16.5, 0.0, 1.0);
+  vec3 v2 = v * v;
+  vec3 v4 = v2 * v2;
+  vec3 poly = 15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232;
+  return clamp(agxOut * poly, 0.0, 1.0);
+}
+
+float interleavedNoise(vec2 pos) {
+  return fract(52.9829189 * fract(dot(pos, vec2(0.06711056, 0.00583715))));
 }
 
 vec3 hash32(vec2 p) {
@@ -1130,19 +1250,47 @@ void main() {
     }
   }
 
+  // ---- Screen-Space Volumetric Sun Shafts (Octopath HD-2D Atmospheric Light Scatter) ----
+  if (uSunShaftStrength > 0.01) {
+    vec2 toSun = uSunScreenPos - vUv;
+    float sunDist = length(toSun * vec2(uAspect, 1.0));
+    float radialFalloff = exp(-sunDist * 1.45);
+    if (radialFalloff > 0.015) {
+      vec2 stepUv = toSun * (0.62 / 8.0);
+      float jitter = interleavedNoise(gl_FragCoord.xy);
+      vec2 rayUv = vUv + stepUv * jitter;
+      vec3 shaftAccum = vec3(0.0);
+      float decay = 1.0;
+      for (int i = 0; i < 8; i++) {
+        rayUv += stepUv;
+        vec3 s = texture(uBloomTex, clamp(rayUv, vec2(0.002), vec2(0.998))).rgb;
+        shaftAccum += s * decay;
+        decay *= 0.84;
+      }
+      vec3 sunTint = mix(vec3(1.0), toLinear(uSunColor), 0.55);
+      // Soft atmospheric corona + occluded bloom light shafts
+      vec3 shafts = (shaftAccum * 0.068 + sunTint * radialFalloff * 0.105) * sunTint * uSunShaftStrength * radialFalloff;
+      col += shafts;
+    }
+  }
+
   // Add soft optical emissive Bloom
   vec3 bloom = texture(uBloomTex, vUv).rgb;
   col += bloom * uBloomStrength;
 
   // Gentle miniature camera lens vignette (subtle edge framing without darkening gameplay)
   vec2 vigUv = (vUv - 0.5) * vec2(1.12, 1.0);
-  float vig = 1.0 - dot(vigUv, vigUv) * 0.24;
-  col *= clamp(vig, 0.78, 1.0);
+  float vig = 1.0 - dot(vigUv, vigUv) * 0.22;
+  col *= clamp(vig, 0.80, 1.0);
 
-  // Narkowicz ACES Filmic Tone Mapping + subtle vibrance boost + Linear -> sRGB gamma encode
-  vec3 mapped = acesToneMap(col * 1.06);
+  // AgX Punchy Filmic Tone Mapping + subtle cinematic split-tone harmony + Linear -> sRGB gamma encode
+  vec3 mapped = agxToneMap(col * 1.08);
   float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
-  mapped = clamp(mix(vec3(luma), mapped, 1.08), 0.0, 1.0);
+  // Subtle split-tone: lush cool-indigo lift in deep shadows, gentle warm sunlit bloom in highlights
+  vec3 splitShadow = vec3(0.95, 0.98, 1.07);
+  vec3 splitHigh = vec3(1.03, 1.01, 0.97);
+  mapped *= mix(splitShadow, splitHigh, smoothstep(0.16, 0.78, luma));
+  mapped = clamp(mix(vec3(luma), mapped, 1.07), 0.0, 1.0);
   vec3 srgb = pow(mapped, vec3(1.0 / 2.2));
 
   outColor = vec4(srgb, 1.0);
@@ -1412,6 +1560,9 @@ export class WebGL3DRenderer {
       this.uPost.uRainWind = gl.getUniformLocation(postCompositeProg, 'uRainWind');
       this.uPost.uElapsed = gl.getUniformLocation(postCompositeProg, 'uElapsed');
       this.uPost.uAspect = gl.getUniformLocation(postCompositeProg, 'uAspect');
+      this.uPost.uSunScreenPos = gl.getUniformLocation(postCompositeProg, 'uSunScreenPos');
+      this.uPost.uSunShaftStrength = gl.getUniformLocation(postCompositeProg, 'uSunShaftStrength');
+      this.uPost.uSunColor = gl.getUniformLocation(postCompositeProg, 'uSunColor');
     }
 
     // Bind invariant sampler unit uniforms once at startup
@@ -1987,6 +2138,28 @@ export class WebGL3DRenderer {
       gl.uniform1f(this.uPost.uRainWind, sky.rainWind ?? 0.0);
       gl.uniform1f(this.uPost.uElapsed, sky.elapsed);
       gl.uniform1f(this.uPost.uAspect, width / Math.max(1, height));
+      // Project exact sky-dome celestial direction onto screen UV so sun shafts radiate straight from the sun disc
+      const celElev = sky.celestialMode > 2.5 ? 0.11 : Math.min(0.18, Math.max(0.1, sy * 0.19));
+      const rawCx = sx * 0.42 + 0.22;
+      const rawCy = celElev;
+      const rawCz = -0.92;
+      const cLen = Math.hypot(rawCx, rawCy, rawCz) || 1;
+      const cdx = rawCx / cLen;
+      const cdy = rawCy / cLen;
+      const cdz = rawCz / cLen;
+      const cFwd = Math.max(0.15, cdx * fwdX + cdy * fwdY + cdz * fwdZ);
+      const cRight = cdx * rightX + cdy * rightY + cdz * rightZ;
+      const cUp = cdx * upX + cdy * upY + cdz * upZ;
+      const sunUvX = Math.min(0.96, Math.max(0.04, 0.5 + 0.5 * (cRight / (cFwd * camera.aspect * tanHalfFov))));
+      const sunUvY = Math.min(0.94, Math.max(0.45, 0.5 + 0.5 * (cUp / (cFwd * tanHalfFov))));
+      gl.uniform2f(this.uPost.uSunScreenPos, sunUvX, sunUvY);
+      gl.uniform1f(this.uPost.uSunShaftStrength, sky.sunShaftStrength ?? 0.0);
+      gl.uniform3f(
+        this.uPost.uSunColor,
+        sky.celestialColor.r,
+        sky.celestialColor.g,
+        sky.celestialColor.b,
+      );
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
       // Restore clean texture & depth state

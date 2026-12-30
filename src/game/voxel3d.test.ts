@@ -470,4 +470,43 @@ test('Weather Rain Lens & 3D Splashes: sky params carry rain/storm intensity and
   assert.ok((dryingSky.rainIntensity ?? 0) > 0.15 && (dryingSky.rainIntensity ?? 0) < 0.4);
 });
 
+test('3D Volumetric Sun Shafts: scale cleanly across clear day, golden sunset, neon, storm & deep night', () => {
+  const state = startNewRun(createInitialState(0, 'title', 'stride'));
+  state.weather.current = 'clear';
+  state.weather.intensity = 0;
+  state.weather.wetness = 0;
+  state.weather.fogDensity = 0;
+  state.weather.snowAccumulation = 0;
 
+  const baseFlags = {
+    winterTheme: false,
+    christmasTheme: false,
+    neonTheme: false,
+    plasticTheme: false,
+    nightFactor: 0.05,
+  };
+
+  const daySky = computeSky3DParams(state, BIOMES[0], baseFlags);
+  const sunsetSky = computeSky3DParams(state, BIOMES[0], { ...baseFlags, nightFactor: 0.45 });
+  const nightSky = computeSky3DParams(state, BIOMES[0], { ...baseFlags, nightFactor: 0.98 });
+  const neonSky = computeSky3DParams(state, NEON_BIOME_PALETTE, { ...baseFlags, neonTheme: true });
+
+  assert.ok((daySky.sunShaftStrength ?? 0) > 0.2, `Expected clear day sunShaftStrength > 0.2 (got ${daySky.sunShaftStrength})`);
+  assert.ok(
+    (sunsetSky.sunShaftStrength ?? 0) > (nightSky.sunShaftStrength ?? 0) + 0.1,
+    `Expected sunset sun shafts (${sunsetSky.sunShaftStrength}) stronger than deep night (${nightSky.sunShaftStrength})`,
+  );
+  assert.ok((nightSky.sunShaftStrength ?? 0) < 0.08, `Expected minimal sun shafts at deep night (got ${nightSky.sunShaftStrength})`);
+  assert.ok((neonSky.sunShaftStrength ?? 0) >= 0.2, `Expected synthwave neon sun shafts >= 0.2 (got ${neonSky.sunShaftStrength})`);
+
+  // Storm wetness & fog should strongly dampen daylight sun shafts
+  state.weather.current = 'storm';
+  state.weather.intensity = 1;
+  state.weather.wetness = 0.9;
+  state.weather.fogDensity = 0.7;
+  const stormSky = computeSky3DParams(state, BIOMES[0], baseFlags);
+  assert.ok(
+    (stormSky.sunShaftStrength ?? 0) < (daySky.sunShaftStrength ?? 0) * 0.25,
+    `Expected storm (${stormSky.sunShaftStrength}) to dampen daylight sun shafts (${daySky.sunShaftStrength})`,
+  );
+});

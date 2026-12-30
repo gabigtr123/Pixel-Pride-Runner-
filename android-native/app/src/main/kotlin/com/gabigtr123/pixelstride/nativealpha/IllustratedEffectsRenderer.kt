@@ -63,6 +63,23 @@ internal class IllustratedEffectsRenderer {
             smoothPaint.shader = cachedWetShader
             c.drawRect(worldLeft, groundY, worldRight, groundY + 7f, smoothPaint)
             smoothPaint.shader = null
+
+            // Shimmering world-locked specular caustic ticks along slick wet ground
+            val step = 28f
+            val scrollOffset = engine.scrollX % step
+            var gx = worldLeft - scrollOffset
+            while (gx < worldRight) {
+                val wxPos = gx + engine.scrollX
+                val wave = sin((wxPos * 0.13f + engine.elapsed * 4.4f).toDouble()).toFloat() *
+                    cos((wxPos * 0.07f - engine.elapsed * 2.6f).toDouble()).toFloat()
+                if (wave > 0.28f) {
+                    val alpha = (w.wetness * ((wave - 0.28f) * 1.25f).coerceIn(0f, 1f) * 115f).toInt().coerceIn(0, 140)
+                    smoothPaint.color = Color.argb(alpha, 210, 242, 255)
+                    val len = 4f + wave * 6f
+                    c.drawRect(gx, groundY + 1f, gx + len, groundY + 2f, smoothPaint)
+                }
+                gx += step
+            }
         }
 
         // 2. Puddles, Ice Patches, and Snowdrifts (translucent studded LEGO plates in Plastic Mode!)
@@ -379,7 +396,42 @@ internal class IllustratedEffectsRenderer {
             }
         }
 
-        // 4. Screen-wide Lightning Illumination Flash (zero floating radial circle over hero!)
+        // 4. Subtle HD-2D Atmospheric Split-Tone Sun Shafts (clear day) or Cool Night Depth Wash (zero allocations)
+        val nf = engine.nightFactor().coerceIn(0f, 1f)
+        val clearSky = ((1f - nf * 0.88f) *
+            (1f - w.fogDensity * 0.85f) *
+            (1f - w.wetness * 0.72f) *
+            (1f - w.snowAccumulation * 0.82f)).coerceIn(0f, 1f)
+        if (!engine.neonTheme && !engine.christmasTheme && clearSky > 0.10f) {
+            val viewSpan = (worldRight - worldLeft).coerceAtLeast(120f)
+            val beamSpan = (groundY - worldTop).coerceAtLeast(80f)
+            val drift = sin((engine.elapsed * 0.35f).toDouble()).toFloat() * 14f
+            for (i in 0 until 3) {
+                val baseX = worldLeft + viewSpan * (0.48f + i * 0.20f) + drift * (0.6f + i * 0.25f)
+                val beamW = 28f + i * 11f
+                val skewX = -beamSpan * 0.34f
+                val pulse = 0.72f + 0.28f * sin((engine.elapsed * (0.55f + i * 0.19f) + i * 2.1f).toDouble()).toFloat()
+                for (layer in 0 until 2) {
+                    val halfW = if (layer == 0) beamW else beamW * 0.45f
+                    val alpha = (clearSky * pulse * (if (layer == 0) 11f else 15f)).toInt().coerceIn(0, 26)
+                    if (alpha <= 1) continue
+                    smoothPaint.color = Color.argb(alpha, 255, 236, 178)
+                    path.reset()
+                    path.moveTo(baseX - halfW, worldTop)
+                    path.lineTo(baseX + halfW, worldTop)
+                    path.lineTo(baseX + skewX + halfW * 1.35f, groundY)
+                    path.lineTo(baseX + skewX - halfW * 1.35f, groundY)
+                    path.close()
+                    c.drawPath(path, smoothPaint)
+                }
+            }
+        } else if (nf > 0.30f) {
+            val nAlpha = ((nf - 0.30f) * 34f).toInt().coerceIn(0, 26)
+            smoothPaint.color = Color.argb(nAlpha, 16, 26, 68)
+            c.drawRect(worldLeft, worldTop, worldRight, groundY, smoothPaint)
+        }
+
+        // 5. Screen-wide Lightning Illumination Flash (zero floating radial circle over hero!)
         if (w.lightningFlash > 0.02f) {
             smoothPaint.color = Color.argb((w.lightningFlash * 95f).toInt().coerceIn(0, 255), 232, 246, 255)
             c.drawRect(worldLeft, worldTop, worldRight, worldBottom, smoothPaint)
