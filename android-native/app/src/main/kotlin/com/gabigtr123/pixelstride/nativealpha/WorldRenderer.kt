@@ -1549,6 +1549,54 @@ internal class WorldRenderer(
                     c.drawRect(rxi, ryi, rxi + 1f, ryi + (if (isStorm) 7f else 5f), paint)
                     c.drawRect(rxi - 1f, ryi + 2f, rxi, ryi + 5f, paint)
                 }
+
+                // 2D ground & platform raindrop splash crowns (ripple + ballistic popping micro-droplets)
+                val splashCount = if (isStorm) 18 else 11
+                val splashRate = if (isStorm) 4.4f else 3.5f
+                for (i in 0 until splashCount) {
+                    val rawCycle = engine.elapsed * splashRate + i * 0.37f
+                    val bucket = floor(rawCycle).toInt()
+                    val cycle = rawCycle - bucket
+                    val sx = worldLeft + ((((i * 67f + bucket * 97f) % spanW) + spanW) % spanW)
+                    val fade = 1f - cycle
+                    val rx = 1.6f + cycle * (if (isStorm) 7.6f else 5.8f)
+                    paint.color = Color.argb((fade * 165f).toInt().coerceIn(0, 255), 204, 240, 255)
+                    c.drawRect(sx - rx, groundY, sx + rx, groundY + 1.2f, paint)
+                    if (cycle < 0.68f) {
+                        val p = cycle / 0.68f
+                        val arcH = (if (isStorm) 6.5f else 4.6f) * p * (1f - p) * 4f
+                        val spread = 1.2f + p * (if (isStorm) 5.2f else 3.8f)
+                        paint.color = Color.argb(((1f - p) * 215f).toInt().coerceIn(0, 255), 228, 248, 255)
+                        c.drawRect(sx - spread, groundY - arcH, sx - spread + 1.3f, groundY - arcH + 1.3f, paint)
+                        c.drawRect(sx + spread, groundY - arcH * 0.92f, sx + spread + 1.3f, groundY - arcH * 0.92f + 1.3f, paint)
+                        val midOff = if (i % 2 == 0) spread * 0.35f else -spread * 0.35f
+                        c.drawRect(sx + midOff, groundY - arcH * 1.18f, sx + midOff + 1.1f, groundY - arcH * 1.18f + 1.1f, paint)
+                    }
+                }
+                for (pi in 0 until engine.platforms.size) {
+                    val pl = engine.platforms[pi]
+                    if (pl.collapsed || pl.x + pl.width < worldLeft || pl.x > worldRight) continue
+                    val pCount = (pl.width / 34f).toInt().coerceIn(2, 4)
+                    for (j in 0 until pCount) {
+                        val rawCycle = engine.elapsed * (splashRate + 0.4f) + pi * 0.71f + j * 0.43f
+                        val bucket = floor(rawCycle).toInt()
+                        val cycle = rawCycle - bucket
+                        val frac = ((((pi * 31 + j * 53 + bucket * 29) % 100) + 100) % 100) / 100f
+                        val sx = pl.x + 3f + frac * (pl.width - 6f).coerceAtLeast(4f)
+                        val fade = 1f - cycle
+                        val rx = 1.2f + cycle * 4.4f
+                        paint.color = Color.argb((fade * 165f).toInt().coerceIn(0, 255), 210, 244, 255)
+                        c.drawRect(sx - rx, pl.y, sx + rx, pl.y + 1.1f, paint)
+                        if (cycle < 0.62f) {
+                            val p = cycle / 0.62f
+                            val arcH = 4.0f * p * (1f - p) * 4f
+                            val spread = 0.8f + p * 3.2f
+                            paint.color = Color.argb(((1f - p) * 205f).toInt().coerceIn(0, 255), 232, 250, 255)
+                            c.drawRect(sx - spread, pl.y - arcH, sx - spread + 1.1f, pl.y - arcH + 1.1f, paint)
+                            c.drawRect(sx + spread, pl.y - arcH * 0.9f, sx + spread + 1.1f, pl.y - arcH * 0.9f + 1.1f, paint)
+                        }
+                    }
+                }
                 if (isStorm) {
                     val cycle = engine.elapsed % 5.4f
                     if ((cycle > 4.95f && cycle < 5.05f) || (cycle > 5.12f && cycle < 5.19f)) {

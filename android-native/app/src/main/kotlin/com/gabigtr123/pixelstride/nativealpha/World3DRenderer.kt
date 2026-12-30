@@ -2341,6 +2341,79 @@ internal class World3DRenderer(
                     else -> Unit
                 }
             }
+
+            // 3D Raindrop Impact Splash Crowns on track ground, puddles, and elevated platform roofs
+            if (reg == WeatherCondition.RAIN || reg == WeatherCondition.STORM) {
+                val isStorm = reg == WeatherCondition.STORM
+                val splashCount = ((if (isStorm) 24f else 14f) * intensity).toInt()
+                val rate = if (isStorm) 4.4f else 3.4f
+                for (i in 0 until splashCount) {
+                    val rawPhase = t * rate + hashUnit(i * 71 + 17) * 6f
+                    val bucket = floor(rawPhase).toInt()
+                    val phase = rawPhase - bucket
+                    val sx = -20f + hashUnit(bucket * 43 + i * 29 + 3) * 460f
+                    val sz = -13f + hashUnit(bucket * 19 + i * 67 + 11) * 26f
+                    val fade = 1f - phase
+                    if (project(sx, 0.35f, sz, vw, vh)) {
+                        val cx = projPt[0]
+                        val cy = projPt[1]
+                        val sc = projPt[3].coerceAtLeast(0.2f)
+                        val ringR = (1.8f + phase * (if (isStorm) 7.6f else 5.8f)) * sc
+                        linePaint.strokeWidth = (1.2f * dp * fade).coerceAtLeast(0.7f)
+                        linePaint.color = Color.argb((fade * 175f).toInt().coerceIn(0, 255), 196, 240, 255)
+                        c.drawOval(cx - ringR, cy - ringR * 0.32f, cx + ringR, cy + ringR * 0.32f, linePaint)
+                    }
+                    if (phase < 0.72f) {
+                        val pNorm = phase / 0.72f
+                        val arcY = 0.6f + (if (isStorm) 7.2f else 5.2f) * pNorm * (1f - pNorm) * 4f
+                        val spread = 1.0f + pNorm * (if (isStorm) 5.0f else 3.6f)
+                        val dSize = max(0.6f, 1.25f * (1f - pNorm * 0.55f))
+                        for (k in 0 until 3) {
+                            val ang = k * 2.094f + hashUnit(bucket + i * 13) * 6.28f
+                            drawBox3D(
+                                c, vw, vh,
+                                sx + cos(ang) * spread,
+                                arcY,
+                                sz + sin(ang) * spread * 0.65f,
+                                dSize, dSize, dSize,
+                                0xFFD0F4FF.toInt(),
+                                emissive = 0.72f,
+                            )
+                        }
+                    }
+                }
+                // Elevated platform roof splashes
+                for (pi in 0 until engine.platforms.size) {
+                    val pl = engine.platforms[pi]
+                    if (pl.collapsed || pl.x + pl.width < -20f || pl.x > 460f) continue
+                    val topY = engine.groundY - pl.y
+                    val pCount = ((pl.width / 34f) * intensity).toInt().coerceIn(2, 4)
+                    for (j in 0 until pCount) {
+                        val rawPhase = t * (rate + 0.4f) + hashUnit(pi * 31 + j * 53 + 7) * 5f
+                        val bucket = floor(rawPhase).toInt()
+                        val phase = rawPhase - bucket
+                        val sx = pl.x + 4f + hashUnit(bucket * 23 + pi * 17 + j * 41) * max(4f, pl.width - 8f)
+                        val sz = -8f + hashUnit(bucket * 11 + j * 37) * 16f
+                        val fade = 1f - phase
+                        if (project(sx, topY + 0.35f, sz, vw, vh)) {
+                            val cx = projPt[0]
+                            val cy = projPt[1]
+                            val sc = projPt[3].coerceAtLeast(0.2f)
+                            val ringR = (1.5f + phase * 4.8f) * sc
+                            linePaint.strokeWidth = (1.1f * dp * fade).coerceAtLeast(0.6f)
+                            linePaint.color = Color.argb((fade * 170f).toInt().coerceIn(0, 255), 205, 244, 255)
+                            c.drawOval(cx - ringR, cy - ringR * 0.30f, cx + ringR, cy + ringR * 0.30f, linePaint)
+                        }
+                        if (phase < 0.65f) {
+                            val pNorm = phase / 0.65f
+                            val arcY = topY + 0.5f + 4.2f * pNorm * (1f - pNorm) * 4f
+                            val spread = 0.8f + pNorm * 3.1f
+                            drawBox3D(c, vw, vh, sx - spread, arcY, sz, 0.9f, 0.9f, 0.9f, 0xFFD8F6FF.toInt(), emissive = 0.7f)
+                            drawBox3D(c, vw, vh, sx + spread, arcY, sz + 0.5f, 0.9f, 0.9f, 0.9f, 0xFFD8F6FF.toInt(), emissive = 0.7f)
+                        }
+                    }
+                }
+            }
         } else if (engine.winterTheme || engine.christmasTheme || biome.weather == "snow" || biome.weather == "embers" || biomeIdx == 7) {
             val count = 20
             for (i in 0 until count) {

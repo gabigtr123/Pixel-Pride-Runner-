@@ -275,6 +275,12 @@ export function computeSky3DParams(
         : 0.28 + nf * 0.14;
   const tiltShiftStrength = isNeon ? 0.14 : 0.16;
   const waterShimmer = !isNeon && !plasticTheme && !isVolcanic && !isSnowy ? 1.0 : archetype === 'atlantis' ? 1.0 : 0.0;
+  const isRaining = state.weather.current === 'rain' || state.weather.current === 'storm';
+  const activeRain = isRaining ? state.weather.intensity : 0;
+  const lingerWet = state.weather.wetness > 0.14 ? (state.weather.wetness - 0.14) * 0.48 : 0;
+  const rainIntensity = Math.max(0, Math.min(1, Math.max(activeRain, lingerWet)));
+  const stormFactor = state.weather.current === 'storm' ? Math.max(0, Math.min(1, state.weather.intensity)) : 0;
+  const rainWind = Math.max(-1, Math.min(1, state.weather.windVx / 140));
 
   return {
     skyTop,
@@ -304,6 +310,9 @@ export function computeSky3DParams(
     tiltShiftStrength,
     chromaticFlash: Math.max(0, Math.min(1, state.camera.chromaticFlash)),
     waterShimmer,
+    rainIntensity,
+    stormFactor,
+    rainWind,
   };
 }
 
@@ -1431,6 +1440,70 @@ function emitParticlesDebrisAndWeather3D(
         const px = ((rx * 540 - t * 38) % 540 + 540) % 540 - 30;
         const py = (ry * 160 + t * 38) % 160;
         batch.addBox(px, py, z, 1.8, 1.8, 1.8, 1.0, 0.52, 0.16, 0.92, 0.6, t * 4 + i);
+      }
+    }
+
+    // 3D Raindrop Impact Splash Crowns on track ground, puddles, and elevated platform roofs
+    if (reg === 'rain' || reg === 'storm') {
+      const isStorm = reg === 'storm';
+      const groundSplashCount = Math.round((isStorm ? 26 : 16) * intensity);
+      const rate = isStorm ? 4.4 : 3.4;
+      for (let i = 0; i < groundSplashCount; i++) {
+        const rawPhase = t * rate + hashInt(i * 71 + 17) * 6.0;
+        const bucket = Math.floor(rawPhase);
+        const phase = rawPhase - bucket;
+        const sx = -20 + hashInt(bucket * 43 + i * 29 + 3) * 460;
+        const sz = -13 + hashInt(bucket * 19 + i * 67 + 11) * 26;
+        const fade = 1 - phase;
+        const ringSpan = 1.6 + phase * (isStorm ? 7.8 : 6.0);
+        // Expanding water impact ripple disk on ground top
+        batch.addPrism(sx, 0.28, sz, ringSpan, 0.35 * fade + 0.12, ringSpan, 0.72, 0.94, 1.0, 0.52 * fade, 0.95);
+        // 3 popping ballistic splash droplets arcing upward from impact point
+        if (phase < 0.72) {
+          const pNorm = phase / 0.72;
+          const arcY = 0.6 + (isStorm ? 7.5 : 5.4) * pNorm * (1 - pNorm) * 4.0;
+          const spread = 1.0 + pNorm * (isStorm ? 5.2 : 3.8);
+          const dSize = Math.max(0.55, 1.25 * (1 - pNorm * 0.6));
+          for (let k = 0; k < 3; k++) {
+            const ang = k * 2.094 + hashInt(bucket + i * 13) * 6.28;
+            batch.addBox(
+              sx + Math.cos(ang) * spread,
+              arcY,
+              sz + Math.sin(ang) * spread * 0.65,
+              dSize,
+              dSize,
+              dSize,
+              0.80,
+              0.96,
+              1.0,
+              0.68,
+              0.92,
+            );
+          }
+        }
+      }
+      // Elevated platform roof rain splashes so rain visibly splatters off every platform
+      for (let pi = 0; pi < state.platforms.length; pi++) {
+        const plat = state.platforms[pi];
+        if (plat.x + plat.width < -20 || plat.x > 460) continue;
+        const topY = worldYFrom2D(plat.y);
+        const pCount = Math.max(2, Math.min(5, Math.round((plat.width / 34) * intensity)));
+        for (let j = 0; j < pCount; j++) {
+          const rawPhase = t * (rate + 0.4) + hashInt(pi * 31 + j * 53 + 7) * 5.0;
+          const bucket = Math.floor(rawPhase);
+          const phase = rawPhase - bucket;
+          const sx = plat.x + 4 + hashInt(bucket * 23 + pi * 17 + j * 41) * Math.max(4, plat.width - 8);
+          const sz = -8 + hashInt(bucket * 11 + j * 37) * 16;
+          const fade = 1 - phase;
+          batch.addPrism(sx, topY + 0.28, sz, 1.4 + phase * 4.8, 0.3, 1.4 + phase * 4.8, 0.74, 0.95, 1.0, 0.55 * fade, 0.95);
+          if (phase < 0.65) {
+            const pNorm = phase / 0.65;
+            const arcY = topY + 0.5 + 4.4 * pNorm * (1 - pNorm) * 4.0;
+            const spread = 0.8 + pNorm * 3.2;
+            batch.addBox(sx - spread, arcY, sz, 0.9, 0.9, 0.9, 0.82, 0.96, 1.0, 0.68, 0.9);
+            batch.addBox(sx + spread, arcY, sz + 0.5, 0.9, 0.9, 0.9, 0.82, 0.96, 1.0, 0.68, 0.9);
+          }
+        }
       }
     }
   } else if (

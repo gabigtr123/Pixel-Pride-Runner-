@@ -123,4 +123,35 @@ class Mode3DTest {
         assertTrue(Strings.mode3dStatus(AppLang.EN, false).contains("2D"))
         assertTrue(Strings.mode3dStatus(AppLang.RO, false).contains("2D"))
     }
+
+    @Test
+    fun rainLensEffectComputesIntensityAndAgslShader() {
+        val engine = GameEngine(noopFeedback)
+        val effect = RainLensEffect()
+        val params = FloatArray(3)
+
+        engine.weatherEngine.current = WeatherCondition.CLEAR
+        engine.weatherEngine.intensity = 0f
+        engine.weatherEngine.wetness = 0f
+        assertFalse(effect.computeParams(engine, params))
+        assertEquals(0f, params[0], 1e-4f)
+
+        engine.weatherEngine.current = WeatherCondition.STORM
+        engine.weatherEngine.intensity = 1f
+        engine.weatherEngine.windVx = -70f
+        assertTrue(effect.computeParams(engine, params))
+        assertEquals(1f, params[0], 1e-4f)
+        assertEquals(1f, params[1], 1e-4f)
+        assertTrue("Expected negative normalized wind, got ${params[2]}", params[2] < 0f)
+
+        // Lingering droplets after rain stops while glass is still wet
+        engine.weatherEngine.current = WeatherCondition.CLEAR
+        engine.weatherEngine.intensity = 0f
+        engine.weatherEngine.wetness = 0.6f
+        assertTrue(effect.computeParams(engine, params))
+        assertTrue("Expected lingering wetness intensity, got ${params[0]}", params[0] in 0.15f..0.4f)
+
+        assertTrue(RainLensEffect.RAIN_LENS_AGSL.contains("uniform shader uScene"))
+        assertTrue(RainLensEffect.RAIN_LENS_AGSL.contains("half4 main(float2 fragCoord)"))
+    }
 }

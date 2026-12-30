@@ -42,7 +42,7 @@ import {
   drawUnderSpriteGlows,
   drawWetGroundReflections,
 } from './render/lightingRenderer';
-import { drawWeatherEffects } from './render/weatherRenderer';
+import { drawScreenRainLens2D, drawWeatherEffects } from './render/weatherRenderer';
 import type {
   BiomePalette,
   GameState,
@@ -393,4 +393,7 @@ export function renderGameWorld(
   drawScreenPostEffects(ctx, state, view, neonTheme);
   drawSpeedLinesAndPostJuice(ctx, state, view);
   ctx.restore();
+
+  // 8. Dramatic Camera-Lens Raindrops (localized optical blur, convex refraction, splash bursts & sliding drips)
+  drawScreenRainLens2D(ctx, state);
 }

@@ -414,3 +414,60 @@ test('3D Articulated Models: all 8 Heroes, Enemies, 8 Bosses, 6 Pets & 7 Power-u
   }
 });
 
+test('Weather Rain Lens & 3D Splashes: sky params carry rain/storm intensity and emit ground + platform splash crowns', () => {
+  const state = createInitialState();
+  state.weather.current = 'clear';
+  state.weather.intensity = 0;
+  state.weather.wetness = 0;
+
+  const clearFlags = {
+    winterTheme: false,
+    christmasTheme: false,
+    neonTheme: false,
+    plasticTheme: false,
+    nightFactor: 0.1,
+  };
+  const clearBatch = new VoxelSceneBatch();
+  const clearSky = buildScene3D(clearBatch, state, BIOMES[0], clearFlags);
+  assert.equal(clearSky.rainIntensity, 0);
+  assert.equal(clearSky.stormFactor, 0);
+  const clearPrisms = clearBatch.prismCount;
+
+  // Enable Storm with a visible platform and verify rain lens uniforms + splash prism/box geometry
+  state.weather.current = 'storm';
+  state.weather.intensity = 1;
+  state.weather.wetness = 0.85;
+  state.weather.windVx = -70;
+  state.platforms.push({
+    id: 901,
+    x: 160,
+    y: 160,
+    width: 84,
+    height: 10,
+    kind: 'solid',
+    crumbleTimer: 0,
+    collapsed: false,
+  });
+
+  const stormBatch = new VoxelSceneBatch();
+  const stormSky = buildScene3D(stormBatch, state, BIOMES[0], {
+    ...clearFlags,
+    nightFactor: 0.2,
+  });
+  assert.equal(stormSky.rainIntensity, 1);
+  assert.equal(stormSky.stormFactor, 1);
+  assert.ok((stormSky.rainWind ?? 0) < 0, 'Expected negative wind slant in stormSky.rainWind');
+  assert.ok(
+    stormBatch.prismCount > clearPrisms + 15,
+    `Expected ground + platform splash ripple prisms in Storm (clear=${clearPrisms}, storm=${stormBatch.prismCount})`,
+  );
+
+  // When rain stops while surfaces are still wet, lens droplets should linger and gradually fade
+  state.weather.current = 'clear';
+  state.weather.intensity = 0;
+  state.weather.wetness = 0.6;
+  const dryingSky = computeSky3DParams(state, BIOMES[0], clearFlags);
+  assert.ok((dryingSky.rainIntensity ?? 0) > 0.15 && (dryingSky.rainIntensity ?? 0) < 0.4);
+});
+
+
