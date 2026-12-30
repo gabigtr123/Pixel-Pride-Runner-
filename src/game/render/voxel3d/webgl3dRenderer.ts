@@ -1137,6 +1137,9 @@ export class WebGL3DRenderer {
   private sceneFbo: WebGLFramebuffer | null = null;
   private sceneColorTex: WebGLTexture | null = null;
   private sceneDepthRbo: WebGLRenderbuffer | null = null;
+  private sceneMsaaFbo: WebGLFramebuffer | null = null;
+  private sceneMsaaColorRbo: WebGLRenderbuffer | null = null;
+  private sceneMsaaDepthRbo: WebGLRenderbuffer | null = null;
   private bloomFboA: WebGLFramebuffer | null = null;
   private bloomTexA: WebGLTexture | null = null;
   private bloomFboB: WebGLFramebuffer | null = null;
@@ -1416,6 +1419,9 @@ export class WebGL3DRenderer {
     if (this.sceneFbo) gl.deleteFramebuffer(this.sceneFbo);
     if (this.sceneColorTex) gl.deleteTexture(this.sceneColorTex);
     if (this.sceneDepthRbo) gl.deleteRenderbuffer(this.sceneDepthRbo);
+    if (this.sceneMsaaFbo) gl.deleteFramebuffer(this.sceneMsaaFbo);
+    if (this.sceneMsaaColorRbo) gl.deleteRenderbuffer(this.sceneMsaaColorRbo);
+    if (this.sceneMsaaDepthRbo) gl.deleteRenderbuffer(this.sceneMsaaDepthRbo);
     if (this.bloomFboA) gl.deleteFramebuffer(this.bloomFboA);
     if (this.bloomTexA) gl.deleteTexture(this.bloomTexA);
     if (this.bloomFboB) gl.deleteFramebuffer(this.bloomFboB);
@@ -1423,6 +1429,9 @@ export class WebGL3DRenderer {
     this.sceneFbo = null;
     this.sceneColorTex = null;
     this.sceneDepthRbo = null;
+    this.sceneMsaaFbo = null;
+    this.sceneMsaaColorRbo = null;
+    this.sceneMsaaDepthRbo = null;
     this.bloomFboA = null;
     this.bloomTexA = null;
     this.bloomFboB = null;
@@ -1442,6 +1451,8 @@ export class WebGL3DRenderer {
     const gl = this.gl;
     const bw = Math.max(32, Math.floor(width / 4));
     const bh = Math.max(32, Math.floor(height / 4));
+    const maxSamples = Number(gl.getParameter(gl.MAX_SAMPLES) || 0);
+    const msaaSamples = Math.min(4, maxSamples);
 
     const tryFormat = (internalFormat: number, type: number): boolean => {
       const sFbo = gl.createFramebuffer();
@@ -1490,6 +1501,38 @@ export class WebGL3DRenderer {
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, bTexB, 0);
       const okB = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
 
+      // Optional 4x hardware MSAA renderbuffer FBO for razor-sharp diagonal 3D voxel edges
+      let msaaFbo: WebGLFramebuffer | null = null;
+      let msaaColor: WebGLRenderbuffer | null = null;
+      let msaaDepth: WebGLRenderbuffer | null = null;
+      if (okScene && okA && okB && msaaSamples >= 2) {
+        const mFbo = gl.createFramebuffer();
+        const mCol = gl.createRenderbuffer();
+        const mDep = gl.createRenderbuffer();
+        if (mFbo && mCol && mDep) {
+          gl.bindRenderbuffer(gl.RENDERBUFFER, mCol);
+          gl.renderbufferStorageMultisample(gl.RENDERBUFFER, msaaSamples, internalFormat, width, height);
+          gl.bindRenderbuffer(gl.RENDERBUFFER, mDep);
+          gl.renderbufferStorageMultisample(gl.RENDERBUFFER, msaaSamples, gl.DEPTH_COMPONENT24, width, height);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, mFbo);
+          gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, mCol);
+          gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, mDep);
+          if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+            msaaFbo = mFbo;
+            msaaColor = mCol;
+            msaaDepth = mDep;
+          } else {
+            gl.deleteFramebuffer(mFbo);
+            gl.deleteRenderbuffer(mCol);
+            gl.deleteRenderbuffer(mDep);
+          }
+        } else {
+          if (mFbo) gl.deleteFramebuffer(mFbo);
+          if (mCol) gl.deleteRenderbuffer(mCol);
+          if (mDep) gl.deleteRenderbuffer(mDep);
+        }
+      }
+
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.bindTexture(gl.TEXTURE_2D, null);
       gl.bindRenderbuffer(gl.RENDERBUFFER, null);
@@ -1498,6 +1541,9 @@ export class WebGL3DRenderer {
         this.sceneFbo = sFbo;
         this.sceneColorTex = sTex;
         this.sceneDepthRbo = sDepth;
+        this.sceneMsaaFbo = msaaFbo;
+        this.sceneMsaaColorRbo = msaaColor;
+        this.sceneMsaaDepthRbo = msaaDepth;
         this.bloomFboA = bFboA;
         this.bloomTexA = bTexA;
         this.bloomFboB = bFboB;
@@ -1610,11 +1656,12 @@ export class WebGL3DRenderer {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
 
-    // Prepare offscreen HDR/post target (or fall back seamlessly to direct screen rendering)
+    // Prepare offscreen HDR/post target (prefer 4x MSAA renderbuffer FBO resolved into sceneColorTex)
     const usePost = this.ensurePostTargets(width, height) && Boolean(this.sceneFbo);
     const directFlag = usePost ? 0.0 : 1.0;
+    const renderFbo = usePost ? (this.sceneMsaaFbo ?? this.sceneFbo) : null;
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, usePost ? this.sceneFbo : null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, renderFbo);
     gl.viewport(0, 0, width, height);
     gl.clear(gl.DEPTH_BUFFER_BIT);
 
@@ -1716,6 +1763,14 @@ export class WebGL3DRenderer {
     this.drawInstanced(this.boxMesh, batch.boxCount);
     this.drawInstanced(this.pyramidMesh, batch.pyramidCount);
     this.drawInstanced(this.prismMesh, batch.prismCount);
+
+    // Resolve 4x MSAA scene renderbuffer into sceneColorTex before Bloom & ACES composite
+    if (usePost && this.sceneMsaaFbo && this.sceneFbo) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.sceneMsaaFbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.sceneFbo);
+      gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
 
     // ---- PASS 4-6: HD-2D Emissive Bloom + Subtle Tilt-Shift DoF + ACES Filmic Composite ----
     if (

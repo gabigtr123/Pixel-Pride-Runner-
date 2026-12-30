@@ -273,7 +273,7 @@ export function computeSky3DParams(
       : flowActive
         ? 0.46
         : 0.28 + nf * 0.14;
-  const tiltShiftStrength = isNeon ? 0.34 : 0.42;
+  const tiltShiftStrength = isNeon ? 0.14 : 0.16;
   const waterShimmer = !isNeon && !plasticTheme && !isVolcanic && !isSnowy ? 1.0 : archetype === 'atlantis' ? 1.0 : 0.0;
 
   return {

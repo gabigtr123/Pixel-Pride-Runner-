@@ -1278,8 +1278,8 @@ export default function App() {
     let currentViewportKey = '';
 
     const syncCanvasSize = (mode: OrientationMode) => {
-      const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
       const is3D = weatherRef.current.render3D;
+      const dpr = Math.min(is3D ? 2.5 : 2, Math.max(1, window.devicePixelRatio || 1));
       const glCanvas = glCanvasRef.current;
 
       if (is3D) {
@@ -1387,6 +1387,25 @@ export default function App() {
       viewportKey: string,
       visualKey: string,
     ) => {
+      // Keep canvas backing buffers synchronized whenever toggling 2D <-> 3D (so glCanvas never stays at 300x150)
+      const expectedPrefix = wSettings.render3D ? `3d:${mode}:` : `2d:${mode}:`;
+      let activeViewportKey = viewportKey;
+      const glCanvas = glCanvasRef.current;
+      const needs3DResize =
+        wSettings.render3D &&
+        glCanvas != null &&
+        (() => {
+          const dpr = Math.min(2.5, Math.max(1, window.devicePixelRatio || 1));
+          const cssW = (glCanvas.clientWidth > 0 ? glCanvas.clientWidth : canvas.clientWidth) || window.innerWidth;
+          const cssH = (glCanvas.clientHeight > 0 ? glCanvas.clientHeight : canvas.clientHeight) || window.innerHeight;
+          const targetW = Math.max(160, Math.round(cssW * dpr));
+          const targetH = Math.max(160, Math.round(cssH * dpr));
+          return glCanvas.width !== targetW || glCanvas.height !== targetH;
+        })();
+      if (!activeViewportKey.startsWith(expectedPrefix) || needs3DResize) {
+        activeViewportKey = syncCanvasSize(mode);
+      }
+
       const cycleClock = st.phase === 'playing' ? st.runTime : st.elapsed;
       const env = {
         winterTheme: wSettings.theme === 'winter',
@@ -1399,17 +1418,16 @@ export default function App() {
       };
       if (wSettings.render3D) {
         const glRenderer = ensureGlRenderer();
-        const glCanvas = glCanvasRef.current;
         const w = glCanvas?.width || canvas.width || window.innerWidth;
         const h = glCanvas?.height || canvas.height || window.innerHeight;
-        const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+        const dpr = Math.min(2.5, Math.max(1, window.devicePixelRatio || 1));
         renderGameWorld3D(glRenderer, ctx, st, mode, env, w, h, dpr);
       } else {
         renderGameWorld(ctx, st, mode, env, window.innerWidth, window.innerHeight);
       }
       lastRenderedPhase = st.phase;
       lastRenderedMode = mode;
-      lastViewportKey = viewportKey;
+      lastViewportKey = activeViewportKey;
       lastVisualKey = visualKey;
       handlersRef.current.syncDomAndHud(st);
     };
@@ -1776,6 +1794,7 @@ export default function App() {
           ref={glCanvasRef}
           data-testid="game-canvas-3d"
           aria-hidden="true"
+          style={{ imageRendering: 'auto' }}
           className={`absolute inset-0 w-full h-full object-fill pointer-events-none select-none ${
             weather.render3D ? 'block' : 'hidden'
           }`}
