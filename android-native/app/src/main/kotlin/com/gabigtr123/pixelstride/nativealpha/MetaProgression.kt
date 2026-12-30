@@ -233,11 +233,13 @@ class MetaProgressionManager(
     private val store: KeyValueStore,
     private val base64: Base64Codec = AndroidBase64Codec,
     private val todayProvider: () -> LocalDate = { LocalDate.now() },
+    private val readOnly: Boolean = false,
 ) {
-    constructor(prefs: SharedPreferences) : this(
+    constructor(prefs: SharedPreferences, readOnly: Boolean = false) : this(
         store = SharedPrefsStore(prefs),
         base64 = AndroidBase64Codec,
         todayProvider = { LocalDate.now() },
+        readOnly = readOnly,
     )
 
     // Wardrobe & Shop 2.0
@@ -390,7 +392,9 @@ class MetaProgressionManager(
 
     init {
         load()
-        ensureDailyState()
+        if (!readOnly) {
+            ensureDailyState()
+        }
     }
 
     fun isOdysseyStageUnlocked(stage: Int): Boolean {
@@ -1222,7 +1226,7 @@ class MetaProgressionManager(
 
     fun importSaveCode(raw: String, engine: GameEngine): String {
         val trimmed = raw.trim()
-        if (!trimmed.startsWith("PS4:")) return "INVALID SAVE CODE!"
+        if (!trimmed.startsWith("PS4:") || trimmed.length > 65_536) return "INVALID SAVE CODE!"
         return try {
             val bytes = base64.decode(trimmed.removePrefix("PS4:"))
             val obj = JSONObject(String(bytes, Charsets.UTF_8))

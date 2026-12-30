@@ -16,6 +16,7 @@ import type {
   PetId,
 } from '../game/types';
 import { CoinIcon, StarCoinIcon } from './PixelIcons';
+import { useDialogFocus } from './useDialogFocus';
 
 function formatGameModeLabel(mode: GameMode): string {
   switch (mode) {
@@ -225,17 +226,46 @@ export function StatusModal({
     };
   }, [showCard, summary, hud.characterId, customCharacter, hatId, capeId, petId]);
 
-  if (hud.phase !== 'paused' && hud.phase !== 'gameover') {
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (statusTimerRef.current !== null) {
+        window.clearTimeout(statusTimerRef.current);
+        statusTimerRef.current = null;
+      }
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const isDialogVisible = hud.phase === 'paused' || hud.phase === 'gameover';
+  useDialogFocus(
+    isDialogVisible,
+    dialogRef,
+    isGameOver && showCard
+      ? () => setShowCard(false)
+      : !isGameOver
+        ? onResume
+        : undefined,
+  );
+
+  if (!isDialogVisible) {
     return null;
   }
 
   const flashCardStatus = (message: string) => {
+    if (!mountedRef.current) return;
     if (statusTimerRef.current !== null) {
       window.clearTimeout(statusTimerRef.current);
     }
     setCardStatus(message);
     statusTimerRef.current = window.setTimeout(() => {
-      setCardStatus(null);
+      if (mountedRef.current) setCardStatus(null);
       statusTimerRef.current = null;
     }, 2400);
   };
@@ -265,12 +295,13 @@ export function StatusModal({
         copied = false;
       }
     }
+    if (!mountedRef.current) return;
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current);
     }
     setCopyStatus(copied ? `✓ COPIED ${label}: ${value}` : `${label}: ${value}`);
     copyTimerRef.current = window.setTimeout(() => {
-      setCopyStatus(null);
+      if (mountedRef.current) setCopyStatus(null);
       copyTimerRef.current = null;
     }, 3200);
   };
@@ -289,9 +320,9 @@ export function StatusModal({
     setCardBusy(true);
     try {
       const result = await saveRunCardPng(cardCanvasRef.current, summary);
-      if (result.status) flashCardStatus(result.status);
+      if (mountedRef.current && result.status) flashCardStatus(result.status);
     } finally {
-      setCardBusy(false);
+      if (mountedRef.current) setCardBusy(false);
     }
   };
 
@@ -300,16 +331,18 @@ export function StatusModal({
     setCardBusy(true);
     try {
       const result = await shareRunCardPng(cardCanvasRef.current, summary);
-      if (result.status) flashCardStatus(result.status);
+      if (mountedRef.current && result.status) flashCardStatus(result.status);
     } finally {
-      setCardBusy(false);
+      if (mountedRef.current) setCardBusy(false);
     }
   };
 
   if (isGameOver && showCard) {
     return (
       <div
-        className="fixed inset-0 z-30 flex items-center justify-center modal-safe-area bg-[#0B0D1A]/80"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="fixed inset-0 z-30 flex items-center justify-center modal-safe-area bg-[#0B0D1A]/80 outline-none"
         role="dialog"
         aria-modal="true"
         aria-label="Shareable Run Card"
@@ -415,7 +448,9 @@ export function StatusModal({
 
   return (
     <div
-      className="fixed inset-0 z-30 flex items-center justify-center modal-safe-area bg-slate-950/70 backdrop-blur-md"
+      ref={dialogRef}
+      tabIndex={-1}
+      className="fixed inset-0 z-30 flex items-center justify-center modal-safe-area bg-slate-950/70 backdrop-blur-md outline-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="status-modal-title"

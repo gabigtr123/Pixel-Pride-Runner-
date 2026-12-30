@@ -1,3 +1,4 @@
+import { wrapIndex } from './codec';
 import { BIOMES } from './constants';
 import type { GameState } from './types';
 
@@ -16,16 +17,16 @@ export type BackdropId =
 export type ParallaxPlane = 'far' | 'mid' | 'near';
 
 export const BACKDROP_PATHS: Record<BackdropId, string> = {
-  highlands: './art/bg-highlands.webp',
-  canyon: './art/bg-canyon.webp',
-  starlight: './art/bg-starlight.webp',
-  dawn: './art/bg-dawn.webp',
-  winter: './art/bg-winter.webp',
-  volcanic: './art/bg-volcanic.webp',
-  neon: './art/bg-neon.webp',
-  atlantis: './art/bg-atlantis.webp',
-  clockwork: './art/bg-clockwork.webp',
-  astral: './art/bg-astral.webp',
+  highlands: './art/layers/highlands-mid.webp',
+  canyon: './art/layers/canyon-mid.webp',
+  starlight: './art/layers/starlight-mid.webp',
+  dawn: './art/layers/dawn-mid.webp',
+  winter: './art/layers/winter-mid.webp',
+  volcanic: './art/layers/volcanic-mid.webp',
+  neon: './art/layers/neon-mid.webp',
+  atlantis: './art/layers/atlantis-mid.webp',
+  clockwork: './art/layers/clockwork-mid.webp',
+  astral: './art/layers/astral-mid.webp',
 };
 
 export const CLOUDS_LAYER_PATH = './art/layers/clouds.webp';
@@ -34,17 +35,24 @@ export function getParallaxLayerPath(id: BackdropId, plane: ParallaxPlane): stri
   return `./art/layers/${id}-${plane}.webp`;
 }
 
+const FAILED_RETRY_MS = 15_000;
 const layerCache = new Map<string, HTMLImageElement>();
-const failedKeys = new Set<string>();
+const failedUntil = new Map<string, number>();
 
 function loadCachedImage(key: string, path: string): HTMLImageElement | null {
-  if (typeof Image === 'undefined' || failedKeys.has(key)) return null;
+  if (typeof Image === 'undefined') return null;
+  const retryAt = failedUntil.get(key);
+  if (retryAt !== undefined && Date.now() < retryAt) return null;
   let img = layerCache.get(key);
   if (!img) {
     img = new Image();
     img.decoding = 'async';
     img.onerror = () => {
-      failedKeys.add(key);
+      layerCache.delete(key);
+      failedUntil.set(key, Date.now() + FAILED_RETRY_MS);
+    };
+    img.onload = () => {
+      failedUntil.delete(key);
     };
     img.src = path;
     layerCache.set(key, img);
@@ -65,7 +73,7 @@ export function resolveBackdropId(
   if (christmasTheme || winterTheme) return 'winter';
 
   const worldIdx = Math.max(0, state.level - 1) % 8;
-  const biomeIdx = ((state.zoneIndex % BIOMES.length) + BIOMES.length) % BIOMES.length;
+  const biomeIdx = wrapIndex(state.zoneIndex, BIOMES.length);
 
   if (biomeIdx === 7 || (biomeIdx < 6 && worldIdx === 5)) return 'atlantis';
   if (biomeIdx === 8 || (biomeIdx < 6 && worldIdx === 6)) return 'clockwork';
@@ -88,11 +96,6 @@ export function getParallaxLayerImage(
 
 export function getCloudsLayerImage(): HTMLImageElement | null {
   return loadCachedImage('__clouds__', CLOUDS_LAYER_PATH);
-}
-
-/** Legacy helper preserved for backwards compatibility; returns midground parallax layer. */
-export function getBackdropImage(id: BackdropId): HTMLImageElement | null {
-  return getParallaxLayerImage(id, 'mid');
 }
 
 export function preloadBackdrops(): void {

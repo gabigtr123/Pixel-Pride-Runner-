@@ -2655,7 +2655,7 @@ test('Neon Theme defines NEON_BIOME_PALETTE, persists in weather settings, and a
 test('HD-2D art backdrop resolver maps all 10 themes and worlds to valid WebP backdrop paths', () => {
   assert.equal(Object.keys(BACKDROP_PATHS).length, 10);
   for (const p of Object.values(BACKDROP_PATHS)) {
-    assert.ok(p.startsWith('./art/bg-') && p.endsWith('.webp'), `Expected relative WebP path, got ${p}`);
+    assert.ok(p.startsWith('./art/layers/') && p.endsWith('.webp'), `Expected relative WebP layer path, got ${p}`);
   }
   assert.equal(resolveBackdropId({ level: 1, zoneIndex: 0 }, false, false, true), 'neon');
   assert.equal(resolveBackdropId({ level: 1, zoneIndex: 0 }, true, false, false), 'winter');

@@ -1,3 +1,4 @@
+import { wrapIndex } from './codec';
 import { JUKEBOX_STORAGE_KEY } from './constants';
 import type { AudioEvent, MusicTrackId } from './types';
 
@@ -244,7 +245,7 @@ export class ChiptuneAudio {
   }
 
   public setBiome(zoneIndex: number): void {
-    this.biomeIndex = Math.abs(zoneIndex) % this.biomeThemes.length;
+    this.biomeIndex = wrapIndex(zoneIndex, this.biomeThemes.length);
   }
 
   public setBossMode(active: boolean): void {
@@ -279,10 +280,6 @@ export class ChiptuneAudio {
     return this.plasticMode;
   }
 
-  public isMuted(): boolean {
-    return this.muted;
-  }
-
   public setMuted(muted: boolean): void {
     this.muted = muted;
     if (muted) {
@@ -305,8 +302,9 @@ export class ChiptuneAudio {
     this.ensureContext();
   }
 
-  /** Suspends AudioContext when the page goes to the background to save power. */
+  /** Suspends AudioContext and halts music timer when the page goes to the background. */
   public suspend(): void {
+    this.stopMusic();
     if (this.ctx && this.ctx.state === 'running') {
       void this.ctx.suspend().catch(() => {});
     }
@@ -319,7 +317,11 @@ export class ChiptuneAudio {
       const AudioCtor =
         window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtor) return null;
-      this.ctx = new AudioCtor();
+      try {
+        this.ctx = new AudioCtor();
+      } catch {
+        return null;
+      }
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
@@ -350,45 +352,60 @@ export class ChiptuneAudio {
     delay = 0,
   ): void {
     const ctx = this.ensureContext();
-    if (!ctx || ctx.state !== 'running') return;
-    const now = ctx.currentTime + delay;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freqStart, now);
-    if (freqEnd !== freqStart) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(24, freqEnd), now + duration);
+    if (!ctx || ctx.state === 'closed') return;
+    const safeStart = Number.isFinite(freqStart) ? Math.max(24, Math.min(18000, freqStart)) : 440;
+    const safeEnd = Number.isFinite(freqEnd) ? Math.max(24, Math.min(18000, freqEnd)) : safeStart;
+    const safeDur = Math.max(0.015, Number.isFinite(duration) ? duration : 0.05);
+    const safeGain = Math.max(0.0002, Math.min(0.5, Number.isFinite(gainPeak) ? gainPeak : 0.05));
+    const safeDelay = Math.max(0, Number.isFinite(delay) ? delay : 0);
+    try {
+      const now = ctx.currentTime + safeDelay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(safeStart, now);
+      if (safeEnd !== safeStart) {
+        osc.frequency.exponentialRampToValueAtTime(safeEnd, now + safeDur);
+      }
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(safeGain, now + Math.min(0.008, safeDur * 0.4));
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + safeDur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
+      osc.start(now);
+      osc.stop(now + safeDur + 0.02);
+    } catch {
+      // Ignore Web Audio scheduling errors in restricted environments
     }
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(gainPeak, now + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.onended = () => {
-      osc.disconnect();
-      gain.disconnect();
-    };
-    osc.start(now);
-    osc.stop(now + duration + 0.02);
   }
 
   private playNoise(duration: number, gainPeak: number): void {
     const ctx = this.ensureContext();
-    if (!ctx || ctx.state !== 'running') return;
-    const src = ctx.createBufferSource();
-    src.buffer = this.getNoiseBuffer(ctx);
-    const gain = ctx.createGain();
-    const now = ctx.currentTime;
-    gain.gain.setValueAtTime(gainPeak, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-    src.connect(gain);
-    gain.connect(ctx.destination);
-    src.onended = () => {
-      src.disconnect();
-      gain.disconnect();
-    };
-    src.start(now);
-    src.stop(now + duration + 0.02);
+    if (!ctx || ctx.state === 'closed') return;
+    const safeDur = Math.max(0.015, Number.isFinite(duration) ? duration : 0.05);
+    const safeGain = Math.max(0.0002, Math.min(0.5, Number.isFinite(gainPeak) ? gainPeak : 0.04));
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = this.getNoiseBuffer(ctx);
+      const gain = ctx.createGain();
+      const now = ctx.currentTime;
+      gain.gain.setValueAtTime(safeGain, now);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + safeDur);
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      src.onended = () => {
+        src.disconnect();
+        gain.disconnect();
+      };
+      src.start(now);
+      src.stop(now + safeDur + 0.02);
+    } catch {
+      // Ignore Web Audio scheduling errors in restricted environments
+    }
   }
 
   public startMusic(): void {
@@ -396,6 +413,7 @@ export class ChiptuneAudio {
     this.musicPlaying = true;
     this.musicTimer = window.setInterval(() => {
       if (this.muted || !this.musicPlaying) return;
+      if (this.ctx && this.ctx.state !== 'running') return;
       const theme = this.getActiveTheme();
       const lead = theme.lead[this.musicStep % theme.lead.length];
       const bass = theme.bass[this.musicStep % theme.bass.length];
@@ -425,9 +443,12 @@ export class ChiptuneAudio {
 
   public playEvents(events: AudioEvent[]): void {
     if (events.length === 0) return;
+    if (this.muted) {
+      events.length = 0;
+      return;
+    }
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
-      if (this.muted) continue;
 
       switch (ev.type) {
         case 'jump':
@@ -473,7 +494,8 @@ export class ChiptuneAudio {
           this.playTone('triangle', 1046.5, 1318.51, 0.18, 0.075, 0.165);
           break;
         case 'coin': {
-          const boost = 1 + (ev.combo - 1) * 0.09;
+          const clampedCombo = Math.max(1, Math.min(20, Number.isFinite(ev.combo) ? ev.combo : 1));
+          const boost = 1 + (clampedCombo - 1) * 0.09;
           this.playTone('square', 987.77 * boost, 987.77 * boost, 0.05, 0.06);
           this.playTone('square', 1318.51 * boost, 1318.51 * boost, 0.11, 0.06, 0.05);
           if (this.plasticMode) {
@@ -483,7 +505,8 @@ export class ChiptuneAudio {
           break;
         }
         case 'starCoin': {
-          const pitch = 1 + Math.max(0, ev.count - 1) * 0.08;
+          const clampedCount = Math.max(1, Math.min(10, Number.isFinite(ev.count) ? ev.count : 1));
+          const pitch = 1 + (clampedCount - 1) * 0.08;
           this.playTone('square', 587.33 * pitch, 587.33 * pitch, 0.06, 0.065, 0);
           this.playTone('square', 783.99 * pitch, 783.99 * pitch, 0.06, 0.065, 0.055);
           this.playTone('square', 1046.5 * pitch, 1046.5 * pitch, 0.07, 0.07, 0.11);

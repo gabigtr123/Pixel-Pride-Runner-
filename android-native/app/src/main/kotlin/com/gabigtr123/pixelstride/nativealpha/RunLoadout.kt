@@ -28,6 +28,7 @@ data class RunLoadout(
     val startingRelics: List<RelicId> = emptyList(),
     val challenge: ChallengeSpec? = null,
     val ghost: GhostData? = null,
+    val seedOverride: Int? = null,
 ) {
     companion object {
         val DEFAULT = RunLoadout()

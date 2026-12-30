@@ -2,6 +2,8 @@ import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 
 import type { CommandHubTab } from './components/CommandHubModal';
 import { GameHud } from './components/GameHud';
 import { ModalErrorBoundary } from './components/ModalErrorBoundary';
+import { PerkDraftModal } from './components/PerkDraftModal';
+import { StatusModal } from './components/StatusModal';
 import { TitleOverlay } from './components/TitleOverlay';
 
 const CommandHubModal = lazy(() =>
@@ -9,12 +11,6 @@ const CommandHubModal = lazy(() =>
 );
 const CreatorModal = lazy(() =>
   import('./components/CreatorModal').then((m) => ({ default: m.CreatorModal })),
-);
-const PerkDraftModal = lazy(() =>
-  import('./components/PerkDraftModal').then((m) => ({ default: m.PerkDraftModal })),
-);
-const StatusModal = lazy(() =>
-  import('./components/StatusModal').then((m) => ({ default: m.StatusModal })),
 );
 import {
   claimAchievementReward,
@@ -38,14 +34,21 @@ import {
   saveWeatherSettings,
   type WeatherSettings,
 } from './game/weather';
+import { RENDER_SCALE } from './game/constants';
 import {
-  BEST_DISTANCE_STORAGE_KEY,
-  BEST_SCORE_STORAGE_KEY,
-  CHARACTER_STORAGE_KEY,
-  MODE_BEST_SCORES_STORAGE_KEY,
-  MUTED_STORAGE_KEY,
-  RENDER_SCALE,
-} from './game/constants';
+  loadBestDistance,
+  loadBestScore,
+  loadCharacter,
+  loadModeBestScores,
+  loadMuted,
+  loadTouchControlsPref,
+  saveBestDistance,
+  saveBestScore,
+  saveCharacter,
+  saveModeBestScores,
+  saveMuted,
+  saveTouchControlsPref,
+} from './game/storage';
 import {
   createDefaultCreatorState,
   getNewlyUnlockedCosmetics,
@@ -83,7 +86,6 @@ import {
   encodeGhostCode,
   getDailyGhostKey,
   getOdysseyGhostKey,
-  loadAllGhostCodes,
   loadGhost,
   saveGhostIfBetter,
   type GhostData,
@@ -101,6 +103,7 @@ import {
 import { getRenderViewport, renderGameWorld } from './game/renderer';
 import {
   addCoinsToBank,
+  buyExtraGadgetSlot,
   buyHeroCharacter,
   buyOrEquipCape,
   buyOrEquipHat,
@@ -137,127 +140,29 @@ function detectOrientation(): OrientationMode {
   return window.innerHeight > window.innerWidth ? 'portrait' : 'landscape';
 }
 
-function loadBestScore(): number {
-  try {
-    const raw = window.localStorage.getItem(BEST_SCORE_STORAGE_KEY);
-    const parsed = raw ? parseInt(raw, 10) : 0;
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-  } catch {
-    return 0;
-  }
+function isJumpStillHeld(
+  inp: { keysHeld: Set<string>; jumpPointerIds: Set<number> },
+  gamepadJump = false,
+): boolean {
+  return (
+    inp.keysHeld.has('Space') ||
+    inp.keysHeld.has('ArrowUp') ||
+    inp.keysHeld.has('KeyW') ||
+    inp.jumpPointerIds.size > 0 ||
+    gamepadJump
+  );
 }
 
-function saveBestScore(score: number): void {
-  try {
-    window.localStorage.setItem(BEST_SCORE_STORAGE_KEY, String(Math.round(score)));
-  } catch {
-    // Ignore storage failures in sandboxed frames
-  }
-}
-
-function loadBestDistance(): number {
-  try {
-    const raw = window.localStorage.getItem(BEST_DISTANCE_STORAGE_KEY);
-    const parsed = raw ? parseInt(raw, 10) : 0;
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-  } catch {
-    return 0;
-  }
-}
-
-function saveBestDistance(distance: number): void {
-  try {
-    window.localStorage.setItem(BEST_DISTANCE_STORAGE_KEY, String(Math.floor(distance)));
-  } catch {
-    // Ignore storage failures in sandboxed frames
-  }
-}
-
-function loadModeBestScores(legacyBest: number): Record<GameMode, number> {
-  const base: Record<GameMode, number> = {
-    endless: 0,
-    daily: 0,
-    hardcore: 0,
-    bossRush: 0,
-    odyssey: 0,
-  };
-  try {
-    const raw = window.localStorage.getItem(MODE_BEST_SCORES_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<Record<GameMode, unknown>>;
-      const safe = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
-      base.endless = safe(parsed.endless);
-      base.daily = safe(parsed.daily);
-      base.hardcore = safe(parsed.hardcore);
-      base.bossRush = safe(parsed.bossRush);
-      base.odyssey = safe(parsed.odyssey);
-    }
-  } catch {
-    // Ignore storage parse failures
-  }
-  if (
-    base.endless === 0 &&
-    base.daily === 0 &&
-    base.hardcore === 0 &&
-    base.bossRush === 0 &&
-    base.odyssey === 0 &&
-    legacyBest > 0
-  ) {
-    base.endless = Math.floor(legacyBest);
-  }
-  return base;
-}
-
-function saveModeBestScores(scores: Record<GameMode, number>): void {
-  try {
-    window.localStorage.setItem(MODE_BEST_SCORES_STORAGE_KEY, JSON.stringify(scores));
-  } catch {
-    // Ignore storage failures in sandboxed frames
-  }
-}
-
-function loadMuted(): boolean {
-  try {
-    return window.localStorage.getItem(MUTED_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function saveMuted(muted: boolean): void {
-  try {
-    window.localStorage.setItem(MUTED_STORAGE_KEY, muted ? '1' : '0');
-  } catch {
-    // Ignore storage failures in sandboxed frames
-  }
-}
-
-function loadCharacter(): CharacterId {
-  try {
-    const raw = window.localStorage.getItem(CHARACTER_STORAGE_KEY);
-    if (raw === 'lily' || raw === 'lacramioara') return 'lily';
-    if (
-      raw === 'knight' ||
-      raw === 'ninja' ||
-      raw === 'astro' ||
-      raw === 'volt' ||
-      raw === 'golem' ||
-      raw === 'custom'
-    ) {
-      return raw;
-    }
-    return 'stride';
-  } catch {
-    return 'stride';
-  }
-}
-
-function saveCharacter(id: CharacterId): void {
-  try {
-    window.localStorage.setItem(CHARACTER_STORAGE_KEY, id);
-  } catch {
-    // Ignore storage failures in sandboxed frames
-  }
+function isDuckStillHeld(
+  inp: { keysHeld: Set<string>; duckPointerIds: Set<number> },
+  gamepadDuck = false,
+): boolean {
+  return (
+    inp.keysHeld.has('ArrowDown') ||
+    inp.keysHeld.has('KeyS') ||
+    inp.duckPointerIds.size > 0 ||
+    gamepadDuck
+  );
 }
 
 function shouldAutostart(): boolean {
@@ -403,15 +308,7 @@ export default function App() {
       return next;
     });
   }, []);
-  const [showTouchControls, setShowTouchControls] = useState<boolean>(() => {
-    try {
-      return typeof window !== 'undefined'
-        ? window.localStorage.getItem('pixel_stride_touch_controls') !== '0'
-        : true;
-    } catch {
-      return true;
-    }
-  });
+  const [showTouchControls, setShowTouchControls] = useState<boolean>(() => loadTouchControlsPref());
   const [orientation, setOrientation] = useState<OrientationMode>(() => detectOrientation());
   const orientationRef = useRef<OrientationMode>(orientation);
   orientationRef.current = orientation;
@@ -459,9 +356,10 @@ export default function App() {
   );
   const jukeboxTrackRef = useRef<MusicTrackId>(jukeboxTrack);
   jukeboxTrackRef.current = jukeboxTrack;
-  const [, setGhostCodes] = useState<Record<string, string>>(() =>
-    typeof window !== 'undefined' ? loadAllGhostCodes() : {},
-  );
+  const [statusShareInfo, setStatusShareInfo] = useState<{
+    challengeSeed: number | null;
+    recordedGhostCode: string | null;
+  }>({ challengeSeed: null, recordedGhostCode: null });
   const [hubOpen, setHubOpen] = useState(false);
   const [hubTab, setHubTab] = useState<CommandHubTab>('play');
   const [creatorOpen, setCreatorOpen] = useState(false);
@@ -537,14 +435,9 @@ export default function App() {
           nextState.finalRun.odysseyStage,
           Boolean(nextState.finalRun.odysseyRemix),
         );
-        const saved = saveGhostIfBetter(ghostKey, buildRecordedGhost(nextState));
-        if (saved) setGhostCodes(loadAllGhostCodes());
+        saveGhostIfBetter(ghostKey, buildRecordedGhost(nextState));
       } else if (nextState.finalRun.gameMode === 'daily') {
-        const saved = saveGhostIfBetter(
-          getDailyGhostKey(todayKey),
-          buildRecordedGhost(nextState),
-        );
-        if (saved) setGhostCodes(loadAllGhostCodes());
+        saveGhostIfBetter(getDailyGhostKey(todayKey), buildRecordedGhost(nextState));
       }
 
       // Update career stats & check for newly unlocked hero creator cosmetics
@@ -631,6 +524,22 @@ export default function App() {
       }
     }
     const nextHud = extractHudSnapshot(nextState);
+    const phaseChanged = hudRef.current.phase !== nextHud.phase;
+    if (
+      phaseChanged &&
+      (nextHud.phase === 'paused' || nextHud.phase === 'gameover')
+    ) {
+      const challengeSeed =
+        nextState.challengeSeed ?? (nextState.ghostSeed > 0 ? nextState.ghostSeed : null);
+      const recordedGhostCode =
+        nextState.finalRun?.ghostCode ??
+        (nextState.ghostRecordedFrames.length > 0 || nextState.distance > 0
+          ? encodeGhostCode(buildRecordedGhost(nextState))
+          : null);
+      setStatusShareInfo({ challengeSeed, recordedGhostCode });
+    } else if (phaseChanged) {
+      setStatusShareInfo({ challengeSeed: null, recordedGhostCode: null });
+    }
     const now = performance.now();
     const shouldPush =
       force ||
@@ -673,11 +582,7 @@ export default function App() {
   const handleToggleTouchControls = useCallback(() => {
     setShowTouchControls((prev) => {
       const next = !prev;
-      try {
-        window.localStorage.setItem('pixel_stride_touch_controls', next ? '1' : '0');
-      } catch {
-        // Ignore storage failures
-      }
+      saveTouchControlsPref(next);
       return next;
     });
   }, []);
@@ -977,6 +882,7 @@ export default function App() {
       shopRef.current = next;
       setShop(next);
       saveShopState(next);
+      if (stateRef.current) stateRef.current.trailId = next.activeTrail;
       audioRef.current?.playEvents([{ type: 'coin', combo: 2 }]);
     }
   }, []);
@@ -1041,10 +947,22 @@ export default function App() {
     }
   }, []);
 
+  const handleBuyExtraGadgetSlot = useCallback(() => {
+    const next = buyExtraGadgetSlot(shopRef.current);
+    if (next !== shopRef.current) {
+      shopRef.current = next;
+      setShop(next);
+      saveShopState(next);
+      syncShopAchievements(next);
+      audioRef.current?.playEvents([{ type: 'powerup', kind: 'shield' }]);
+      triggerHaptic('mission');
+    }
+  }, [syncShopAchievements]);
+
   const handleSelectGameMode = useCallback((mode: GameMode) => {
     gameModeRef.current = mode;
     setGameMode(mode);
-    if (stateRef.current) {
+    if (stateRef.current && stateRef.current.phase === 'title') {
       stateRef.current.gameMode = mode;
     }
     audioRef.current?.playEvents([{ type: 'coin', combo: 2 }]);
@@ -1326,6 +1244,7 @@ export default function App() {
 
     let lastRenderedMode: OrientationMode = orientationRef.current;
     let lastViewportKey = '';
+    let currentViewportKey = '';
 
     const syncCanvasSize = (mode: OrientationMode) => {
       const vp = getRenderViewport(mode, window.innerWidth, window.innerHeight);
@@ -1336,8 +1255,11 @@ export default function App() {
         canvas.width = targetW;
         canvas.height = targetH;
       }
-      document.body.dataset.orientation = mode;
-      return `${mode}:${targetW}x${targetH}`;
+      if (document.body.dataset.orientation !== mode) {
+        document.body.dataset.orientation = mode;
+      }
+      currentViewportKey = `${mode}:${targetW}x${targetH}`;
+      return currentViewportKey;
     };
 
     syncCanvasSize(orientationRef.current);
@@ -1366,6 +1288,31 @@ export default function App() {
     let lastRenderedPhase = '';
     let lastVisualKey = '';
 
+    const renderFrame = (
+      st: GameState,
+      mode: OrientationMode,
+      wSettings: WeatherSettings,
+      viewportKey: string,
+      visualKey: string,
+    ) => {
+      const cycleClock = st.phase === 'playing' ? st.runTime : st.elapsed;
+      const env = {
+        winterTheme: wSettings.theme === 'winter',
+        christmasTheme: wSettings.theme === 'christmas',
+        neonTheme: wSettings.theme === 'neon',
+        plasticTheme: wSettings.theme === 'plastic',
+        weatherOverride: getEffectiveWeather(wSettings),
+        nightFactor: computeNightFactor(wSettings, cycleClock),
+        showPhysicsVectors: physicsLabOpenRef.current,
+      };
+      renderGameWorld(ctx, st, mode, env, window.innerWidth, window.innerHeight);
+      lastRenderedPhase = st.phase;
+      lastRenderedMode = mode;
+      lastViewportKey = viewportKey;
+      lastVisualKey = visualKey;
+      handlersRef.current.syncDomAndHud(st);
+    };
+
     const pollGamepad = (st: GameState) => {
       if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
       let pads: (Gamepad | null)[] = [];
@@ -1378,22 +1325,12 @@ export default function App() {
       const prev = gamepadPrevRef.current;
       if (!gp) {
         const inp = inputRef.current;
-        if (prev.jump) {
-          const stillHeld =
-            inp.keysHeld.has('Space') ||
-            inp.keysHeld.has('ArrowUp') ||
-            inp.keysHeld.has('KeyW') ||
-            inp.jumpPointerIds.size > 0;
-          if (!stillHeld && inp.jumpHeld) {
-            inp.jumpHeld = false;
-            inp.jumpReleaseQueued = true;
-          }
+        if (prev.jump && !isJumpStillHeld(inp) && inp.jumpHeld) {
+          inp.jumpHeld = false;
+          inp.jumpReleaseQueued = true;
         }
         if (prev.duck) {
-          inp.duckHeld =
-            inp.keysHeld.has('ArrowDown') ||
-            inp.keysHeld.has('KeyS') ||
-            inp.duckPointerIds.size > 0;
+          inp.duckHeld = isDuckStillHeld(inp);
         }
         prev.jump = false;
         prev.duck = false;
@@ -1419,25 +1356,15 @@ export default function App() {
         if (jumpNow && !prev.jump) {
           inp.jumpHeld = true;
           inp.jumpQueued = true;
-        } else if (!jumpNow && prev.jump) {
-          const stillHeld =
-            inp.keysHeld.has('Space') ||
-            inp.keysHeld.has('ArrowUp') ||
-            inp.keysHeld.has('KeyW') ||
-            inp.jumpPointerIds.size > 0;
-          if (!stillHeld && inp.jumpHeld) {
-            inp.jumpHeld = false;
-            inp.jumpReleaseQueued = true;
-          }
+        } else if (!jumpNow && prev.jump && !isJumpStillHeld(inp) && inp.jumpHeld) {
+          inp.jumpHeld = false;
+          inp.jumpReleaseQueued = true;
         }
         if (duckNow && !prev.duck) {
           inp.duckHeld = true;
           inp.duckQueued = true;
         } else if (!duckNow && prev.duck) {
-          inp.duckHeld =
-            inp.keysHeld.has('ArrowDown') ||
-            inp.keysHeld.has('KeyS') ||
-            inp.duckPointerIds.size > 0;
+          inp.duckHeld = isDuckStillHeld(inp);
         }
         if (dashNow && !prev.dash) {
           inp.dashQueued = true;
@@ -1455,12 +1382,12 @@ export default function App() {
       lastTime = now;
 
       const st = stateRef.current;
-      if (st) {
+      if (st && !document.hidden) {
         pollGamepad(st);
         const mode = orientationRef.current;
         const isFrozen =
           st.phase === 'paused' || st.phase === 'gameover' || st.phase === 'perkDraft';
-        const viewportKey = syncCanvasSize(mode);
+        const viewportKey = currentViewportKey;
         const wSettings = weatherRef.current;
         st.visualTheme = wSettings.theme;
         st.christmasTheme = wSettings.theme === 'christmas';
@@ -1524,44 +1451,14 @@ export default function App() {
             setModeBestScores(snapshot);
           }
 
-          const cycleClock = st.phase === 'playing' ? st.runTime : st.elapsed;
-          const env = {
-            winterTheme: wSettings.theme === 'winter',
-            christmasTheme: wSettings.theme === 'christmas',
-            neonTheme: wSettings.theme === 'neon',
-            plasticTheme: wSettings.theme === 'plastic',
-            weatherOverride: getEffectiveWeather(wSettings),
-            nightFactor: computeNightFactor(wSettings, cycleClock),
-            showPhysicsVectors: physicsLabOpenRef.current,
-          };
-          renderGameWorld(ctx, st, mode, env, window.innerWidth, window.innerHeight);
-          lastRenderedPhase = st.phase;
-          lastRenderedMode = mode;
-          lastViewportKey = viewportKey;
-          lastVisualKey = visualKey;
-          handlersRef.current.syncDomAndHud(st);
+          renderFrame(st, mode, wSettings, viewportKey, visualKey);
         } else if (
           lastRenderedPhase !== st.phase ||
           lastRenderedMode !== mode ||
           lastViewportKey !== viewportKey ||
           lastVisualKey !== visualKey
         ) {
-          const cycleClock = st.phase === 'playing' ? st.runTime : st.elapsed;
-          const env = {
-            winterTheme: wSettings.theme === 'winter',
-            christmasTheme: wSettings.theme === 'christmas',
-            neonTheme: wSettings.theme === 'neon',
-            plasticTheme: wSettings.theme === 'plastic',
-            weatherOverride: getEffectiveWeather(wSettings),
-            nightFactor: computeNightFactor(wSettings, cycleClock),
-            showPhysicsVectors: physicsLabOpenRef.current,
-          };
-          renderGameWorld(ctx, st, mode, env, window.innerWidth, window.innerHeight);
-          lastRenderedPhase = st.phase;
-          lastRenderedMode = mode;
-          lastViewportKey = viewportKey;
-          lastVisualKey = visualKey;
-          handlersRef.current.syncDomAndHud(st);
+          renderFrame(st, mode, wSettings, viewportKey, visualKey);
         }
       }
 
@@ -1596,13 +1493,7 @@ export default function App() {
   const handleTouchJumpEnd = useCallback((pointerId: number) => {
     const inp = inputRef.current;
     inp.jumpPointerIds.delete(pointerId);
-    const stillHeld =
-      inp.jumpPointerIds.size > 0 ||
-      inp.keysHeld.has('Space') ||
-      inp.keysHeld.has('ArrowUp') ||
-      inp.keysHeld.has('KeyW') ||
-      gamepadPrevRef.current.jump;
-    if (!stillHeld && inp.jumpHeld) {
+    if (!isJumpStillHeld(inp, gamepadPrevRef.current.jump) && inp.jumpHeld) {
       inp.jumpHeld = false;
       inp.jumpReleaseQueued = true;
     }
@@ -1621,11 +1512,7 @@ export default function App() {
   const handleTouchDuckEnd = useCallback((pointerId: number) => {
     const inp = inputRef.current;
     inp.duckPointerIds.delete(pointerId);
-    inp.duckHeld =
-      inp.duckPointerIds.size > 0 ||
-      inp.keysHeld.has('ArrowDown') ||
-      inp.keysHeld.has('KeyS') ||
-      gamepadPrevRef.current.duck;
+    inp.duckHeld = isDuckStillHeld(inp, gamepadPrevRef.current.duck);
   }, []);
 
   const handleTouchDash = useCallback(() => {
@@ -1742,14 +1629,6 @@ export default function App() {
 
   const completedMissions = daily.missions.filter((m) => m.completed).length;
   const odysseyTotalStars = getTotalOdysseyStars(odysseyProgress);
-  const recordedGhostCode =
-    hud.phase === 'paused' || hud.phase === 'gameover'
-      ? (hud.finalRun?.ghostCode ??
-        (stateRef.current &&
-        (stateRef.current.ghostRecordedFrames.length > 0 || stateRef.current.distance > 0)
-          ? encodeGhostCode(buildRecordedGhost(stateRef.current))
-          : null))
-      : null;
   const hasUnclaimedTrophy = achievements.unlockedIds.some(
     (id) => !achievements.claimedIds.includes(id),
   );
@@ -1850,6 +1729,45 @@ export default function App() {
         />
       )}
 
+      {hud.phase === 'perkDraft' && (
+        <PerkDraftModal
+          choices={hud.pendingRelicChoices}
+          activeRelics={hud.activeRelics}
+          onSelect={handleSelectRelic}
+        />
+      )}
+
+      {(hud.phase === 'paused' || hud.phase === 'gameover') && (
+        <StatusModal
+          hud={hud}
+          challengeSeed={statusShareInfo.challengeSeed}
+          recordedGhostCode={statusShareInfo.recordedGhostCode}
+          jukeboxTrack={jukeboxTrack}
+          customCharacter={creator.config}
+          hatId={shop.activeHat}
+          capeId={shop.activeCape}
+          petId={shop.activePet}
+          hasGoldenTouch={shop.equippedGadgets.includes('goldenTouch')}
+          showTouchControls={showTouchControls}
+          onToggleTouchControls={handleToggleTouchControls}
+          onSelectJukeboxTrack={handleSelectJukeboxTrack}
+          newlyCompletedMissions={newlyCompletedMissions}
+          newlyUnlockedCosmetics={newlyUnlockedCosmetics}
+          newlyUnlockedTrophies={newlyUnlockedTrophies}
+          completedMissions={completedMissions}
+          totalMissions={daily.missions.length}
+          runCardOpen={runCardOpen}
+          onRunCardOpenChange={setRunCardOpen}
+          onOpenDaily={() => openHub('play')}
+          onOpenTrophy={() => openHub('heroes')}
+          onOpenWorldMap={() => openHub('play')}
+          onNextOdysseyStage={handleNextOdysseyStage}
+          onResume={handleTogglePause}
+          onRestart={handleStartOrRestart}
+          onTitle={handleReturnToTitle}
+        />
+      )}
+
       <ModalErrorBoundary
         onReset={() => {
           setHubOpen(false);
@@ -1858,50 +1776,6 @@ export default function App() {
         }}
       >
         <Suspense fallback={null}>
-        {hud.phase === 'perkDraft' && (
-          <PerkDraftModal
-            choices={hud.pendingRelicChoices}
-            activeRelics={hud.activeRelics}
-            onSelect={handleSelectRelic}
-          />
-        )}
-
-        {(hud.phase === 'paused' || hud.phase === 'gameover') && (
-          <StatusModal
-            hud={hud}
-            challengeSeed={
-              stateRef.current?.challengeSeed ??
-              (stateRef.current && stateRef.current.ghostSeed > 0
-                ? stateRef.current.ghostSeed
-                : null)
-            }
-            recordedGhostCode={recordedGhostCode}
-            jukeboxTrack={jukeboxTrack}
-            customCharacter={creator.config}
-            hatId={shop.activeHat}
-            capeId={shop.activeCape}
-            petId={shop.activePet}
-            hasGoldenTouch={shop.equippedGadgets.includes('goldenTouch')}
-            showTouchControls={showTouchControls}
-            onToggleTouchControls={handleToggleTouchControls}
-            onSelectJukeboxTrack={handleSelectJukeboxTrack}
-            newlyCompletedMissions={newlyCompletedMissions}
-            newlyUnlockedCosmetics={newlyUnlockedCosmetics}
-            newlyUnlockedTrophies={newlyUnlockedTrophies}
-            completedMissions={completedMissions}
-            totalMissions={daily.missions.length}
-            runCardOpen={runCardOpen}
-            onRunCardOpenChange={setRunCardOpen}
-            onOpenDaily={() => openHub('play')}
-            onOpenTrophy={() => openHub('heroes')}
-            onOpenWorldMap={() => openHub('play')}
-            onNextOdysseyStage={handleNextOdysseyStage}
-            onResume={handleTogglePause}
-            onRestart={handleStartOrRestart}
-            onTitle={handleReturnToTitle}
-          />
-        )}
-
         {hubOpen && (
           <CommandHubModal
             open={hubOpen}
@@ -1928,6 +1802,7 @@ export default function App() {
             onSelectPet={handleSelectPet}
             onSelectTrail={handleSelectTrail}
             onBuyOrToggleGadget={handleBuyOrToggleGadget}
+            onBuyExtraGadgetSlot={handleBuyExtraGadgetSlot}
             achievements={achievements}
             onClaimAchievement={handleClaimAchievement}
             weather={weather}

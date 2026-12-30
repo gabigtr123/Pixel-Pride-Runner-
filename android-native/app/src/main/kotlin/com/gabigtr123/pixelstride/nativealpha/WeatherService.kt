@@ -41,7 +41,7 @@ object WeatherService {
     private const val MAX_RESPONSE_BYTES = 64 * 1024
     private const val FAST_CACHE_MAX_AGE_NS = 10L * 60L * 1_000_000_000L // 10 minutes
     private const val FALLBACK_CACHE_MAX_AGE_NS = 2L * 60L * 60L * 1_000_000_000L // 2 hours
-    private const val USER_AGENT = "PixelStride-Android/7.0 (+https://github.com/gabigtr123/Pixel-Pride-Runner-)"
+    private const val USER_AGENT = "PixelStride-Android/8.6.1 (+https://github.com/gabigtr123/Pixel-Pride-Runner-)"
 
     private val ioExecutor = Executors.newFixedThreadPool(2) { r ->
         Thread(r, "PixelStride-WeatherIO").apply { isDaemon = true }
@@ -93,8 +93,7 @@ object WeatherService {
         gpsTimeout?.cancel(false)
         gpsCancel?.let { runCatching { it.cancel() } }
         httpConn?.let { conn ->
-            // Disconnect off calling thread only if needed; disconnect is safe and unblocks reads
-            runCatching { conn.disconnect() }
+            ioExecutor.execute { runCatching { conn.disconnect() } }
         }
     }
 
@@ -123,6 +122,12 @@ object WeatherService {
             return
         }
         cancelActiveGps()
+        val prevConn = synchronized(stateLock) {
+            activeHttpConnection.also { activeHttpConnection = null }
+        }
+        if (prevConn != null) {
+            ioExecutor.execute { runCatching { prevConn.disconnect() } }
+        }
         val mySeq = requestSeq.incrementAndGet()
         ioExecutor.execute {
             if (requestSeq.get() != mySeq) return@execute
@@ -141,13 +146,14 @@ object WeatherService {
                     setRequestProperty("User-Agent", USER_AGENT)
                     setRequestProperty("Accept", "application/json")
                 }
-                synchronized(stateLock) {
+                val replacedConn = synchronized(stateLock) {
                     if (requestSeq.get() != mySeq) {
                         runCatching { conn.disconnect() }
                         return@execute
                     }
-                    activeHttpConnection = conn
+                    activeHttpConnection.also { activeHttpConnection = conn }
                 }
+                replacedConn?.let { runCatching { it.disconnect() } }
                 val code = conn.responseCode
                 if (code !in 200..299) {
                     if (requestSeq.get() == mySeq) onError("Weather API error ($code)")

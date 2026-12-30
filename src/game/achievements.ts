@@ -1,3 +1,4 @@
+import { safeStorageInt } from './codec';
 import type { ShopState } from './shop';
 
 export interface AchievementDef {
@@ -381,10 +382,6 @@ export function claimAchievementReward(
   };
 }
 
-function safeTrophyInt(value: unknown, min = 0): number {
-  return typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.round(value)) : min;
-}
-
 export function loadAchievementsState(): AchievementsStorageState {
   try {
     const raw = window.localStorage.getItem(ACHIEVEMENTS_STORAGE_KEY);
@@ -395,34 +392,35 @@ export function loadAchievementsState(): AchievementsStorageState {
       ? Array.from(new Set(parsed.unlockedIds.filter((id) => validIds.has(id))))
       : [];
     const unlockedSet = new Set(unlockedIds);
+    const sInt = (v: unknown, min = 0) => safeStorageInt(v, min, Number.MAX_SAFE_INTEGER);
     return {
       unlockedIds,
       claimedIds: Array.isArray(parsed.claimedIds)
         ? Array.from(new Set(parsed.claimedIds.filter((id) => unlockedSet.has(id))))
         : [],
       stats: {
-        totalRuns: safeTrophyInt(parsed.stats?.totalRuns, 0),
-        totalDistance: safeTrophyInt(parsed.stats?.totalDistance, 0),
-        totalCoins: safeTrophyInt(parsed.stats?.totalCoins, 0),
-        totalStomps: safeTrophyInt(parsed.stats?.totalStomps, 0),
-        bossesDefeated: safeTrophyInt(parsed.stats?.bossesDefeated, 0),
-        bestScore: safeTrophyInt(parsed.stats?.bestScore, 0),
-        bestLevel: safeTrophyInt(parsed.stats?.bestLevel, 1),
-        hardcoreRuns: safeTrophyInt(parsed.stats?.hardcoreRuns, 0),
-        stormRuns: safeTrophyInt(parsed.stats?.stormRuns, 0),
-        winterRuns: safeTrophyInt(parsed.stats?.winterRuns, 0),
-        christmasRuns: safeTrophyInt(parsed.stats?.christmasRuns, 0),
-        krampusDefeated: safeTrophyInt(parsed.stats?.krampusDefeated, 0),
-        bestRunRelics: safeTrophyInt(parsed.stats?.bestRunRelics, 0),
-        totalDashes: safeTrophyInt(parsed.stats?.totalDashes, 0),
-        totalSlamKos: safeTrophyInt(parsed.stats?.totalSlamKos, 0),
-        totalGrindMeters: safeTrophyInt(parsed.stats?.totalGrindMeters, 0),
-        totalWindGustsSurvived: safeTrophyInt(parsed.stats?.totalWindGustsSurvived, 0),
-        krakenDefeated: safeTrophyInt(parsed.stats?.krakenDefeated, 0),
-        automatonDefeated: safeTrophyInt(parsed.stats?.automatonDefeated, 0),
-        omegaDefeated: safeTrophyInt(parsed.stats?.omegaDefeated, 0),
-        bestOdysseyStars: safeTrophyInt(parsed.stats?.bestOdysseyStars, 0),
-        ghostsBeaten: safeTrophyInt(parsed.stats?.ghostsBeaten, 0),
+        totalRuns: sInt(parsed.stats?.totalRuns),
+        totalDistance: sInt(parsed.stats?.totalDistance),
+        totalCoins: sInt(parsed.stats?.totalCoins),
+        totalStomps: sInt(parsed.stats?.totalStomps),
+        bossesDefeated: sInt(parsed.stats?.bossesDefeated),
+        bestScore: sInt(parsed.stats?.bestScore),
+        bestLevel: sInt(parsed.stats?.bestLevel, 1),
+        hardcoreRuns: sInt(parsed.stats?.hardcoreRuns),
+        stormRuns: sInt(parsed.stats?.stormRuns),
+        winterRuns: sInt(parsed.stats?.winterRuns),
+        christmasRuns: sInt(parsed.stats?.christmasRuns),
+        krampusDefeated: sInt(parsed.stats?.krampusDefeated),
+        bestRunRelics: sInt(parsed.stats?.bestRunRelics),
+        totalDashes: sInt(parsed.stats?.totalDashes),
+        totalSlamKos: sInt(parsed.stats?.totalSlamKos),
+        totalGrindMeters: sInt(parsed.stats?.totalGrindMeters),
+        totalWindGustsSurvived: sInt(parsed.stats?.totalWindGustsSurvived),
+        krakenDefeated: sInt(parsed.stats?.krakenDefeated),
+        automatonDefeated: sInt(parsed.stats?.automatonDefeated),
+        omegaDefeated: sInt(parsed.stats?.omegaDefeated),
+        bestOdysseyStars: sInt(parsed.stats?.bestOdysseyStars),
+        ghostsBeaten: sInt(parsed.stats?.ghostsBeaten),
       },
     };
   } catch {

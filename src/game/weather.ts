@@ -232,6 +232,9 @@ export async function fetchLiveWeather(
   windSpeedKmh: number;
   precipitationMm: number;
 }> {
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    throw new Error('Invalid coordinates');
+  }
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(latitude.toFixed(4))}` +
     `&longitude=${encodeURIComponent(longitude.toFixed(4))}&current=weather_code,temperature_2m,is_day,wind_speed_10m,precipitation`;
@@ -300,7 +303,7 @@ export async function searchCity(query: string, signal?: AbortSignal): Promise<C
 
 export type DeviceLocationResult =
   | { ok: true; latitude: number; longitude: number }
-  | { ok: false; reason: 'unsupported' | 'denied' | 'disabled' | 'unavailable'; message: string };
+  | { ok: false; reason: 'unsupported' | 'denied' | 'unavailable'; message: string };
 
 export async function detectDeviceLocation(): Promise<DeviceLocationResult> {
   if (typeof navigator === 'undefined' || !navigator.geolocation) {

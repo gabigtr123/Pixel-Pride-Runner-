@@ -1,3 +1,10 @@
+import {
+  computeShareChecksum,
+  decodeBase64UrlNoPad,
+  encodeBase64UrlNoPad,
+  HERO_ORDER,
+  MODE_ORDER,
+} from './codec';
 import { GHOST_MAX_FRAMES, GHOST_SAMPLE_INTERVAL, GHOST_STORAGE_KEY, GROUND_Y } from './constants';
 import type { CharacterId, GameMode } from './types';
 
@@ -29,105 +36,6 @@ export interface GhostSample {
   ducking: boolean;
   special: boolean;
   finished: boolean;
-}
-
-const MODE_ORDER: readonly GameMode[] = ['endless', 'daily', 'hardcore', 'bossRush', 'odyssey'];
-const HERO_ORDER: readonly CharacterId[] = [
-  'stride',
-  'lily',
-  'knight',
-  'ninja',
-  'astro',
-  'volt',
-  'golem',
-  'custom',
-];
-
-const B64URL_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-
-const B64URL_DECODE_TABLE: Int8Array = (() => {
-  const table = new Int8Array(128).fill(-1);
-  for (let i = 0; i < B64URL_ALPHABET.length; i++) {
-    table[B64URL_ALPHABET.charCodeAt(i)] = i;
-  }
-  return table;
-})();
-
-function computeGhostChecksum(bytes: Uint8Array, payloadLen: number): number {
-  let h = 0xffff;
-  for (let i = 0; i < payloadLen; i++) {
-    h = h ^ (bytes[i] & 0xff);
-    h = (h * 31 + 0x9e37) & 0xffff;
-  }
-  return h;
-}
-
-function encodeBase64UrlNoPad(bytes: Uint8Array): string {
-  let out = '';
-  let i = 0;
-  const len = bytes.length;
-  while (i + 2 < len) {
-    const n = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
-    out +=
-      B64URL_ALPHABET[(n >>> 18) & 63] +
-      B64URL_ALPHABET[(n >>> 12) & 63] +
-      B64URL_ALPHABET[(n >>> 6) & 63] +
-      B64URL_ALPHABET[n & 63];
-    i += 3;
-  }
-  const rem = len - i;
-  if (rem === 1) {
-    const n = bytes[i] << 16;
-    out += B64URL_ALPHABET[(n >>> 18) & 63] + B64URL_ALPHABET[(n >>> 12) & 63];
-  } else if (rem === 2) {
-    const n = (bytes[i] << 16) | (bytes[i + 1] << 8);
-    out +=
-      B64URL_ALPHABET[(n >>> 18) & 63] +
-      B64URL_ALPHABET[(n >>> 12) & 63] +
-      B64URL_ALPHABET[(n >>> 6) & 63];
-  }
-  return out;
-}
-
-function decodeBase64UrlNoPad(str: string): Uint8Array | null {
-  if (str.length === 0) return null;
-  const remChars = str.length % 4;
-  if (remChars === 1) return null;
-
-  const vals = new Uint8Array(str.length);
-  for (let i = 0; i < str.length; i++) {
-    const code = str.charCodeAt(i);
-    if (code >= 128) return null;
-    const v = B64URL_DECODE_TABLE[code];
-    if (v < 0) return null;
-    vals[i] = v;
-  }
-
-  const fullGroups = Math.floor(vals.length / 4);
-  const outLen = fullGroups * 3 + (remChars === 2 ? 1 : remChars === 3 ? 2 : 0);
-  const out = new Uint8Array(outLen);
-
-  let vi = 0;
-  let oi = 0;
-  while (vi + 3 < vals.length) {
-    const n = (vals[vi] << 18) | (vals[vi + 1] << 12) | (vals[vi + 2] << 6) | vals[vi + 3];
-    out[oi++] = (n >>> 16) & 0xff;
-    out[oi++] = (n >>> 8) & 0xff;
-    out[oi++] = n & 0xff;
-    vi += 4;
-  }
-  if (remChars === 2) {
-    if ((vals[vi + 1] & 0x0f) !== 0) return null;
-    const n = (vals[vi] << 18) | (vals[vi + 1] << 12);
-    out[oi++] = (n >>> 16) & 0xff;
-  } else if (remChars === 3) {
-    if ((vals[vi + 2] & 0x03) !== 0) return null;
-    const n = (vals[vi] << 18) | (vals[vi + 1] << 12) | (vals[vi + 2] << 6);
-    out[oi++] = (n >>> 16) & 0xff;
-    out[oi++] = (n >>> 8) & 0xff;
-  }
-
-  return oi === outLen ? out : null;
 }
 
 export function encodeGhostCode(data: GhostData): string {
@@ -164,7 +72,7 @@ export function encodeGhostCode(data: GhostData): string {
     bytes[12 + i * 2 + 1] = (hStep & 0x3f) | (f.ducking ? 0x40 : 0) | (f.special ? 0x80 : 0);
   }
 
-  const checksum = computeGhostChecksum(bytes, payloadLen);
+  const checksum = computeShareChecksum(bytes, payloadLen);
   bytes[payloadLen] = (checksum >>> 8) & 0xff;
   bytes[payloadLen + 1] = checksum & 0xff;
 
@@ -187,7 +95,7 @@ export function decodeGhostCode(code: string): GhostData | null {
   const payloadLen = 12 + frameCount * 2;
   if (bytes.length !== payloadLen + 2) return null;
 
-  const expectedChecksum = computeGhostChecksum(bytes, payloadLen);
+  const expectedChecksum = computeShareChecksum(bytes, payloadLen);
   const actualChecksum = ((bytes[payloadLen] << 8) | bytes[payloadLen + 1]) & 0xffff;
   if (expectedChecksum !== actualChecksum) return null;
 
@@ -240,12 +148,10 @@ export function sampleGhostPlayback(ghost: GhostData, elapsedSec: number): Ghost
   const safeElapsed = Math.max(0, Number.isFinite(elapsedSec) ? elapsedSec : 0);
   const floatIdx = safeElapsed / GHOST_SAMPLE_INTERVAL;
   const idx = Math.floor(floatIdx);
+  const cumDist = getGhostCumulativeDistances(ghost);
 
   if (idx >= frames.length) {
-    let totalDist = 0;
-    for (let i = 0; i < frames.length; i++) {
-      totalDist += frames[i].deltaDistStep * 0.2;
-    }
+    const totalDist = cumDist[frames.length];
     const last = frames[frames.length - 1];
     const hPx = last.heightStep * 4;
     return {
@@ -258,7 +164,6 @@ export function sampleGhostPlayback(ghost: GhostData, elapsedSec: number): Ghost
     };
   }
 
-  const cumDist = getGhostCumulativeDistances(ghost);
   const distStart = cumDist[idx];
   const frac = floatIdx - idx;
   const curr = frames[idx];
@@ -361,11 +266,12 @@ export function saveGhostIfBetter(key: string, ghost: GhostData): boolean {
   if (!ODYSSEY_GHOST_KEY_RE.test(key) && !DAILY_GHOST_KEY_RE.test(key)) {
     return false;
   }
-  const existing = loadGhost(key);
+  const all = loadAllGhostCodes();
+  const existingCode = all[key];
+  const existing = existingCode ? decodeGhostCode(existingCode) : null;
   if (existing && existing.finalDistance >= ghost.finalDistance) {
     return false;
   }
-  const all = loadAllGhostCodes();
   all[key] = encodeGhostCode(ghost);
   const pruned = pruneGhostStore(all);
   try {

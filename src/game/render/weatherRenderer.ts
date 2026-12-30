@@ -1,6 +1,78 @@
 import { GROUND_Y } from '../constants';
 import type { GameState, RenderViewport } from '../types';
 
+interface RainLayerSpec {
+  readonly baseCount: number;
+  readonly len: number;
+  readonly speedY: number;
+  readonly strokeStyle: string;
+  readonly width: number;
+}
+
+const RAIN_LAYERS: readonly RainLayerSpec[] = [
+  { baseCount: 22, len: 7, speedY: 220, strokeStyle: 'rgba(190, 232, 255, 0.28)', width: 0.8 },
+  { baseCount: 26, len: 10, speedY: 310, strokeStyle: 'rgba(190, 232, 255, 0.48)', width: 1.1 },
+  { baseCount: 14, len: 14, speedY: 420, strokeStyle: 'rgba(190, 232, 255, 0.65)', width: 1.5 },
+];
+
+const STORM_LAYERS: readonly RainLayerSpec[] = [
+  { baseCount: 36, len: 10, speedY: 220, strokeStyle: 'rgba(190, 232, 255, 0.28)', width: 0.8 },
+  { baseCount: 42, len: 14, speedY: 310, strokeStyle: 'rgba(190, 232, 255, 0.48)', width: 1.1 },
+  { baseCount: 22, len: 20, speedY: 420, strokeStyle: 'rgba(190, 232, 255, 0.65)', width: 1.5 },
+];
+
+const SNOW_DEPTH_COLORS: readonly string[] = [
+  'rgba(214, 240, 255, 0.42)',
+  'rgba(214, 240, 255, 0.64)',
+  'rgba(255, 255, 255, 0.92)',
+];
+
+const EMBER_COLORS: readonly string[] = [
+  'rgba(255, 224, 96, 0.85)',
+  'rgba(255, 108, 44, 0.78)',
+];
+
+const WIND_LENGTHS: readonly number[] = [18, 28, 38];
+
+let cachedWeatherCtx: CanvasRenderingContext2D | null = null;
+let cachedThermalGrad: CanvasGradient | null = null;
+let cachedFogGrad: CanvasGradient | null = null;
+let cachedWindPosGrads: CanvasGradient[] = [];
+let cachedWindNegGrads: CanvasGradient[] = [];
+
+function ensureWeatherGradCache(ctx: CanvasRenderingContext2D): void {
+  if (cachedWeatherCtx === ctx) return;
+  cachedWeatherCtx = ctx;
+
+  // Unit-height thermal gradient: draw with translate(t.x, GROUND_Y) + scale(1, t.height)
+  const thermal = ctx.createLinearGradient(0, 0, 0, -1);
+  thermal.addColorStop(0, 'rgba(255, 132, 48, 0.32)');
+  thermal.addColorStop(0.55, 'rgba(255, 198, 92, 0.16)');
+  thermal.addColorStop(1, 'rgba(255, 224, 140, 0)');
+  cachedThermalGrad = thermal;
+
+  // Local-space fog band gradient centered at y=0, modulated by ctx.globalAlpha
+  const fog = ctx.createLinearGradient(0, -14, 0, 18);
+  fog.addColorStop(0, 'rgba(218, 234, 248, 0)');
+  fog.addColorStop(0.5, 'rgba(220, 236, 250, 1)');
+  fog.addColorStop(1, 'rgba(218, 234, 248, 0)');
+  cachedFogGrad = fog;
+
+  // Local-space wind wisp gradients for each length bucket & direction, modulated by ctx.globalAlpha
+  cachedWindPosGrads = WIND_LENGTHS.map((len) => {
+    const g = ctx.createLinearGradient(0, 0, -len, 0);
+    g.addColorStop(0, 'rgba(232, 246, 255, 1)');
+    g.addColorStop(1, 'rgba(232, 246, 255, 0)');
+    return g;
+  });
+  cachedWindNegGrads = WIND_LENGTHS.map((len) => {
+    const g = ctx.createLinearGradient(0, 0, len, 0);
+    g.addColorStop(0, 'rgba(232, 246, 255, 1)');
+    g.addColorStop(1, 'rgba(232, 246, 255, 0)');
+    return g;
+  });
+}
+
 /**
  * Renders the v7.0 Dynamic Weather Engine visuals:
  * - 3-depth-plane slanted rain streaks + ground splash rings
@@ -21,17 +93,19 @@ export function drawWeatherEffects(
   const left = view.cameraX - 64;
   const width = view.width + 128;
 
+  ensureWeatherGradCache(ctx);
+
   // 1. Heat Thermal Updrafts (drawn behind foreground precipitation)
-  if (w.thermals.length > 0) {
+  if (w.thermals.length > 0 && cachedThermalGrad) {
     ctx.save();
     for (let i = 0; i < w.thermals.length; i++) {
       const t = w.thermals[i];
-      const grad = ctx.createLinearGradient(0, GROUND_Y, 0, GROUND_Y - t.height);
-      grad.addColorStop(0, 'rgba(255, 132, 48, 0.32)');
-      grad.addColorStop(0.55, 'rgba(255, 198, 92, 0.16)');
-      grad.addColorStop(1, 'rgba(255, 224, 140, 0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(t.x, GROUND_Y - t.height, t.width, t.height);
+      ctx.save();
+      ctx.translate(t.x, GROUND_Y);
+      ctx.scale(1, t.height);
+      ctx.fillStyle = cachedThermalGrad;
+      ctx.fillRect(0, -1, t.width, 1);
+      ctx.restore();
 
       // Rising wavy shimmer ribbons
       ctx.strokeStyle = 'rgba(255, 224, 144, 0.45)';
@@ -63,18 +137,15 @@ export function drawWeatherEffects(
     ctx.fillRect(left, top, width, spanY + 12);
 
     const slant = (isStorm ? -44 : -22) + w.windVx * 0.42;
-    const layers = [
-      { count: Math.round((isStorm ? 36 : 22) * intensity), len: isStorm ? 10 : 7, speedY: 220, alpha: 0.28, width: 0.8 },
-      { count: Math.round((isStorm ? 42 : 26) * intensity), len: isStorm ? 14 : 10, speedY: 310, alpha: 0.48, width: 1.1 },
-      { count: Math.round((isStorm ? 22 : 14) * intensity), len: isStorm ? 20 : 14, speedY: 420, alpha: 0.65, width: 1.5 },
-    ];
+    const layers = isStorm ? STORM_LAYERS : RAIN_LAYERS;
 
     for (let l = 0; l < layers.length; l++) {
       const layer = layers[l];
-      ctx.strokeStyle = `rgba(190, 232, 255, ${layer.alpha})`;
+      const count = Math.round(layer.baseCount * intensity);
+      ctx.strokeStyle = layer.strokeStyle;
       ctx.lineWidth = layer.width;
       ctx.beginPath();
-      for (let i = 0; i < layer.count; i++) {
+      for (let i = 0; i < count; i++) {
         const seed = i * 73 + l * 191;
         const speedX = -slant * 2.4 + (i % 4) * 14;
         const x =
@@ -198,67 +269,77 @@ export function drawWeatherEffects(
     ctx.restore();
   }
 
-  // 4. 3-Depth-Plane Snowflakes
+  // 4. 3-Depth-Plane Snowflakes (batched into 3 fills instead of 64 individual arc draws)
   if (w.current === 'snow' && w.intensity > 0.04) {
     const intensity = w.intensity;
     ctx.save();
     const flakes = Math.round(64 * intensity);
-    for (let i = 0; i < flakes; i++) {
-      const depth = i % 3; // 0 = far, 1 = mid, 2 = near
-      const speedY = 24 + depth * 18 + (i % 4) * 5;
-      const sway = Math.sin(state.elapsed * (1.8 + depth * 0.6) + i * 1.3) * (6 + depth * 4);
-      const windX = (-w.windVx + 22) * (0.6 + depth * 0.35);
-      const x =
-        left +
-        ((((i * 47 + sway - state.elapsed * windX) % width) + width) % width);
-      const y = top + ((((i * 31 + state.elapsed * speedY) % spanY) + spanY) % spanY);
+    for (let depth = 0; depth < 3; depth++) {
       const radius = 0.9 + depth * 0.75;
-      ctx.fillStyle = depth === 2 ? 'rgba(255, 255, 255, 0.92)' : `rgba(214, 240, 255, ${(0.42 + depth * 0.22).toFixed(2)})`;
+      const windX = (-w.windVx + 22) * (0.6 + depth * 0.35);
+      const swayFreq = 1.8 + depth * 0.6;
+      const swayAmp = 6 + depth * 4;
+      const baseSpeedY = 24 + depth * 18;
+      ctx.fillStyle = SNOW_DEPTH_COLORS[depth];
       ctx.beginPath();
-      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      for (let i = depth; i < flakes; i += 3) {
+        const speedY = baseSpeedY + (i % 4) * 5;
+        const sway = Math.sin(state.elapsed * swayFreq + i * 1.3) * swayAmp;
+        const x =
+          left +
+          ((((i * 47 + sway - state.elapsed * windX) % width) + width) % width);
+        const y = top + ((((i * 31 + state.elapsed * speedY) % spanY) + spanY) % spanY);
+        ctx.moveTo(x + radius, y);
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+      }
       ctx.fill();
     }
     ctx.restore();
   }
 
-  // 5. Volumetric Fog Ribbons
-  if (w.fogDensity > 0.05) {
+  // 5. Volumetric Fog Ribbons (reuses cached local-space gradient)
+  if (w.fogDensity > 0.05 && cachedFogGrad) {
     const fd = w.fogDensity;
     ctx.save();
+    ctx.fillStyle = cachedFogGrad;
     for (let band = 0; band < 4; band++) {
       const y = GROUND_Y - 76 + band * 20;
       const speed = 12 + band * 7 + Math.abs(w.windVx) * 0.2;
       const offset = (state.elapsed * speed) % 140;
-      const grad = ctx.createLinearGradient(0, y - 14, 0, y + 18);
-      grad.addColorStop(0, 'rgba(218, 234, 248, 0)');
-      grad.addColorStop(0.5, `rgba(220, 236, 250, ${(fd * (0.18 + band * 0.045)).toFixed(3)})`);
-      grad.addColorStop(1, 'rgba(218, 234, 248, 0)');
-      ctx.fillStyle = grad;
+      ctx.save();
+      ctx.translate(0, y);
+      ctx.globalAlpha = fd * (0.18 + band * 0.045);
+      const ry = 16 + band * 2;
+      ctx.beginPath();
       for (let x = left - offset; x < left + width + 140; x += 140) {
-        ctx.beginPath();
-        ctx.ellipse(x + 70, y, 88, 16 + band * 2, 0, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.moveTo(x + 70 + 88, 0);
+        ctx.ellipse(x + 70, 0, 88, ry, 0, 0, Math.PI * 2);
       }
+      ctx.fill();
+      ctx.restore();
     }
     ctx.restore();
   }
 
-  // 6. Rising Glowing Embers in Heat Regime
+  // 6. Rising Glowing Embers in Heat Regime (batched into 2 fills by color)
   if (w.heatShimmer > 0.05) {
     const hs = w.heatShimmer;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     const embers = Math.round(34 * hs);
-    for (let i = 0; i < embers; i++) {
-      const sway = Math.sin(state.elapsed * 3.1 + i * 1.4) * 8;
-      const x =
-        left +
-        ((((i * 53 + sway - state.elapsed * (24 + (i % 3) * 10)) % width) + width) % width);
-      const y = top + ((((i * 37 - state.elapsed * (34 + (i % 4) * 14)) % spanY) + spanY) % spanY);
-      const r = 1.1 + (i % 3) * 0.55;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 224, 96, 0.85)' : 'rgba(255, 108, 44, 0.78)';
+    for (let parity = 0; parity < 2; parity++) {
+      ctx.fillStyle = EMBER_COLORS[parity];
       ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
+      for (let i = parity; i < embers; i += 2) {
+        const sway = Math.sin(state.elapsed * 3.1 + i * 1.4) * 8;
+        const x =
+          left +
+          ((((i * 53 + sway - state.elapsed * (24 + (i % 3) * 10)) % width) + width) % width);
+        const y = top + ((((i * 37 - state.elapsed * (34 + (i % 4) * 14)) % spanY) + spanY) % spanY);
+        const r = 1.1 + (i % 3) * 0.55;
+        ctx.moveTo(x + r, y);
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+      }
       ctx.fill();
     }
     ctx.restore();
@@ -269,10 +350,13 @@ export function drawWeatherEffects(
   if (Math.abs(effectiveWind) > 32 || state.windTelegraphTimer > 0) {
     const dir = state.windTelegraphTimer > 0 ? (state.windDirection || -1) : Math.sign(effectiveWind);
     const strength = state.windTelegraphTimer > 0 ? 0.45 : Math.min(1, Math.abs(effectiveWind) / 110);
+    const windGrads = dir > 0 ? cachedWindPosGrads : cachedWindNegGrads;
     ctx.save();
     ctx.lineCap = 'round';
+    ctx.lineWidth = 1;
     for (let i = 0; i < 6; i++) {
-      const cycleSpeed = 0.85 + (i % 3) * 0.25;
+      const lenIdx = i % 3;
+      const cycleSpeed = 0.85 + lenIdx * 0.25;
       const phase = (state.elapsed * cycleSpeed + i * 0.29) % 1;
       const env = Math.sin(phase * Math.PI);
       const alpha = env * 0.24 * strength;
@@ -283,22 +367,23 @@ export function drawWeatherEffects(
           ? view.cameraX - 24 + phase * (view.width + 48)
           : view.cameraX + view.width + 24 - phase * (view.width + 48);
       const y = top + 34 + ((i * 31) % Math.max(60, spanY - 48));
-      const len = 18 + (i % 3) * 10;
-      const xEnd = xStart - dir * len;
+      const len = WIND_LENGTHS[lenIdx];
+      const waveY = Math.sin(state.elapsed * 3.5 + i) * 1.4;
 
-      const grad = ctx.createLinearGradient(xStart, y, xEnd, y);
-      grad.addColorStop(0, `rgba(232, 246, 255, ${alpha.toFixed(3)})`);
-      grad.addColorStop(1, 'rgba(232, 246, 255, 0)');
-      ctx.strokeStyle = grad;
-      ctx.lineWidth = 1;
+      ctx.save();
+      ctx.translate(xStart, y);
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = windGrads[lenIdx];
       ctx.beginPath();
-      ctx.moveTo(xStart, y);
-      ctx.lineTo(xEnd, y + Math.sin(state.elapsed * 3.5 + i) * 1.4);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-dir * len, waveY);
       ctx.stroke();
 
       // Tiny wind-borne leaf / dust speck riding the breeze
-      ctx.fillStyle = `rgba(244, 248, 255, ${(alpha * 1.4).toFixed(3)})`;
-      ctx.fillRect(Math.round(xStart), Math.round(y - 1), 2, 1);
+      ctx.globalAlpha = Math.min(1, alpha * 1.4);
+      ctx.fillStyle = '#F4F8FF';
+      ctx.fillRect(0, -1, 2, 1);
+      ctx.restore();
     }
     ctx.restore();
   }

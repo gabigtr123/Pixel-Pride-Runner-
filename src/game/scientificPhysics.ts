@@ -1,4 +1,5 @@
-import type { SurfaceType } from './types';
+import { wrapIndex } from './codec';
+import type { SurfaceType, VisualTheme } from './types';
 
 /**
  * Pixel Stride — Scientific Mathematical Physics Engine ("Straight Up Science")
@@ -32,8 +33,6 @@ import type { SurfaceType } from './types';
  */
 
 export const METERS_PER_PIXEL = 0.085;
-export const PIXELS_PER_METER = 1 / METERS_PER_PIXEL; // ~11.7647 px/m
-export const STANDARD_GRAVITY_MS2 = 9.80665;
 export const HERO_MASS_KG = 62.0;
 export const HERO_CD_AREA_M2 = 0.42; // C_d * A for sprinting humanoid
 export const HERO_CHAR_LENGTH_M = 1.72;
@@ -159,14 +158,12 @@ export const SURFACE_COULOMB_MU: Record<SurfaceType, number> = {
 
 export function getBiomeAtmosphere(
   zoneIndex: number,
-  visualTheme?: 'classic' | 'winter' | 'christmas' | 'neon' | 'plastic',
+  visualTheme?: VisualTheme,
 ): AtmosphereProfile {
   if (visualTheme === 'plastic') return PLASTIC_ATMOSPHERE;
   if (visualTheme === 'winter' || visualTheme === 'christmas') return BIOME_ATMOSPHERES[4];
   if (visualTheme === 'neon') return BIOME_ATMOSPHERES[6];
-  const len = BIOME_ATMOSPHERES.length;
-  const idx = ((Math.floor(zoneIndex) % len) + len) % len;
-  return BIOME_ATMOSPHERES[idx];
+  return BIOME_ATMOSPHERES[wrapIndex(zoneIndex, BIOME_ATMOSPHERES.length)];
 }
 
 export interface OscillatorResult {
@@ -372,7 +369,7 @@ export function stepVerticalKinematics(
   maxFallSpeed: number,
   dt: number,
 ): VerticalKinematicsResult {
-  if (dt <= 0) return { y, vy, effectiveAccel: 0 };
+  if (!Number.isFinite(dt) || dt <= 0) return { y, vy, effectiveAccel: 0 };
   if (gravity > 0 && vy >= maxFallSpeed) {
     // Already at terminal velocity -> pure uniform motion, net acceleration = 0
     return {
@@ -426,56 +423,54 @@ export function stepVelocityVerletFluid2D(
   },
   dt: number,
 ): void {
-  if (dt <= 0) return;
+  if (!Number.isFinite(dt) || dt <= 0) return;
+  const windVx = params.windVx;
   const windVy = params.windVy ?? 0;
   const omega = params.omegaRadS ?? 0;
   const magnusScale = params.magnusScale ?? 0.012;
+  const dragCoeff = params.dragCoeffPerPx;
   const netGravity = params.gravityPx * (1 - Math.max(0, Math.min(0.85, params.buoyancyRatio)));
+  const magnusK = Math.abs(omega) >= 1e-4 && params.airDensity > 0 ? magnusScale * params.airDensity * omega : 0;
 
-  const drag0 = computeQuadraticDragAccel2D(
-    body.vx,
-    body.vy,
-    params.windVx,
-    windVy,
-    params.dragCoeffPerPx,
-  );
-  const mag0 = computeMagnusAccel2D(
-    body.vx,
-    body.vy,
-    params.windVx,
-    windVy,
-    omega,
-    params.airDensity,
-    magnusScale,
-  );
-  const ax0 = drag0.ax + mag0.ax;
-  const ay0 = netGravity + drag0.ay + mag0.ay;
+  // Initial fluid acceleration (inlined to avoid 4 heap allocations per debris particle per substep)
+  const relVx0 = body.vx - windVx;
+  const relVy0 = body.vy - windVy;
+  let ax0 = 0;
+  let ay0 = netGravity;
+  if (dragCoeff > 0) {
+    const relSpeed0 = Math.hypot(relVx0, relVy0);
+    if (relSpeed0 >= 1e-6) {
+      const f0 = -dragCoeff * relSpeed0;
+      ax0 += f0 * relVx0;
+      ay0 += f0 * relVy0;
+    }
+  }
+  if (magnusK !== 0) {
+    ax0 += -magnusK * relVy0;
+    ay0 += magnusK * relVx0;
+  }
 
   // Symplectic position advance
   body.x += body.vx * dt + 0.5 * ax0 * dt * dt;
   body.y += body.vy * dt + 0.5 * ay0 * dt * dt;
 
   // Predictor velocity for velocity-dependent fluid forces (Heun-Verlet correction)
-  const vxPred = body.vx + ax0 * dt;
-  const vyPred = body.vy + ay0 * dt;
-  const drag1 = computeQuadraticDragAccel2D(
-    vxPred,
-    vyPred,
-    params.windVx,
-    windVy,
-    params.dragCoeffPerPx,
-  );
-  const mag1 = computeMagnusAccel2D(
-    vxPred,
-    vyPred,
-    params.windVx,
-    windVy,
-    omega,
-    params.airDensity,
-    magnusScale,
-  );
-  const ax1 = drag1.ax + mag1.ax;
-  const ay1 = netGravity + drag1.ay + mag1.ay;
+  const relVx1 = body.vx + ax0 * dt - windVx;
+  const relVy1 = body.vy + ay0 * dt - windVy;
+  let ax1 = 0;
+  let ay1 = netGravity;
+  if (dragCoeff > 0) {
+    const relSpeed1 = Math.hypot(relVx1, relVy1);
+    if (relSpeed1 >= 1e-6) {
+      const f1 = -dragCoeff * relSpeed1;
+      ax1 += f1 * relVx1;
+      ay1 += f1 * relVy1;
+    }
+  }
+  if (magnusK !== 0) {
+    ax1 += -magnusK * relVy1;
+    ay1 += magnusK * relVx1;
+  }
 
   body.vx += 0.5 * (ax0 + ax1) * dt;
   body.vy += 0.5 * (ay0 + ay1) * dt;

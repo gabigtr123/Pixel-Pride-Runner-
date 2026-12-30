@@ -15,6 +15,20 @@ import kotlin.math.sin
 internal class MetaModalsRenderer(
     private val ui: PixelUiToolkit,
 ) {
+    private companion object {
+        val SHOP_HEROES = arrayOf(HeroId.VOLT, HeroId.GOLEM)
+        val REAL_PETS = arrayOf(
+            PetId.FOX,
+            PetId.OWL,
+            PetId.REINDEER,
+            PetId.DRAGON,
+            PetId.CYBER_CAT,
+            PetId.PHOENIX,
+        )
+        val HAIR_SWATCH_COLORS: List<Int> = CustomHeroConfig.HAIR_COLORS.map { it.second }
+        val TUNIC_SWATCH_COLORS: List<Int> = CustomHeroConfig.TUNIC_COLORS.map { it.first }
+    }
+
     private fun drawFittedLeftDisplay(
         c: Canvas,
         text: String,
@@ -149,9 +163,8 @@ internal class MetaModalsRenderer(
         // Unlockable v5.0 Heroes (VOLT 350C, GOLEM 400C)
         drawFittedLeftDisplay(c, "SPECIAL HEROES", leftX, y, 7.3f * dp, innerW, 0xFFFFE05C.toInt())
         y += 5f * dp
-        val shopHeroes = arrayOf(HeroId.VOLT, HeroId.GOLEM)
-        for (i in shopHeroes.indices) {
-            val hero = shopHeroes[i]
+        for (i in SHOP_HEROES.indices) {
+            val hero = SHOP_HEROES[i]
             val rx = leftX + i * (halfW + 6f * dp)
             val r = RectF(rx, y, rx + halfW, y + 34f * dp)
             val owned = meta.isHeroOwned(hero)
@@ -330,16 +343,8 @@ internal class MetaModalsRenderer(
         )
 
         y += 11f * dp
-        val realPets = arrayOf(
-            PetId.FOX,
-            PetId.OWL,
-            PetId.REINDEER,
-            PetId.DRAGON,
-            PetId.CYBER_CAT,
-            PetId.PHOENIX,
-        )
-        for (i in realPets.indices) {
-            val pet = realPets[i]
+        for (i in REAL_PETS.indices) {
+            val pet = REAL_PETS[i]
             val col = i % 2
             val row = i / 2
             val rx = leftX + col * (halfW + 6f * dp)
@@ -855,7 +860,7 @@ internal class MetaModalsRenderer(
             rect = RectF(leftX, y, leftX + innerW, y + 42f * dp),
             title = "HAIR ${hairIdx + 1}/${CustomHeroConfig.HAIR_COLORS.size}",
             selectedIdx = hairIdx,
-            swatchColors = CustomHeroConfig.HAIR_COLORS.map { it.second },
+            swatchColors = HAIR_SWATCH_COLORS,
             isUnlocked = { idx -> meta.isHairColorUnlocked(idx) },
             unlockHint = hairHint,
             payload = "HAIR",
@@ -872,7 +877,7 @@ internal class MetaModalsRenderer(
             rect = RectF(leftX, y, leftX + innerW, y + 42f * dp),
             title = "TUNIC ${tunicIdx + 1}/${CustomHeroConfig.TUNIC_COLORS.size}",
             selectedIdx = tunicIdx,
-            swatchColors = CustomHeroConfig.TUNIC_COLORS.map { it.first },
+            swatchColors = TUNIC_SWATCH_COLORS,
             isUnlocked = { idx -> meta.isTunicColorUnlocked(idx) },
             unlockHint = tunicHint,
             payload = "TUNIC",

@@ -100,7 +100,7 @@ data class PixelStrideWidgetSnapshot(
         }
 
         fun fromPrefs(prefs: SharedPreferences): PixelStrideWidgetSnapshot {
-            val meta = MetaProgressionManager(prefs)
+            val meta = MetaProgressionManager(prefs, readOnly = true)
             val bestScore = prefs.getInt("best_score", 0).coerceAtLeast(0)
             val bestDistance = prefs.getInt("best_distance", 0).coerceAtLeast(0)
             val totalCoins = prefs.getInt("total_coins", 0).coerceAtLeast(0)
@@ -208,6 +208,28 @@ internal object PixelStrideWidgets {
 
     private val widgetExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "PixelStrideWidgetRefresh").apply { isDaemon = true }
+    }
+
+    /**
+     * Runs a widget BroadcastReceiver update on [widgetExecutor] and guarantees [pendingResult]
+     * is finished even if the task throws or submission fails.
+     */
+    fun runWidgetTaskAsync(
+        pendingResult: android.content.BroadcastReceiver.PendingResult?,
+        task: () -> Unit,
+    ) {
+        val submitted = runCatching {
+            widgetExecutor.execute {
+                try {
+                    runCatching(task)
+                } finally {
+                    pendingResult?.finish()
+                }
+            }
+        }.isSuccess
+        if (!submitted) {
+            pendingResult?.finish()
+        }
     }
 
     /**

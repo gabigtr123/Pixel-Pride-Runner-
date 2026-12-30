@@ -17,48 +17,27 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-internal class MutableBiomePalette {
-    var skyTop: Int = 0
-    var skyMid: Int = 0
-    var skyHorizon: Int = 0
-    var celestialType: CelestialType = CelestialType.SUN
-    var celestialColor: Int = 0
-    var starAlpha: Float = 0f
-    var cloudMain: Int = 0
-    var cloudShadow: Int = 0
-    var farMountain: Int = 0
-    var nearHill: Int = 0
-    var ruinColor: Int = 0
-    var ruinHighlight: Int = 0
-    var grassTop: Int = 0
-    var grassTrim: Int = 0
-    var dirtMain: Int = 0
-    var dirtDark: Int = 0
-    var dirtAccent: Int = 0
-    var weather: String? = null
+internal class MutableBiomePalette : BiomePaletteSpec {
+    override var skyTop: Int = 0
+    override var skyMid: Int = 0
+    override var skyHorizon: Int = 0
+    override var celestialType: CelestialType = CelestialType.SUN
+    override var celestialColor: Int = 0
+    override var starAlpha: Float = 0f
+    override var cloudMain: Int = 0
+    override var cloudShadow: Int = 0
+    override var farMountain: Int = 0
+    override var nearHill: Int = 0
+    override var ruinColor: Int = 0
+    override var ruinHighlight: Int = 0
+    override var grassTop: Int = 0
+    override var grassTrim: Int = 0
+    override var dirtMain: Int = 0
+    override var dirtDark: Int = 0
+    override var dirtAccent: Int = 0
+    override var weather: String? = null
 
-    fun copyFrom(src: BiomePalette) {
-        skyTop = src.skyTop
-        skyMid = src.skyMid
-        skyHorizon = src.skyHorizon
-        celestialType = src.celestialType
-        celestialColor = src.celestialColor
-        starAlpha = src.starAlpha
-        cloudMain = src.cloudMain
-        cloudShadow = src.cloudShadow
-        farMountain = src.farMountain
-        nearHill = src.nearHill
-        ruinColor = src.ruinColor
-        ruinHighlight = src.ruinHighlight
-        grassTop = src.grassTop
-        grassTrim = src.grassTrim
-        dirtMain = src.dirtMain
-        dirtDark = src.dirtDark
-        dirtAccent = src.dirtAccent
-        weather = src.weather
-    }
-
-    fun copyFrom(src: MutableBiomePalette) {
+    fun copyFrom(src: BiomePaletteSpec) {
         skyTop = src.skyTop
         skyMid = src.skyMid
         skyHorizon = src.skyHorizon
@@ -156,6 +135,16 @@ internal class ParallaxRenderer(
     private var lastScrimGroundY = Float.NaN
     private var lastScrimBottomColor = 0
 
+    // Pre-allocated LinearGradient stop/color buffers (zero array allocations on shader rebuild)
+    private val skyColors = IntArray(4)
+    private val skyStops = floatArrayOf(0f, 0.52f, 0.88f, 1f)
+    private val horizColors = IntArray(3)
+    private val horizStops = floatArrayOf(0f, 0.68f, 1f)
+    private val mistColors = IntArray(3)
+    private val mistStops = floatArrayOf(0f, 0.58f, 1f)
+    private val nightColors = IntArray(3)
+    private val nightStops = floatArrayOf(0f, 0.45f, 1f)
+
     // Ultra-smooth staggered 4-plane biome transition state (zero per-frame heap allocations!)
     private var activeBackdropKey: String? = null
     private var prevBackdropKey: String? = null
@@ -212,7 +201,9 @@ internal class ParallaxRenderer(
         val biome = scratchBiome
         populateBlendedBiome(engine, biome)
         if (!engine.christmasTheme && !engine.neonTheme) {
-            applyDayNightCycleInPlace(biome, engine.nightFactor())
+            // Quantize AUTO day/night factor to 24 smooth steps so LinearGradient shaders stay cached
+            val qNight = (engine.nightFactor().coerceIn(0f, 1f) * 24f).roundToInt() / 24f
+            applyDayNightCycleInPlace(biome, qNight)
         }
         return biome
     }
@@ -638,13 +629,17 @@ internal class ParallaxRenderer(
             lastSkyHorColor = biome.skyHorizon
             lastSkyTopY = top
             lastSkyGroundY = groundY
+            skyColors[0] = biome.skyTop
+            skyColors[1] = biome.skyMid
+            skyColors[2] = biome.skyHorizon
+            skyColors[3] = skyBottomCol
             skyGradPaint.shader = LinearGradient(
                 0f,
                 top,
                 0f,
                 groundY,
-                intArrayOf(biome.skyTop, biome.skyMid, biome.skyHorizon, skyBottomCol),
-                floatArrayOf(0f, 0.52f, 0.88f, 1f),
+                skyColors,
+                skyStops,
                 Shader.TileMode.CLAMP,
             )
         }
@@ -663,13 +658,16 @@ internal class ParallaxRenderer(
             if (lastHorizColor != glowMid || lastHorizGroundY != groundY) {
                 lastHorizColor = glowMid
                 lastHorizGroundY = groundY
+                horizColors[0] = 0x00000000
+                horizColors[1] = glowMid
+                horizColors[2] = 0x00000000
                 horizGlowPaint.shader = LinearGradient(
                     0f,
                     groundY - 118f,
                     0f,
                     groundY,
-                    intArrayOf(0x00000000, glowMid, 0x00000000),
-                    floatArrayOf(0f, 0.68f, 1f),
+                    horizColors,
+                    horizStops,
                     Shader.TileMode.CLAMP,
                 )
             }
@@ -785,18 +783,21 @@ internal class ParallaxRenderer(
 
         // Atmospheric perspective mist veil + gentle transition bridge mist cushioning silhouette crossfades!
         val baseMist = if (backdropKey == "neon" || backdropKey == "volcanic") 0.14f else if (backdropKey == "plastic") 0.12f else 0.24f
-        val mistAlpha = ((baseMist + bridgeMistAlpha).coerceAtMost(0.46f) * 255f).roundToInt().coerceIn(0, 255)
+        val mistAlpha = (((baseMist + bridgeMistAlpha).coerceAtMost(0.46f) * 255f).roundToInt().coerceIn(0, 255) and 0xFC)
         val mistMidColor = Color.argb(mistAlpha, Color.red(biome.skyHorizon), Color.green(biome.skyHorizon), Color.blue(biome.skyHorizon))
         if (lastMistColor != mistMidColor || lastMistGroundY != groundY) {
             lastMistColor = mistMidColor
             lastMistGroundY = groundY
+            mistColors[0] = 0x00000000
+            mistColors[1] = mistMidColor
+            mistColors[2] = 0x00000000
             mistPaint.shader = LinearGradient(
                 0f,
                 groundY - 114f,
                 0f,
                 groundY - 14f,
-                intArrayOf(0x00000000, mistMidColor, 0x00000000),
-                floatArrayOf(0f, 0.58f, 1f),
+                mistColors,
+                mistStops,
                 Shader.TileMode.CLAMP,
             )
         }
@@ -821,8 +822,8 @@ internal class ParallaxRenderer(
         // Smooth Day/Night atmospheric wash feathered cleanly from upper sky down over the layers
         if (!engine.christmasTheme && backdropKey != "neon" && effectiveNight > 0.04f) {
             val washTop = minOf(top, groundY - 190f)
-            val quantizedAlpha = (effectiveNight * 0.44f * 255f).roundToInt().coerceIn(0, 255)
-            val midAlpha = (effectiveNight * 0.36f * 255f).roundToInt().coerceIn(0, 255)
+            val quantizedAlpha = ((effectiveNight * 0.44f * 255f).roundToInt().coerceIn(0, 255) and 0xFC)
+            val midAlpha = ((effectiveNight * 0.36f * 255f).roundToInt().coerceIn(0, 255) and 0xFC)
             if (
                 lastNightWashAlpha != quantizedAlpha ||
                 lastNightWashTopY != washTop ||
@@ -831,17 +832,16 @@ internal class ParallaxRenderer(
                 lastNightWashAlpha = quantizedAlpha
                 lastNightWashTopY = washTop
                 lastNightWashGroundY = groundY
+                nightColors[0] = 0x00080E26
+                nightColors[1] = Color.argb(midAlpha, 8, 14, 38)
+                nightColors[2] = Color.argb(quantizedAlpha, 8, 14, 38)
                 nightWashPaint.shader = LinearGradient(
                     0f,
                     washTop,
                     0f,
                     groundY,
-                    intArrayOf(
-                        0x00080E26,
-                        Color.argb(midAlpha, 8, 14, 38),
-                        Color.argb(quantizedAlpha, 8, 14, 38),
-                    ),
-                    floatArrayOf(0f, 0.45f, 1f),
+                    nightColors,
+                    nightStops,
                     Shader.TileMode.CLAMP,
                 )
             }
@@ -852,7 +852,7 @@ internal class ParallaxRenderer(
         val scrimBottom = when {
             backdropKey == "neon" -> Color.argb(92, 18, 6, 44)
             backdropKey == "plastic" -> Color.argb(36, 12, 34, 62)
-            fogDensity > 0.25f -> Color.argb(((0.18f + fogDensity * 0.22f) * 255f).roundToInt().coerceIn(0, 255), 205, 224, 240)
+            fogDensity > 0.25f -> Color.argb((((0.18f + fogDensity * 0.22f) * 255f).roundToInt().coerceIn(0, 255) and 0xFC), 205, 224, 240)
             else -> Color.argb(61, 8, 12, 26)
         }
         if (lastScrimGroundY != groundY || lastScrimBottomColor != scrimBottom) {
@@ -1881,7 +1881,7 @@ internal class ParallaxRenderer(
 
         if ((paletteTransitionActive || prevBackdropKey != null) && rawT < 1f) {
             val paletteT = smootherstep(rawT)
-            blendMutableInto(out, fromBiome, targetBiomeScratch, paletteT)
+            blendInto(out, fromBiome, targetBiomeScratch, paletteT)
         } else {
             out.copyFrom(targetBiomeScratch)
         }
@@ -1889,29 +1889,7 @@ internal class ParallaxRenderer(
         hasLastRenderedBiome = true
     }
 
-    private fun blendInto(out: MutableBiomePalette, a: BiomePalette, b: BiomePalette, t: Float) {
-        val brickT = (t * 8f).roundToInt() / 8f
-        out.skyTop = blendColor(a.skyTop, b.skyTop, t)
-        out.skyMid = blendColor(a.skyMid, b.skyMid, t)
-        out.skyHorizon = blendColor(a.skyHorizon, b.skyHorizon, t)
-        out.celestialType = if (t < 0.5f) a.celestialType else b.celestialType
-        out.celestialColor = blendColor(a.celestialColor, b.celestialColor, t)
-        out.starAlpha = a.starAlpha + (b.starAlpha - a.starAlpha) * t
-        out.cloudMain = blendColor(a.cloudMain, b.cloudMain, t)
-        out.cloudShadow = blendColor(a.cloudShadow, b.cloudShadow, t)
-        out.farMountain = blendColor(a.farMountain, b.farMountain, t)
-        out.nearHill = blendColor(a.nearHill, b.nearHill, t)
-        out.ruinColor = blendColor(a.ruinColor, b.ruinColor, t)
-        out.ruinHighlight = blendColor(a.ruinHighlight, b.ruinHighlight, t)
-        out.grassTop = blendColor(a.grassTop, b.grassTop, t)
-        out.grassTrim = blendColor(a.grassTrim, b.grassTrim, t)
-        out.dirtMain = blendColor(a.dirtMain, b.dirtMain, brickT)
-        out.dirtDark = blendColor(a.dirtDark, b.dirtDark, brickT)
-        out.dirtAccent = blendColor(a.dirtAccent, b.dirtAccent, brickT)
-        out.weather = if (t < 0.5f) a.weather else b.weather
-    }
-
-    private fun blendMutableInto(out: MutableBiomePalette, a: MutableBiomePalette, b: MutableBiomePalette, t: Float) {
+    private fun blendInto(out: MutableBiomePalette, a: BiomePaletteSpec, b: BiomePaletteSpec, t: Float) {
         val brickT = (t * 8f).roundToInt() / 8f
         out.skyTop = blendColor(a.skyTop, b.skyTop, t)
         out.skyMid = blendColor(a.skyMid, b.skyMid, t)

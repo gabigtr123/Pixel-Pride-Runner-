@@ -17,8 +17,13 @@ class PixelStrideHeroWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         if (appWidgetIds.isEmpty()) return
-        val snapshot = PixelStrideWidgets.loadSnapshot(context)
-        updateWidgets(context, appWidgetManager, appWidgetIds, snapshot)
+        val appCtx = context.applicationContext
+        val ids = appWidgetIds.copyOf()
+        val pending = goAsync()
+        PixelStrideWidgets.runWidgetTaskAsync(pending) {
+            val snapshot = PixelStrideWidgets.loadSnapshot(appCtx)
+            updateWidgets(appCtx, appWidgetManager, ids, snapshot)
+        }
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -27,8 +32,12 @@ class PixelStrideHeroWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle,
     ) {
-        val snapshot = PixelStrideWidgets.loadSnapshot(context)
-        updateWidgets(context, appWidgetManager, intArrayOf(appWidgetId), snapshot)
+        val appCtx = context.applicationContext
+        val pending = goAsync()
+        PixelStrideWidgets.runWidgetTaskAsync(pending) {
+            val snapshot = PixelStrideWidgets.loadSnapshot(appCtx)
+            updateWidgets(appCtx, appWidgetManager, intArrayOf(appWidgetId), snapshot)
+        }
     }
 
     companion object {

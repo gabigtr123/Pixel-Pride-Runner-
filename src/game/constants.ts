@@ -29,7 +29,6 @@ export const CRUMBLE_DELAY = 0.42;
 export const CRUMBLE_FALL_GRAVITY = 900;
 export const JUMP_CUT_MULTIPLIER = 0.5;
 export const JUMP_CUT_MIN_VY = -90;
-export const SPEED_EASING_RATE = 12;
 export const COYOTE_TIME = 0.11;
 export const JUMP_BUFFER_TIME = 0.12;
 export const PLAYER_CEILING_MARGIN = 10;

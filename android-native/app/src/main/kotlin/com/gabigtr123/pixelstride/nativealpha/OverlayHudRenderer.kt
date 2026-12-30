@@ -25,6 +25,19 @@ internal class OverlayHudRenderer(
     private val hudLeftPadRect = RectF()
     private val hudRightPadRect = RectF()
     private val hudDashPadRect = RectF()
+    private val hudPauseHitRect = RectF()
+    private val hudMuteHitRect = RectF()
+    private val hudDashHitRect = RectF()
+
+    private val hudPauseButton = HitButton(UiAction.TOGGLE_PAUSE, hudPauseHitRect, contentDescription = "Pause game")
+    private val hudMuteButtonOn = HitButton(UiAction.TOGGLE_MUTE, hudMuteHitRect, contentDescription = "Unmute audio")
+    private val hudMuteButtonOff = HitButton(UiAction.TOGGLE_MUTE, hudMuteHitRect, contentDescription = "Mute audio")
+    private val hudDashButtonReady = HitButton(UiAction.DASH_BTN, hudDashHitRect, contentDescription = "Air dash, ready")
+    private val hudDashButtonCooling = HitButton(UiAction.DASH_BTN, hudDashHitRect, contentDescription = "Air dash, recharging")
+    private var hudPadsLang: AppLang? = null
+    private var hudPadsLeftHanded: Boolean? = null
+    private var hudDuckButton: HitButton? = null
+    private var hudJumpButton: HitButton? = null
 
     companion object {
         private val HERO_ACTIONS = arrayOf(
@@ -706,8 +719,9 @@ internal class OverlayHudRenderer(
         }
 
         // Status line
-        val status = engine.weatherStatusMsg ?: if (engine.weatherSource == WeatherSource.LIVE && engine.liveWeather != null) {
-            "${engine.liveLocationName}: ${engine.liveWeather!!.label} ${engine.liveTemperatureC ?: ""}C"
+        val liveWx = engine.liveWeather
+        val status = engine.weatherStatusMsg ?: if (engine.weatherSource == WeatherSource.LIVE && liveWx != null) {
+            "${engine.liveLocationName}: ${liveWx.label} ${engine.liveTemperatureC ?: ""}C"
         } else {
             "Tap GPS or pick a city for real-time weather!"
         }
@@ -988,7 +1002,9 @@ internal class OverlayHudRenderer(
             val cbY = hudRightNextY
             hudRect.set(cbX, cbY, cbX + cbW, cbY + cbH)
             ui.drawBorderedRect(c, hudRect, 0xE0141830.toInt(), 0xFFFFE05C.toInt(), 2f * dp)
-            val fillFrac = (engine.comboTimer / 3.2f).coerceIn(0f, 1f)
+            val maxComboDur = GameEngine.COMBO_DURATION +
+                if (engine.hasRelic(RelicId.COMBO_KEEPER)) GameEngine.COMBO_KEEPER_BONUS_SEC else 0f
+            val fillFrac = (engine.comboTimer / maxComboDur).coerceIn(0f, 1f)
             paint.color = 0xFF0A0C18.toInt()
             c.drawRect(cbX + 3f * dp, cbY + cbH - 6f * dp, cbX + cbW - 3f * dp, cbY + cbH - 2.5f * dp, paint)
             paint.color = 0xFFFFB838.toInt()
@@ -1208,20 +1224,10 @@ internal class OverlayHudRenderer(
             dp,
             icon = if (muted) PixelSprites.UiIcon.SOUND_OFF else PixelSprites.UiIcon.SOUND_ON,
         )
-        ui.buttons.add(
-            HitButton(
-                action = UiAction.TOGGLE_PAUSE,
-                rect = ui.expandHitRect(pauseRect, 44f * dp, maxPadX = 3f * dp, maxPadY = 4f * dp),
-                contentDescription = "Pause game",
-            ),
-        )
-        ui.buttons.add(
-            HitButton(
-                action = UiAction.TOGGLE_MUTE,
-                rect = ui.expandHitRect(muteRect, 44f * dp, maxPadX = 3f * dp, maxPadY = 4f * dp),
-                contentDescription = if (muted) "Unmute audio" else "Mute audio",
-            ),
-        )
+        ui.expandHitRectInto(pauseRect, hudPauseHitRect, 44f * dp, maxPadX = 3f * dp, maxPadY = 4f * dp)
+        ui.expandHitRectInto(muteRect, hudMuteHitRect, 44f * dp, maxPadX = 3f * dp, maxPadY = 4f * dp)
+        ui.buttons.add(hudPauseButton)
+        ui.buttons.add(if (muted) hudMuteButtonOn else hudMuteButtonOff)
 
         // Bottom touch pads (hidden when user toggles BTNS OFF; compact & translucent via direct paint alpha, zero saveLayerAlpha!)
         if (showTouchButtons) {
@@ -1241,8 +1247,14 @@ internal class OverlayHudRenderer(
             val jumpLabel = Strings.jumpBtn(lang)
             ui.drawPixelButtonSecondary(c, duckRect, duckLabel, btnTextSz, dp, alpha = padAlpha)
             ui.drawPixelButtonPrimary(c, jumpRect, jumpLabel, btnTextSz + 0.5f * dp, dp, alpha = padAlpha)
-            ui.buttons.add(HitButton(UiAction.DUCK_BTN, duckRect, contentDescription = duckLabel))
-            ui.buttons.add(HitButton(UiAction.JUMP_BTN, jumpRect, contentDescription = jumpLabel))
+            if (hudPadsLang != lang || hudPadsLeftHanded != leftHanded || hudDuckButton == null || hudJumpButton == null) {
+                hudPadsLang = lang
+                hudPadsLeftHanded = leftHanded
+                hudDuckButton = HitButton(UiAction.DUCK_BTN, duckRect, contentDescription = duckLabel)
+                hudJumpButton = HitButton(UiAction.JUMP_BTN, jumpRect, contentDescription = jumpLabel)
+            }
+            ui.buttons.add(hudDuckButton!!)
+            ui.buttons.add(hudJumpButton!!)
 
             // Compact translucent DASH button above JUMP (obeying leftHanded & clear of bottom system gestures!)
             val dashBtnW = (if (isLandscape) 80f else 94f) * dp
@@ -1273,13 +1285,8 @@ internal class OverlayHudRenderer(
                 paint.color = ui.withAlpha(0xFF58E8FF.toInt(), dashBtnAlpha)
                 c.drawRect(barL, barT, barL + (barR - barL) * dashFill, barB, paint)
             }
-            ui.buttons.add(
-                HitButton(
-                    action = UiAction.DASH_BTN,
-                    rect = ui.expandHitRect(dashBtnRect, 44f * dp, maxPadX = 2f * dp, maxPadY = 3f * dp),
-                    contentDescription = if (dashReady) "Air dash, ready" else "Air dash, recharging",
-                ),
-            )
+            ui.expandHitRectInto(dashBtnRect, hudDashHitRect, 44f * dp, maxPadX = 2f * dp, maxPadY = 3f * dp)
+            ui.buttons.add(if (dashReady) hudDashButtonReady else hudDashButtonCooling)
         }
     }
 

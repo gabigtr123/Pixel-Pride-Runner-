@@ -1,4 +1,5 @@
 import { resolveBackdropId } from './artAssets';
+import { wrapIndex } from './codec';
 import {
   BIOMES,
   FALL_GRAVITY,
@@ -264,7 +265,7 @@ export function renderGameWorld(
         ? NEON_BIOME_PALETTE
         : plasticTheme
           ? PLASTIC_BIOME_PALETTE
-          : BIOMES[state.zoneIndex % BIOMES.length];
+          : BIOMES[wrapIndex(state.zoneIndex, BIOMES.length)];
 
   const targetId: VisualBackdropId = plasticTheme
     ? 'plastic'
@@ -348,7 +349,7 @@ export function renderGameWorld(
   drawPlatforms(ctx, state, biome, activeWeather, christmasTheme, neonTheme, plasticTheme);
 
   // 3. Soft Additive Glows UNDER Sprites (keeps pixel artwork razor-sharp on top!)
-  drawUnderSpriteGlows(ctx, state, nightFactor, neonTheme);
+  drawUnderSpriteGlows(ctx, state);
 
   // 4. Crisp Pickups, Hazards, Bosses, Ghost, Pet, Hero & Particles/Debris (with Plastic Brick Mode!)
   ctx.imageSmoothingEnabled = false;

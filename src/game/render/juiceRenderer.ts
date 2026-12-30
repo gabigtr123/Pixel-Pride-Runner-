@@ -44,6 +44,8 @@ function resolveMoteProfile(
   return 'highlands';
 }
 
+const PLASTIC_STUD_COLORS = ['#FFD618', '#FF4048', '#2C88FF', '#34D058', '#FFFFFF'] as const;
+
 function drawMoteProfile(
   ctx: CanvasRenderingContext2D,
   state: GameState,
@@ -60,7 +62,6 @@ function drawMoteProfile(
   ctx.imageSmoothingEnabled = false;
 
   if (profile === 'plastic') {
-    const studColors = ['#FFD618', '#FF4048', '#2C88FF', '#34D058', '#FFFFFF'];
     for (let i = 0; i < 12; i++) {
       const x =
         left +
@@ -71,7 +72,7 @@ function drawMoteProfile(
       const ry = Math.round(y);
       const glint = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(state.elapsed * 4.5 + i * 1.9));
       ctx.globalAlpha = Math.max(0, Math.min(1, alpha * glint * 0.78));
-      ctx.fillStyle = studColors[i % studColors.length];
+      ctx.fillStyle = PLASTIC_STUD_COLORS[i % PLASTIC_STUD_COLORS.length];
       ctx.fillRect(rx, ry, 3, 2);
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(rx, ry, 1, 1);
