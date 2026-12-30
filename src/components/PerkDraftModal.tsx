@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { getRelicDef, type RelicId } from '../game/relics';
+import { useDialogFocus } from './useDialogFocus';
 
 interface PerkDraftModalProps {
   choices: RelicId[];
@@ -13,10 +14,10 @@ export function PerkDraftModal({
   onSelect,
 }: PerkDraftModalProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(choices.length > 0, dialogRef);
 
   useEffect(() => {
     if (choices.length === 0) return;
-    dialogRef.current?.focus();
 
     const onKeyDown = (e: KeyboardEvent) => {
       let idx = -1;

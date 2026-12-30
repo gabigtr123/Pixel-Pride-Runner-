@@ -403,5 +403,92 @@ test('v8.5 Plastic Brick Mode: defines PLASTIC_BIOME_PALETTE, persists theme set
   assert.equal(audio.isPlasticMode(), true);
 });
 
+test('Architecture refactor: colorUtils parsing/interpolation, storage helpers, and zero-alloc BiomeTransitionFrame reuse', async () => {
+  const { hexToRgba, lerpColorPerceptual, mixHex, parseHexRgb } = await import('./render/colorUtils');
+  const {
+    loadBestDistance,
+    loadBestScore,
+    loadCharacter,
+    loadModeBestScores,
+    loadMuted,
+    loadTouchControlsPref,
+    saveBestDistance,
+    saveBestScore,
+    saveCharacter,
+    saveModeBestScores,
+    saveMuted,
+    saveTouchControlsPref,
+  } = await import('./storage');
+  const { BiomeTransitionController } = await import('./render/biomeTransition');
+  const { BIOMES } = await import('./constants');
+
+  assert.deepEqual(parseHexRgb('#102030'), [16, 32, 48]);
+  assert.deepEqual(parseHexRgb('bad'), [128, 128, 128]);
+  assert.equal(hexToRgba('#FF8000', 0.5), 'rgba(255,128,0,0.500)');
+  assert.equal(mixHex('#000000', '#FFFFFF', 0.5), 'rgb(128,128,128)');
+  assert.equal(lerpColorPerceptual('#123456', '#ABCDEF', 0), '#123456');
+  assert.equal(lerpColorPerceptual('#123456', '#ABCDEF', 1), '#ABCDEF');
+
+  const store = new Map<string, string>();
+  const origWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = {
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    },
+  };
+  try {
+    saveBestScore(12345.6);
+    assert.equal(loadBestScore(), 12346);
+    saveBestDistance(987.9);
+    assert.equal(loadBestDistance(), 987);
+    saveMuted(true);
+    assert.equal(loadMuted(), true);
+    saveCharacter('volt');
+    assert.equal(loadCharacter(), 'volt');
+    assert.equal(loadTouchControlsPref(), true);
+    saveTouchControlsPref(false);
+    assert.equal(loadTouchControlsPref(), false);
+    saveModeBestScores({ endless: 500, daily: 400, hardcore: 300, bossRush: 200, odyssey: 100 });
+    assert.deepEqual(loadModeBestScores(999), {
+      endless: 500,
+      daily: 400,
+      hardcore: 300,
+      bossRush: 200,
+      odyssey: 100,
+    });
+  } finally {
+    (globalThis as { window?: unknown }).window = origWindow;
+  }
+
+  // BiomeTransitionController reuses its frame scratch buffer across frames without losing snapshot integrity
+  const ctrl = new BiomeTransitionController();
+  const f1 = ctrl.update({
+    elapsed: 1.0,
+    targetId: 'highlands',
+    targetPalette: BIOMES[0],
+    zoneIndex: 0,
+    isTitle: false,
+    distance: 10,
+    allowAnticipation: true,
+  });
+  const f2 = ctrl.update({
+    elapsed: 1.5,
+    targetId: 'canyon',
+    targetPalette: BIOMES[1],
+    zoneIndex: 1,
+    isTitle: false,
+    distance: 405,
+    allowAnticipation: true,
+  });
+  assert.equal(f1, f2, 'BiomeTransitionController.update should reuse its frameScratch object');
+  assert.equal(f2.isTransitioning, true);
+  assert.equal(f2.fromPalette.skyTop, BIOMES[0].skyTop);
+  assert.equal(f2.toPalette.skyTop, BIOMES[1].skyTop);
+});
+
+
 
 

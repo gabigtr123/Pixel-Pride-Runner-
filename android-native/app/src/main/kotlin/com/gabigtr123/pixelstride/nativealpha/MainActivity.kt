@@ -102,7 +102,6 @@ class MainActivity : ComponentActivity() {
                 KeyboardShortcutInfo("Pause / Back", KeyEvent.KEYCODE_P, 0),
                 KeyboardShortcutInfo("Mute Audio", KeyEvent.KEYCODE_M, 0),
                 KeyboardShortcutInfo("Toggle 3D Mode (Beta)", KeyEvent.KEYCODE_3, 0),
-                KeyboardShortcutInfo("Cycle 3D Camera", KeyEvent.KEYCODE_C, 0),
             ),
         )
         data.add(controls)

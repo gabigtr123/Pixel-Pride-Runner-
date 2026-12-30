@@ -85,12 +85,6 @@ object Strings {
         if (l == AppLang.RO) "MOD 2D PIXEL CLASIC ACTIVAT." else "2D PIXEL MODE RESTORED."
     }
 
-    fun camera3dStatus(l: AppLang, mode: Camera3DMode): String = if (l == AppLang.RO) {
-        "CAMERA 3D: ${mode.label}"
-    } else {
-        "3D CAMERA: ${mode.label}"
-    }
-
     // Localized weather & UI toast messages
     fun weatherAutoStatus(l: AppLang) = if (l == AppLang.RO) "Vremea urmeaza biomul automat." else "Weather follows biome automatically."
     fun manualWeatherStatus(l: AppLang, conditionLabel: String) = if (l == AppLang.RO) "Vreme manuala: $conditionLabel" else "Manual weather: $conditionLabel"

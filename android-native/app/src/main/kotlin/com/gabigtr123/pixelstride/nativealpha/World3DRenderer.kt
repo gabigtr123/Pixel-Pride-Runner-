@@ -207,67 +207,41 @@ internal class World3DRenderer(
             val shakeX = if (shakeMag > 0f) sin(engine.shakePhase * 68f) * shakeMag else 0f
             val shakeY = if (shakeMag > 0f) cos(engine.shakePhase * 84f) * shakeMag else 0f
 
-            val targetX: Float
-            val targetY: Float
-            val targetZ: Float
-            val eyeX: Float
-            val eyeY: Float
-            val eyeZ: Float
-            val fovDeg: Float
+            // Straight-on lateral 3D side-view matching 2D normal mode: zero oblique yaw, level ground horizon, crisp 3D depth parallax
+            val zoomScale = 1f / (cam.zoom * (1f + titleBlend * 0.03f)).coerceIn(0.94f, 1.08f)
+            val fovDeg = (if (isPortrait) 46f else 38f) +
+                speedRatio * 2.2f +
+                dashBoost * 3.0f +
+                flowBoost * 1.6f -
+                titleBlend * 1.5f
+            val tanHalfFov = tan((fovDeg * (PI.toFloat() / 180f)) * 0.5f)
+            val horizFactor = (tanHalfFov * aspect).coerceAtLeast(0.16f)
 
-            if (engine.camera3D == Camera3DMode.CHASE) {
-                val orbit = titleBlend * sin(engine.elapsed * 0.45f) * (if (isPortrait) 7f else 12f)
-                fovDeg = (if (isPortrait) 54f else if (aspect < 1.5f) 50f else 48f) +
-                    speedRatio * 3.5f + dashBoost * 4.5f + flowBoost * 2.4f - titleBlend * 3f
-                val aspectPull = (1.48f / aspect.coerceAtLeast(0.36f)).coerceIn(1f, 2.35f)
-                val baseDist = if (isPortrait) 132f * aspectPull else 156f * min(1.25f, aspectPull)
-                val dist = baseDist / cam.zoom.coerceIn(0.92f, 1.12f)
-                val lookOffset = if (isPortrait) {
-                    54f + min(24f, aspect * 22f)
-                } else {
-                    min(124f, 90f + (aspect - 1f) * 44f)
-                }
-                val lookScale = if (isPortrait) 0.35f else min(0.85f, aspect * 0.54f)
-                targetX = engine.playerX + lookOffset + cam.lookAheadX * lookScale + speedRatio * (if (isPortrait) 7f else 16f) + shakeX * 0.5f
-                targetY = (if (isPortrait) 24f else 26f) + playerAlt * 0.26f + titleBlend * 6f + shakeY * 0.45f
-                targetZ = -4f
-                eyeX = engine.playerX - (if (isPortrait) 44f else 64f) + orbit * 0.45f + shakeX
-                eyeY = (if (isPortrait) 84f + (aspectPull - 1f) * 14f else 74f) + playerAlt * 0.34f + titleBlend * 10f + shakeY
-                eyeZ = dist + orbit * 0.35f
+            val minHalfSpan = if (isPortrait) max(112f, engine.worldWidth * 0.42f) else 165f
+            val neededCamZ = minHalfSpan / horizFactor
+            val camZ = max(if (isPortrait) 330f else 270f, neededCamZ) * zoomScale
+            val baseCenterX = if (isPortrait) {
+                engine.playerX + min(72f, engine.worldWidth * 0.25f)
             } else {
-                val sweepX = titleBlend * sin(engine.elapsed * 0.38f) * (if (isPortrait) 9f else 16f)
-                val zoomScale = 1f / (cam.zoom * (1f + titleBlend * 0.03f)).coerceIn(0.94f, 1.08f)
-                fovDeg = (if (isPortrait) 52f else 41f) + speedRatio * 2.4f + dashBoost * 3.2f + flowBoost * 1.8f - titleBlend * 2f
-                val tanHalfFov = tan((fovDeg * (PI.toFloat() / 180f)) * 0.5f)
-                val horizFactor = (tanHalfFov * aspect).coerceAtLeast(0.16f)
-
-                val minHalfSpan = if (isPortrait) max(116f, engine.worldWidth * 0.44f) else 156f
-                val neededCamZ = minHalfSpan / horizFactor
-                val camZ = max(if (isPortrait) 316f else 244f, neededCamZ) * zoomScale
-                val baseCenterX = if (isPortrait) {
-                    engine.playerX + min(86f, engine.worldWidth * 0.28f)
-                } else if (aspect < 1.5f) {
-                    engine.playerX + 120f
-                } else {
-                    engine.playerX + 130f
-                }
-                val lookScale = if (isPortrait) 0.32f else 0.50f
-                val centerX = baseCenterX + cam.lookAheadX * lookScale
-                val centerY = (if (isPortrait) 42f else 40f) + playerAlt * 0.24f - cam.offsetY * 0.25f
-
-                targetX = centerX + shakeX * 0.4f
-                targetY = centerY + shakeY * 0.4f
-                targetZ = -2f
-                eyeX = centerX - (if (isPortrait) 36f else 62f) + sweepX + shakeX
-                eyeY = centerY + (if (isPortrait) 70f else 54f) + titleBlend * 10f + shakeY
-                eyeZ = camZ
+                engine.playerX + 110f
             }
+            val lookScale = if (isPortrait) 0.34f else 0.50f
+            val centerX = baseCenterX + cam.lookAheadX * lookScale
+            val centerY = (if (isPortrait) 50f else 48f) + playerAlt * 0.22f - cam.offsetY * 0.25f
+            val eyeElevY = (if (isPortrait) 18f else 16f) + titleBlend * 4f
+
+            val targetX = centerX + shakeX * 0.4f
+            val targetY = centerY + shakeY * 0.4f
+            val targetZ = 0f
+            val eyeX = centerX + shakeX
+            val eyeY = centerY + eyeElevY + shakeY
+            val eyeZ = camZ
 
             outEye[0] = eyeX
             outEye[1] = eyeY
             outEye[2] = eyeZ
             setLookAtMat(outView, eyeX, eyeY, eyeZ, targetX, targetY, targetZ)
-            setPerspectiveMat(outProj, fovDeg * (PI.toFloat() / 180f), aspect, 12f, 1120f)
+            setPerspectiveMat(outProj, fovDeg * (PI.toFloat() / 180f), aspect, 12f, 1150f)
             mulMat4Into(outViewProj, outProj, outView)
         }
 

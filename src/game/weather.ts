@@ -5,12 +5,10 @@ export type ThemeMode = 'classic' | 'winter' | 'christmas' | 'neon' | 'plastic';
 export type WeatherCondition = 'clear' | 'rain' | 'storm' | 'snow' | 'fog' | 'heat';
 export type WeatherSource = 'biome' | 'live' | 'manual';
 export type TimeOfDayMode = 'auto' | 'day' | 'night';
-export type Camera3DMode = 'diorama' | 'chase';
 
 export interface WeatherSettings {
   theme: ThemeMode;
   render3D: boolean;
-  camera3D: Camera3DMode;
   timeOfDay: TimeOfDayMode;
   source: WeatherSource;
   manualWeather: WeatherCondition;
@@ -133,7 +131,6 @@ export function createDefaultWeatherSettings(): WeatherSettings {
   return {
     theme: 'classic',
     render3D: false,
-    camera3D: 'diorama',
     timeOfDay: 'auto',
     source: 'biome',
     manualWeather: 'rain',
@@ -237,6 +234,9 @@ export async function fetchLiveWeather(
   windSpeedKmh: number;
   precipitationMm: number;
 }> {
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    throw new Error('Invalid coordinates');
+  }
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(latitude.toFixed(4))}` +
     `&longitude=${encodeURIComponent(longitude.toFixed(4))}&current=weather_code,temperature_2m,is_day,wind_speed_10m,precipitation`;
@@ -305,7 +305,7 @@ export async function searchCity(query: string, signal?: AbortSignal): Promise<C
 
 export type DeviceLocationResult =
   | { ok: true; latitude: number; longitude: number }
-  | { ok: false; reason: 'unsupported' | 'denied' | 'disabled' | 'unavailable'; message: string };
+  | { ok: false; reason: 'unsupported' | 'denied' | 'unavailable'; message: string };
 
 export async function detectDeviceLocation(): Promise<DeviceLocationResult> {
   if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -365,7 +365,6 @@ export function loadWeatherSettings(): WeatherSettings {
                 ? 'plastic'
                 : 'classic',
       render3D: typeof parsed.render3D === 'boolean' ? parsed.render3D : false,
-      camera3D: parsed.camera3D === 'chase' ? 'chase' : 'diorama',
       timeOfDay:
         parsed.timeOfDay === 'day' || parsed.timeOfDay === 'night' ? parsed.timeOfDay : 'auto',
       source: parsed.source === 'live' || parsed.source === 'manual' ? parsed.source : 'biome',

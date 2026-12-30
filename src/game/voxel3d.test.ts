@@ -28,36 +28,34 @@ import {
   WEATHER_STORAGE_KEY,
 } from './weather';
 
-test('3D Math & Dual Camera: Diorama and Chase produce valid finite projection matrices and dynamic FOV boosts', () => {
+test('3D Math & Lateral Camera: straight side-scrolling camera produces valid finite matrices, zero yaw & dynamic FOV boosts', () => {
   const base = startNewRun(createInitialState(0, 'title', 'stride'));
   base.elapsed = 12.5;
   base.camera.launchProgress = 1;
 
-  const diorama = computeCamera3D(base, 'landscape', 16 / 9, 'diorama');
-  const chase = computeCamera3D(base, 'landscape', 16 / 9, 'chase');
-  const portrait = computeCamera3D(base, 'portrait', 9 / 19.5, 'diorama');
+  const lateral = computeCamera3D(base, 'landscape', 16 / 9);
+  const portrait = computeCamera3D(base, 'portrait', 9 / 19.5);
 
-  for (const cam of [diorama, chase, portrait]) {
-    assert.ok(cam.fovDeg >= 36 && cam.fovDeg <= 65, `unexpected fov ${cam.fovDeg}`);
+  for (const cam of [lateral, portrait]) {
+    assert.ok(cam.fovDeg >= 34 && cam.fovDeg <= 60, `unexpected fov ${cam.fovDeg}`);
+    assert.equal(cam.yawDeg, 0, 'Lateral 3D camera must have zero horizontal yaw');
+    assert.ok(Math.abs(cam.eye.x - cam.target.x) < 1e-3, 'Lateral 3D camera eye.x must align with target.x');
+    assert.ok(cam.pitchDeg <= 0 && cam.pitchDeg > -8, `Lateral pitch should stay nearly level (got ${cam.pitchDeg})`);
     for (let i = 0; i < 16; i++) {
       assert.ok(Number.isFinite(cam.viewProj[i]), `non-finite viewProj[${i}]`);
     }
   }
 
-  // Chase camera sits behind/left of hero with wider FOV and steeper yaw than Diorama
-  assert.ok(chase.yawDeg > diorama.yawDeg, 'Chase yaw should exceed Diorama yaw');
-  assert.ok(chase.fovDeg > diorama.fovDeg, 'Chase FOV should exceed Diorama FOV');
-
   // Air Dash & Apex Flow Overdrive dynamically widen 3D camera FOV
-  const baseFov = diorama.fovDeg;
+  const baseFov = lateral.fovDeg;
   base.player.dashTimer = 0.14;
   base.flowOverdriveTimer = 4.0;
-  const boosted = computeCamera3D(base, 'landscape', 16 / 9, 'diorama');
+  const boosted = computeCamera3D(base, 'landscape', 16 / 9);
   assert.ok(boosted.fovDeg > baseFov + 3.0, 'Dash + Flow should widen 3D FOV');
 
   // Projecting the player's world feet point maps inside the visible viewport
   const p = projectPointToScreen(
-    diorama.viewProj,
+    lateral.viewProj,
     base.player.x + base.player.width * 0.5,
     worldYFrom2D(base.player.y),
     0,
@@ -225,7 +223,7 @@ test('3D Diorama Scene Builder: generates rich geometry across all themes, platf
   assert.ok(batch.prismCount > 80, 'Plastic Brick 3D mode should emit cylindrical ABS studs across track and platforms');
 });
 
-test('3D Mode Persistence: render3D and camera3D persist cleanly with backwards-compatible defaults', () => {
+test('3D Mode Persistence: render3D persists cleanly with backwards-compatible defaults', () => {
   const store = new Map<string, string>();
   const mockWin = {
     localStorage: {
@@ -240,26 +238,23 @@ test('3D Mode Persistence: render3D and camera3D persist cleanly with backwards-
   try {
     const def = createDefaultWeatherSettings();
     assert.equal(def.render3D, false);
-    assert.equal(def.camera3D, 'diorama');
 
-    // Legacy v8.6 stored JSON without render3D/camera3D loads safely with defaults
-    store.set(WEATHER_STORAGE_KEY, JSON.stringify({ theme: 'neon', timeOfDay: 'night' }));
+    // Legacy v8.6 / beta stored JSON (with or without old camera3D field) loads safely
+    store.set(WEATHER_STORAGE_KEY, JSON.stringify({ theme: 'neon', timeOfDay: 'night', camera3D: 'chase' }));
     const legacy = loadWeatherSettings();
     assert.equal(legacy.theme, 'neon');
     assert.equal(legacy.render3D, false);
-    assert.equal(legacy.camera3D, 'diorama');
 
-  // Persisting 3D Chase mode round-trips accurately
-    saveWeatherSettings({ ...legacy, render3D: true, camera3D: 'chase' });
+    // Persisting 3D mode round-trips accurately
+    saveWeatherSettings({ ...legacy, render3D: true });
     const reloaded = loadWeatherSettings();
     assert.equal(reloaded.render3D, true);
-    assert.equal(reloaded.camera3D, 'chase');
   } finally {
     (globalThis as unknown as { window?: unknown }).window = prevWin;
   }
 });
 
-test('3D Aspect-Adaptive Framing: Hero stays cleanly inside viewport on Portrait phones, 4:3 iPads, and 16:9 in both Diorama & Chase', () => {
+test('3D Aspect-Adaptive Framing: Lateral 3D keeps Hero cleanly inside viewport on Portrait phones, 4:3 iPads, and 16:9', () => {
   const st = startNewRun(createInitialState(0, 'title', 'stride'));
   st.elapsed = 14;
   st.camera.launchProgress = 1;
@@ -272,23 +267,21 @@ test('3D Aspect-Adaptive Framing: Hero stays cleanly inside viewport on Portrait
     { label: '16:9 desktop landscape', mode: 'landscape', w: 1280, h: 720 },
   ];
 
-  for (const camMode of ['diorama', 'chase'] as const) {
-    for (const c of cases) {
-      const cam = computeCamera3D(st, c.mode, c.w / c.h, camMode);
-      const heroX = st.player.x + st.player.width * 0.5;
-      const feet = projectPointToScreen(cam.viewProj, heroX, worldYFrom2D(st.player.y), 0, c.w, c.h, cam.proj[5]);
-      assert.equal(feet.visible, true, `${camMode} hero invisible on ${c.label}`);
-      const xFrac = feet.x / c.w;
-      const yFrac = feet.y / c.h;
-      assert.ok(
-        xFrac >= 0.06 && xFrac <= 0.55,
-        `${camMode} hero X=${xFrac.toFixed(3)} clipped on ${c.label}`,
-      );
-      assert.ok(
-        yFrac >= 0.15 && yFrac <= 0.94,
-        `${camMode} hero Y=${yFrac.toFixed(3)} out of bounds on ${c.label}`,
-      );
-    }
+  for (const c of cases) {
+    const cam = computeCamera3D(st, c.mode, c.w / c.h);
+    const heroX = st.player.x + st.player.width * 0.5;
+    const feet = projectPointToScreen(cam.viewProj, heroX, worldYFrom2D(st.player.y), 0, c.w, c.h, cam.proj[5]);
+    assert.equal(feet.visible, true, `lateral hero invisible on ${c.label}`);
+    const xFrac = feet.x / c.w;
+    const yFrac = feet.y / c.h;
+    assert.ok(
+      xFrac >= 0.06 && xFrac <= 0.45,
+      `lateral hero X=${xFrac.toFixed(3)} clipped on ${c.label}`,
+    );
+    assert.ok(
+      yFrac >= 0.15 && yFrac <= 0.94,
+      `lateral hero Y=${yFrac.toFixed(3)} out of bounds on ${c.label}`,
+    );
   }
 });
 

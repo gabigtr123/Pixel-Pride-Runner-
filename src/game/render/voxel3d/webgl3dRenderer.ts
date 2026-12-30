@@ -530,8 +530,8 @@ void main() {
   vec3 skyHorLin = toLinear(uSkyHorizon);
   vec3 celLin = toLinear(uCelestialColor);
 
-  // Calibrated to the -13 deg Diorama / -15 deg Chase camera pitch so zenith, aurora & sun shine right in frame!
-  float h = clamp(ray.y * 3.2 + 0.20, 0.0, 1.0);
+  // Calibrated to the level lateral 3D camera pitch (~-3.5 deg) so horizon, zenith, aurora & sun frame cleanly!
+  float h = clamp(ray.y * 3.0 + 0.08, 0.0, 1.0);
   vec3 col = mix(skyHorLin, skyMidLin, smoothstep(0.0, 0.45, h));
   col = mix(col, skyTopLin, smoothstep(0.38, 0.96, h));
 
@@ -553,20 +553,20 @@ void main() {
   }
 
   // Animated Aurora Borealis curtains framed cleanly across the visible upper sky
-  if (uAuroraAlpha > 0.02 && ray.y > 0.0) {
+  if (uAuroraAlpha > 0.02 && ray.y > 0.02) {
     float ax = ray.x * 2.8 + ray.z * 0.6;
     float wave1 = sin(ax * 2.6 + uElapsed * 0.48) * 0.032 + cos(ax * 5.2 - uElapsed * 0.25) * 0.014;
-    float band1 = exp(-pow((ray.y - 0.09 - wave1) * 16.0, 2.0));
+    float band1 = exp(-pow((ray.y - 0.14 - wave1) * 16.0, 2.0));
     float wave2 = cos(ax * 3.1 - uElapsed * 0.38) * 0.028;
-    float band2 = exp(-pow((ray.y - 0.14 - wave2) * 18.0, 2.0));
+    float band2 = exp(-pow((ray.y - 0.19 - wave2) * 18.0, 2.0));
     float curtain = 0.65 + 0.35 * sin(ax * 14.0 + uElapsed * 1.1);
     vec3 auroraCol = mix(vec3(0.08, 0.98, 0.62), vec3(0.56, 0.22, 1.0), clamp(band2 * 1.2, 0.0, 1.0));
     col += auroraCol * (band1 * 0.72 + band2 * 0.52) * curtain * uAuroraAlpha;
   }
 
   // Celestial disc (Sun / Sunset / Crescent Moon / Giant Neon Synthwave Striped Sun) framed in upper sky!
-  float celElev = uCelestialMode > 2.5 ? 0.075 : clamp(uSunDir.y * 0.15, 0.055, 0.135);
-  vec3 cDir = normalize(vec3(uSunDir.x * 0.52 + 0.28, celElev, -0.92));
+  float celElev = uCelestialMode > 2.5 ? 0.11 : clamp(uSunDir.y * 0.19, 0.10, 0.18);
+  vec3 cDir = normalize(vec3(uSunDir.x * 0.42 + 0.22, celElev, -0.92));
   float dotC = dot(ray, cDir);
   float halo = pow(max(0.0, dotC), 14.0) * 0.46 + pow(max(0.0, dotC), 64.0) * 0.44;
   col += celLin * halo;

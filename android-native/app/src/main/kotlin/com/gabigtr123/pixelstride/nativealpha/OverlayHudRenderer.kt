@@ -23,10 +23,25 @@ internal class OverlayHudRenderer(
     private val hudPauseRect = RectF()
     private val hudMuteRect = RectF()
     private val hudToggle3dRect = RectF()
-    private val hudCamera3dRect = RectF()
     private val hudLeftPadRect = RectF()
     private val hudRightPadRect = RectF()
     private val hudDashPadRect = RectF()
+    private val hudPauseHitRect = RectF()
+    private val hudMuteHitRect = RectF()
+    private val hudToggle3dHitRect = RectF()
+    private val hudDashHitRect = RectF()
+
+    private val hudPauseButton = HitButton(UiAction.TOGGLE_PAUSE, hudPauseHitRect, contentDescription = "Pause game")
+    private val hudMuteButtonOn = HitButton(UiAction.TOGGLE_MUTE, hudMuteHitRect, contentDescription = "Unmute audio")
+    private val hudMuteButtonOff = HitButton(UiAction.TOGGLE_MUTE, hudMuteHitRect, contentDescription = "Mute audio")
+    private val hudToggle3dButton2D = HitButton(UiAction.TOGGLE_3D, hudToggle3dHitRect, contentDescription = "Switch to 3D mode beta")
+    private val hudToggle3dButton3D = HitButton(UiAction.TOGGLE_3D, hudToggle3dHitRect, contentDescription = "Switch to 2D mode")
+    private val hudDashButtonReady = HitButton(UiAction.DASH_BTN, hudDashHitRect, contentDescription = "Air dash, ready")
+    private val hudDashButtonCooling = HitButton(UiAction.DASH_BTN, hudDashHitRect, contentDescription = "Air dash, recharging")
+    private var hudPadsLang: AppLang? = null
+    private var hudPadsLeftHanded: Boolean? = null
+    private var hudDuckButton: HitButton? = null
+    private var hudJumpButton: HitButton? = null
 
     companion object {
         private val HERO_ACTIONS = arrayOf(
@@ -571,34 +586,25 @@ internal class OverlayHudRenderer(
         val leftX = frame.leftX
         val displayPaint = ui.displayPaint
 
-        // Section -1: 3D Voxel Mode (Beta) + Camera Angle Selector
+        // Section -1: 3D Voxel Mode (Beta)
         var curY = topY + 54f * dp
         displayPaint.textAlign = Paint.Align.LEFT
         displayPaint.textSize = 8.2f * dp
         displayPaint.color = 0xFF78FAFF.toInt()
         c.drawText(if (lang == AppLang.RO) "MOD 3D VOXEL (BETA)" else "3D VOXEL MODE (BETA)", leftX, curY, displayPaint)
         curY += 7f * dp
-        val mode3dGap = 6f * dp
-        val toggle3dW = (innerW - mode3dGap) * 0.52f
-        val cam3dW = innerW - mode3dGap - toggle3dW
-        val toggle3dRect = RectF(leftX, curY, leftX + toggle3dW, curY + 30f * dp)
-        val toggle3dLabel = if (engine.render3D) "3D ON" else "3D BETA"
+        val toggle3dRect = RectF(leftX, curY, leftX + innerW, curY + 30f * dp)
+        val toggle3dLabel = if (engine.render3D) {
+            if (lang == AppLang.RO) "MOD 3D ACTIVAT (LATERAL)" else "3D MODE ON (SIDE VIEW)"
+        } else {
+            if (lang == AppLang.RO) "ACTIVEAZA MOD 3D (BETA)" else "ENABLE 3D MODE (BETA)"
+        }
         ui.drawModePill(c, toggle3dRect, toggle3dLabel, engine.render3D, dp, icon = PixelSprites.UiIcon.STAR, accentColor = 0xFF58F0FF.toInt())
         ui.buttons.add(
             HitButton(
                 action = UiAction.TOGGLE_3D,
                 rect = ui.expandHitRect(toggle3dRect, 38f * dp, maxPadX = 2.5f * dp, maxPadY = 3f * dp),
                 contentDescription = if (engine.render3D) "3D Voxel Mode enabled, tap for 2D" else "Enable 3D Voxel Mode Beta",
-            ),
-        )
-        val cam3dRect = RectF(toggle3dRect.right + mode3dGap, curY, leftX + innerW, curY + 30f * dp)
-        val camLabel = "CAM: ${engine.camera3D.label}"
-        ui.drawModePill(c, cam3dRect, camLabel, engine.render3D, dp, accentColor = 0xFFE878FF.toInt())
-        ui.buttons.add(
-            HitButton(
-                action = UiAction.CYCLE_CAMERA_3D,
-                rect = ui.expandHitRect(cam3dRect, 38f * dp, maxPadX = 2.5f * dp, maxPadY = 3f * dp),
-                contentDescription = "3D Camera mode ${engine.camera3D.label}",
             ),
         )
 
@@ -756,8 +762,9 @@ internal class OverlayHudRenderer(
         }
 
         // Status line
-        val status = engine.weatherStatusMsg ?: if (engine.weatherSource == WeatherSource.LIVE && engine.liveWeather != null) {
-            "${engine.liveLocationName}: ${engine.liveWeather!!.label} ${engine.liveTemperatureC ?: ""}C"
+        val liveWx = engine.liveWeather
+        val status = engine.weatherStatusMsg ?: if (engine.weatherSource == WeatherSource.LIVE && liveWx != null) {
+            "${engine.liveLocationName}: ${liveWx.label} ${engine.liveTemperatureC ?: ""}C"
         } else {
             "Tap GPS or pick a city for real-time weather!"
         }
@@ -1038,7 +1045,9 @@ internal class OverlayHudRenderer(
             val cbY = hudRightNextY
             hudRect.set(cbX, cbY, cbX + cbW, cbY + cbH)
             ui.drawBorderedRect(c, hudRect, 0xE0141830.toInt(), 0xFFFFE05C.toInt(), 2f * dp)
-            val fillFrac = (engine.comboTimer / 3.2f).coerceIn(0f, 1f)
+            val maxComboDur = GameEngine.COMBO_DURATION +
+                if (engine.hasRelic(RelicId.COMBO_KEEPER)) GameEngine.COMBO_KEEPER_BONUS_SEC else 0f
+            val fillFrac = (engine.comboTimer / maxComboDur).coerceIn(0f, 1f)
             paint.color = 0xFF0A0C18.toInt()
             c.drawRect(cbX + 3f * dp, cbY + cbH - 6f * dp, cbX + cbW - 3f * dp, cbY + cbH - 2.5f * dp, paint)
             paint.color = 0xFFFFB838.toInt()
@@ -1258,32 +1267,8 @@ internal class OverlayHudRenderer(
             dp,
             textColor = if (engine.render3D) 0xFF78FAFF.toInt() else 0xFFFFE05C.toInt(),
         )
-        ui.buttons.add(
-            HitButton(
-                action = UiAction.TOGGLE_3D,
-                rect = ui.expandHitRect(toggle3dHudRect, 44f * dp, maxPadX = 3f * dp, maxPadY = 4f * dp),
-                contentDescription = if (engine.render3D) "Switch to 2D mode" else "Switch to 3D mode beta",
-            ),
-        )
-        if (engine.render3D) {
-            val cam3dHudRect = hudCamera3dRect.apply { set(hudRight - 86f * dp, topSafe + 42f * dp, hudRight, topSafe + 70f * dp) }
-            val camLabel = if (engine.camera3D == Camera3DMode.CHASE) "CHASE" else "DIORAMA"
-            ui.drawPixelButtonSecondary(
-                c,
-                cam3dHudRect,
-                camLabel,
-                6.8f * dp,
-                dp,
-                textColor = 0xFFF5B8FF.toInt(),
-            )
-            ui.buttons.add(
-                HitButton(
-                    action = UiAction.CYCLE_CAMERA_3D,
-                    rect = ui.expandHitRect(cam3dHudRect, 42f * dp, maxPadX = 3f * dp, maxPadY = 4f * dp),
-                    contentDescription = "Switch 3D camera, currently ${engine.camera3D.label}",
-                ),
-            )
-        }
+        ui.expandHitRectInto(toggle3dHudRect, hudToggle3dHitRect, 44f * dp, maxPadX = 3f * dp, maxPadY = 4f * dp)
+        ui.buttons.add(if (engine.render3D) hudToggle3dButton3D else hudToggle3dButton2D)
         ui.drawPixelButtonSecondary(c, pauseRect, "", 11f * dp, dp, icon = PixelSprites.UiIcon.PAUSE)
         ui.drawPixelButtonSecondary(
             c,
@@ -1293,20 +1278,10 @@ internal class OverlayHudRenderer(
             dp,
             icon = if (muted) PixelSprites.UiIcon.SOUND_OFF else PixelSprites.UiIcon.SOUND_ON,
         )
-        ui.buttons.add(
-            HitButton(
-                action = UiAction.TOGGLE_PAUSE,
-                rect = ui.expandHitRect(pauseRect, 44f * dp, maxPadX = 3f * dp, maxPadY = 4f * dp),
-                contentDescription = "Pause game",
-            ),
-        )
-        ui.buttons.add(
-            HitButton(
-                action = UiAction.TOGGLE_MUTE,
-                rect = ui.expandHitRect(muteRect, 44f * dp, maxPadX = 3f * dp, maxPadY = 4f * dp),
-                contentDescription = if (muted) "Unmute audio" else "Mute audio",
-            ),
-        )
+        ui.expandHitRectInto(pauseRect, hudPauseHitRect, 44f * dp, maxPadX = 3f * dp, maxPadY = 4f * dp)
+        ui.expandHitRectInto(muteRect, hudMuteHitRect, 44f * dp, maxPadX = 3f * dp, maxPadY = 4f * dp)
+        ui.buttons.add(hudPauseButton)
+        ui.buttons.add(if (muted) hudMuteButtonOn else hudMuteButtonOff)
 
         // Bottom touch pads (hidden when user toggles BTNS OFF; compact & translucent via direct paint alpha, zero saveLayerAlpha!)
         if (showTouchButtons) {
@@ -1326,8 +1301,14 @@ internal class OverlayHudRenderer(
             val jumpLabel = Strings.jumpBtn(lang)
             ui.drawPixelButtonSecondary(c, duckRect, duckLabel, btnTextSz, dp, alpha = padAlpha)
             ui.drawPixelButtonPrimary(c, jumpRect, jumpLabel, btnTextSz + 0.5f * dp, dp, alpha = padAlpha)
-            ui.buttons.add(HitButton(UiAction.DUCK_BTN, duckRect, contentDescription = duckLabel))
-            ui.buttons.add(HitButton(UiAction.JUMP_BTN, jumpRect, contentDescription = jumpLabel))
+            if (hudPadsLang != lang || hudPadsLeftHanded != leftHanded || hudDuckButton == null || hudJumpButton == null) {
+                hudPadsLang = lang
+                hudPadsLeftHanded = leftHanded
+                hudDuckButton = HitButton(UiAction.DUCK_BTN, duckRect, contentDescription = duckLabel)
+                hudJumpButton = HitButton(UiAction.JUMP_BTN, jumpRect, contentDescription = jumpLabel)
+            }
+            ui.buttons.add(hudDuckButton!!)
+            ui.buttons.add(hudJumpButton!!)
 
             // Compact translucent DASH button above JUMP (obeying leftHanded & clear of bottom system gestures!)
             val dashBtnW = (if (isLandscape) 80f else 94f) * dp
@@ -1358,13 +1339,8 @@ internal class OverlayHudRenderer(
                 paint.color = ui.withAlpha(0xFF58E8FF.toInt(), dashBtnAlpha)
                 c.drawRect(barL, barT, barL + (barR - barL) * dashFill, barB, paint)
             }
-            ui.buttons.add(
-                HitButton(
-                    action = UiAction.DASH_BTN,
-                    rect = ui.expandHitRect(dashBtnRect, 44f * dp, maxPadX = 2f * dp, maxPadY = 3f * dp),
-                    contentDescription = if (dashReady) "Air dash, ready" else "Air dash, recharging",
-                ),
-            )
+            ui.expandHitRectInto(dashBtnRect, hudDashHitRect, 44f * dp, maxPadX = 2f * dp, maxPadY = 3f * dp)
+            ui.buttons.add(if (dashReady) hudDashButtonReady else hudDashButtonCooling)
         }
     }
 

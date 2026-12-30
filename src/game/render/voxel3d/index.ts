@@ -9,12 +9,12 @@ import {
   WINTER_BIOME_PALETTE,
 } from '../../weather';
 import { sharedBiomeTransition, type VisualBackdropId } from '../biomeTransition';
-import { computeCamera3D, type Camera3DFrame, type Camera3DMode } from './math3d';
+import { computeCamera3D, type Camera3DFrame } from './math3d';
 import { render3DScreenOverlay, renderBatchCanvas2DFallback } from './overlay3dRenderer';
 import { buildScene3D } from './scene3dBuilder';
 import { VoxelSceneBatch, WebGL3DRenderer } from './webgl3dRenderer';
 
-export type { Camera3DFrame, Camera3DMode } from './math3d';
+export type { Camera3DFrame } from './math3d';
 export { computeCamera3D, projectPointToScreen, worldYFrom2D } from './math3d';
 export { buildVoxelSpriteModel, computePixelDepthMap } from './voxelizer';
 export {
@@ -39,8 +39,8 @@ export interface Render3DResult {
 }
 
 /**
- * Top-level entry point for Pixel Stride 3D Mode (Beta).
- * Renders the complete 3D Voxel Diorama via hardware WebGL2 (with 2048x2048 texel-snapped PCF shadows,
+ * Top-level entry point for Pixel Stride 3D Mode (Beta — Lateral Side View).
+ * Renders the complete 3D Voxel world via hardware WebGL2 (with 2048x2048 texel-snapped PCF shadows,
  * linear lighting, HDR bloom, subtle tilt-shift DoF & ACES Filmic tonemapping) and composites crisp
  * DPR-scaled 3D-projected overlays onto the 2D overlay canvas.
  */
@@ -52,7 +52,6 @@ export function renderGameWorld3D(
   env: RenderEnvironment | undefined,
   viewportW: number,
   viewportH: number,
-  cameraMode: Camera3DMode = 'diorama',
   dpr = 1,
 ): Render3DResult {
   const christmasTheme = Boolean(env?.christmasTheme ?? state.christmasTheme);
@@ -94,7 +93,7 @@ export function renderGameWorld3D(
 
   const nightFactor = typeof env?.nightFactor === 'number' ? env.nightFactor : 0;
   const aspect = viewportW > 0 && viewportH > 0 ? viewportW / viewportH : 16 / 9;
-  const camera = computeCamera3D(state, mode, aspect, cameraMode);
+  const camera = computeCamera3D(state, mode, aspect);
 
   const sky = buildScene3D(sharedBatch, state, transition.palette, {
     winterTheme,

@@ -15,7 +15,6 @@ enum class UiAction {
     SELECT_HERO_ASTRO,
     SELECT_HERO_CUSTOM,
     OPEN_SHOP,
-    OPEN_CREATOR,
     OPEN_DAILY,
     OPEN_TROPHY,
     OPEN_WEATHER,
@@ -55,14 +54,12 @@ enum class UiAction {
     SELECT_MODE_DAILY,
     SELECT_MODE_HARDCORE,
     SELECT_MODE_BOSS_RUSH,
-    TOGGLE_WINTER_THEME,
     SET_THEME_CLASSIC,
     SET_THEME_WINTER,
     SET_THEME_CHRISTMAS,
     SET_THEME_NEON,
     SET_THEME_PLASTIC,
     TOGGLE_3D,
-    CYCLE_CAMERA_3D,
     TOGGLE_PAUSE,
     TOGGLE_MUTE,
     TOGGLE_MUSIC,
@@ -169,16 +166,25 @@ internal class PixelUiToolkit(
         return (total - safeStart - safeEnd - pad).coerceIn(minSpan, maxSpan)
     }
 
-    fun expandHitRect(
+    fun expandHitRectInto(
         r: RectF,
+        out: RectF,
         minSize: Float,
         maxPadX: Float = Float.MAX_VALUE,
         maxPadY: Float = Float.MAX_VALUE,
     ): RectF {
         val padX = ((minSize - r.width()) / 2f).coerceIn(0f, maxPadX)
         val padY = ((minSize - r.height()) / 2f).coerceIn(0f, maxPadY)
-        return RectF(r.left - padX, r.top - padY, r.right + padX, r.bottom + padY)
+        out.set(r.left - padX, r.top - padY, r.right + padX, r.bottom + padY)
+        return out
     }
+
+    fun expandHitRect(
+        r: RectF,
+        minSize: Float,
+        maxPadX: Float = Float.MAX_VALUE,
+        maxPadY: Float = Float.MAX_VALUE,
+    ): RectF = expandHitRectInto(r, RectF(), minSize, maxPadX, maxPadY)
 
     fun withAlpha(color: Int, alpha: Int): Int {
         if (alpha >= 255) return color

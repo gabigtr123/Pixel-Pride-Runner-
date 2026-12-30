@@ -52,7 +52,6 @@ interface TitleOverlayProps {
   odysseyTotalStars: number;
   weatherLabel: string;
   render3D: boolean;
-  camera3D: 'diorama' | 'chase';
   gameMode: GameMode;
   onSelectCharacter: (id: CharacterId) => void;
   onBuyHero: (id: CharacterId) => void;
@@ -67,7 +66,6 @@ interface TitleOverlayProps {
   onOpenCreator: () => void;
   onOpenWeather: () => void;
   onToggle3D: () => void;
-  onCycleCamera3D: () => void;
   onStart: () => void;
   onToggleMute: () => void;
 }
@@ -91,7 +89,6 @@ export function TitleOverlay({
   odysseyTotalStars,
   weatherLabel,
   render3D,
-  camera3D,
   gameMode,
   onSelectCharacter,
   onBuyHero,
@@ -106,7 +103,6 @@ export function TitleOverlay({
   onOpenCreator,
   onOpenWeather,
   onToggle3D,
-  onCycleCamera3D,
   onStart,
   onToggleMute,
 }: TitleOverlayProps) {
@@ -119,6 +115,20 @@ export function TitleOverlay({
   useEffect(() => {
     setSpotlightId(characterId);
   }, [characterId]);
+
+  useEffect(() => {
+    if (!modeMenuOpen && !challengeOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setModeMenuOpen(false);
+        setChallengeOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [modeMenuOpen, challengeOpen]);
 
   const isPortrait = orientation === 'portrait';
   const customSprite = buildCustomSpriteSet(customCharacter);
@@ -247,8 +257,8 @@ export function TitleOverlay({
                 e.currentTarget.blur();
                 onToggle3D();
               }}
-              title="Toggle 3D Voxel Mode (Key 3)"
-              aria-label={render3D ? 'Switch to 2D Pixel Mode (Key 3)' : 'Enable 3D Voxel Mode Beta (Key 3)'}
+              title="Toggle 3D Mode (Key 3)"
+              aria-label={render3D ? 'Switch to 2D Pixel Mode (Key 3)' : 'Enable 3D Mode Beta (Key 3)'}
               className={`v8-pill h-9 px-2.5 rounded-full flex items-center gap-1.5 cursor-pointer transition-all ${
                 render3D
                   ? 'border-[#58F0FF] bg-cyan-500/30 shadow-[0_0_16px_rgba(88,240,255,0.45)]'
@@ -266,25 +276,6 @@ export function TitleOverlay({
                 {render3D ? '3D ON' : '3D BETA'}
               </span>
             </button>
-
-            {render3D && (
-              <button
-                type="button"
-                data-testid="top-3d-camera"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onCycleCamera3D();
-                }}
-                title="Switch 3D Camera Angle (Key C)"
-                aria-label={`Switch 3D camera angle, currently ${camera3D}`}
-                className="v8-pill flex h-9 px-2.5 rounded-full items-center gap-1 cursor-pointer border-fuchsia-300/50 bg-fuchsia-500/20"
-              >
-                <span className="font-pixel-display text-[8px] text-fuchsia-100 whitespace-nowrap">
-                  <span className="hidden sm:inline">CAM · </span>
-                  {camera3D === 'chase' ? 'CHASE' : 'DIORAMA'}
-                </span>
-              </button>
-            )}
           </div>
 
           {/* Right Perimeter: Jukebox + Mute */}
@@ -334,7 +325,7 @@ export function TitleOverlay({
           </div>
           <div className="flex items-center gap-2 text-[10px] px-2.5 py-0.5 rounded-full bg-slate-950/35 backdrop-blur-sm border border-white/10">
             <span className="font-pixel-display text-[8px] text-[#FFE05C] tracking-widest pixel-text-shadow">
-              {render3D ? '3D VOXEL BETA' : 'v8.7 BETA'}
+              {render3D ? '3D MODE BETA' : 'v8.7 BETA'}
             </span>
             <span className="text-white/35" aria-hidden="true">
               •

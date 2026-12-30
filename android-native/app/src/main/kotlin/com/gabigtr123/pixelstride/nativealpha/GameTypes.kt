@@ -51,11 +51,6 @@ enum class ThemeMode(val label: String) {
     PLASTIC("BRICK"),
 }
 
-enum class Camera3DMode(val label: String) {
-    DIORAMA("DIORAMA"),
-    CHASE("CHASE"),
-}
-
 enum class WeatherCondition(val label: String, val badge: String) {
     CLEAR("CLEAR", "SUN"),
     RAIN("RAIN", "RAIN"),
@@ -71,12 +66,6 @@ enum class SurfaceType(val accelRate: Float, val slideSpeedMult: Float, val land
     ICE(3.8f, 1.24f, 0.95f),
     SNOW(9.5f, 0.96f, 0.65f),
     RAIL(16f, 1.15f, 0.85f),
-}
-
-enum class CommandHubTab(val label: String) {
-    PLAY("PLAY"),
-    HEROES("HEROES & GEAR"),
-    WEATHER("WORLD & WEATHER"),
 }
 
 data class ClothNode(
@@ -194,27 +183,48 @@ enum class MusicTrack(val label: String) {
 
 enum class CelestialType { SUN, SUNSET, MOON, DAWN }
 
+interface BiomePaletteSpec {
+    val skyTop: Int
+    val skyMid: Int
+    val skyHorizon: Int
+    val celestialType: CelestialType
+    val celestialColor: Int
+    val starAlpha: Float
+    val cloudMain: Int
+    val cloudShadow: Int
+    val farMountain: Int
+    val nearHill: Int
+    val ruinColor: Int
+    val ruinHighlight: Int
+    val grassTop: Int
+    val grassTrim: Int
+    val dirtMain: Int
+    val dirtDark: Int
+    val dirtAccent: Int
+    val weather: String?
+}
+
 data class BiomePalette(
     val name: String,
-    val skyTop: Int,
-    val skyMid: Int,
-    val skyHorizon: Int,
-    val celestialType: CelestialType,
-    val celestialColor: Int,
-    val starAlpha: Float,
-    val cloudMain: Int,
-    val cloudShadow: Int,
-    val farMountain: Int,
-    val nearHill: Int,
-    val ruinColor: Int,
-    val ruinHighlight: Int,
-    val grassTop: Int,
-    val grassTrim: Int,
-    val dirtMain: Int,
-    val dirtDark: Int,
-    val dirtAccent: Int,
-    val weather: String? = null,
-)
+    override val skyTop: Int,
+    override val skyMid: Int,
+    override val skyHorizon: Int,
+    override val celestialType: CelestialType,
+    override val celestialColor: Int,
+    override val starAlpha: Float,
+    override val cloudMain: Int,
+    override val cloudShadow: Int,
+    override val farMountain: Int,
+    override val nearHill: Int,
+    override val ruinColor: Int,
+    override val ruinHighlight: Int,
+    override val grassTop: Int,
+    override val grassTrim: Int,
+    override val dirtMain: Int,
+    override val dirtDark: Int,
+    override val dirtAccent: Int,
+    override val weather: String? = null,
+) : BiomePaletteSpec
 
 val WINTER_BIOME_PALETTE = BiomePalette(
     name = "WINTER WONDERLAND",

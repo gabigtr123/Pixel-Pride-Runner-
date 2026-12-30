@@ -11,7 +11,7 @@
     padding: 0;
     overflow: hidden;
     overscroll-behavior: none;
-    background-color: #0b0f22;
+    background-color: #111324;
     font-family: 'Silkscreen', monospace;
     -webkit-font-smoothing: none;
     -webkit-touch-callout: none;
@@ -58,12 +58,6 @@
 .font-pixel-ui {
   font-family: 'Silkscreen', monospace;
   font-variant-numeric: tabular-nums;
-}
-
-.pixel-canvas {
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
-  touch-action: none;
 }
 
 /* Android 17 edge-to-edge safe-area insets (camera cutouts, status bar, gesture nav) */

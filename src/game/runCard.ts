@@ -1,5 +1,6 @@
 import { BIOMES, LEVEL_NAMES } from './constants';
 import { buildCustomSpriteSet } from './creator';
+import { getLocalDateKey } from './daily';
 import { getRelicDef } from './relics';
 import {
   CHARACTER_SPRITES,
@@ -16,7 +17,6 @@ import {
   PET_PHOENIX_SPRITE,
   PET_REINDEER_PALETTE,
   PET_REINDEER_SPRITE,
-  type CharacterSpriteSet,
 } from './sprites';
 import {
   CHRISTMAS_BIOME_PALETTE,
@@ -384,13 +384,12 @@ export function renderRunCardToCanvas(
   ctx.fillRect(W / 2 - 84, groundTop - 160, 168, 160);
 
   // Draw Hero Sprite at 7x crisp pixel scale + Wardrobe!
-  const spriteTable = CHARACTER_SPRITES as Record<string, CharacterSpriteSet>;
   const spriteSet =
-    characterId === 'custom' && customCharacter
-      ? buildCustomSpriteSet(customCharacter)
-      : characterId === 'custom'
-        ? CHARACTER_SPRITES.stride
-        : (spriteTable[characterId] ?? CHARACTER_SPRITES.stride);
+    characterId === 'custom'
+      ? customCharacter
+        ? buildCustomSpriteSet(customCharacter)
+        : CHARACTER_SPRITES.stride
+      : (CHARACTER_SPRITES[characterId] ?? CHARACTER_SPRITES.stride);
   const heroGrid = spriteSet.frames.run[0];
   const heroScale = 7;
   const heroW = heroGrid[0].length;
@@ -606,6 +605,7 @@ export function renderRunCardToCanvas(
     let bx = 122;
     for (let i = 0; i < visible.length; i++) {
       const def = getRelicDef(visible[i]);
+      if (!def) continue;
       const pillW = 76;
       ctx.fillStyle = '#141B38';
       ctx.fillRect(bx, badgeY, pillW, badgeH);
@@ -644,9 +644,7 @@ export function renderRunCardToCanvas(
   }
 
   // 8. Trading Card Footer (non-overlapping left/right columns with maxWidth caps)
-  const now = new Date();
-  const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  const dateStr = data.dateLabel ?? localDate;
+  const dateStr = data.dateLabel ?? getLocalDateKey();
   ctx.font = '8px "Press Start 2P", monospace';
   ctx.textAlign = 'left';
   ctx.fillStyle = '#8898C8';
@@ -688,25 +686,33 @@ export function extractPngBase64(dataUrl: string): string {
   return dataUrl.startsWith(prefix) ? dataUrl.slice(prefix.length) : dataUrl;
 }
 
-export function runCardCanvasToBase64(canvas: HTMLCanvasElement): string {
-  return extractPngBase64(canvas.toDataURL('image/png'));
-}
-
 export function runCardCanvasToBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
   return new Promise((resolve) => {
-    canvas.toBlob((blob) => resolve(blob), 'image/png');
+    try {
+      if (typeof canvas.toBlob !== 'function') {
+        resolve(null);
+        return;
+      }
+      canvas.toBlob((blob) => resolve(blob), 'image/png');
+    } catch {
+      resolve(null);
+    }
   });
 }
 
 function triggerBrowserDownload(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  try {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    // Ignore download failures in restricted browser environments
+  }
 }
 
 function isShareCanceledError(err: unknown): boolean {

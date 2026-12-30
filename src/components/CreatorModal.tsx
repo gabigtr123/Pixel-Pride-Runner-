@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   EMOTE_OPTIONS,
   HAIR_OPTIONS,
@@ -14,6 +14,7 @@ import {
 import { getHeroPrice, isHeroUnlocked, type ShopState } from '../game/shop';
 import type { CharacterGender, CustomCharacterConfig } from '../game/types';
 import { CharacterPreviewIcon } from './PixelIcons';
+import { useDialogFocus } from './useDialogFocus';
 
 interface CreatorModalProps {
   open: boolean;
@@ -99,6 +100,8 @@ export function CreatorModal({
   onClose,
 }: CreatorModalProps) {
   const [lockedHint, setLockedHint] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(open, dialogRef, onClose);
 
   if (!open) return null;
 
@@ -131,7 +134,9 @@ export function CreatorModal({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center modal-safe-area bg-[#0B0D1A]/75"
+      ref={dialogRef}
+      tabIndex={-1}
+      className="fixed inset-0 z-[60] flex items-center justify-center modal-safe-area bg-[#0B0D1A]/75 outline-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="creator-modal-title"

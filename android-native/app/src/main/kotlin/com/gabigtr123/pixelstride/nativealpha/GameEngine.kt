@@ -4,7 +4,6 @@ import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
-import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -264,7 +263,6 @@ class GameEngine(private val feedback: EngineFeedback) {
     val plasticTheme: Boolean
         get() = themeMode == ThemeMode.PLASTIC
     var render3D: Boolean = false
-    var camera3D: Camera3DMode = Camera3DMode.DIORAMA
 
     private fun themeDefaultZoneIndex(mode: ThemeMode): Int = when (mode) {
         ThemeMode.NEON -> 6
@@ -447,9 +445,10 @@ class GameEngine(private val feedback: EngineFeedback) {
         val comboMult = 1f + (combo - 1) * 0.15f
         val glassCannonMult = if (hasRelic(RelicId.GLASS_CANNON)) 1.50f else 1f
         val flowMult = if (flowOverdriveTimer > 0f) FLOW_OVERDRIVE_SCORE_MULT else 1f
+        val remixMult = if (odysseyStage > 0 && odysseyRemix) 1.50f else 1f
         return (if (doubleScoreTimer > 0f) 2f else 1f) *
             (if (mode == GameMode.HARDCORE) 2f else 1f) *
-            owlMult * gadgetScoreMult * comboMult * glassCannonMult * flowMult
+            owlMult * gadgetScoreMult * comboMult * glassCannonMult * flowMult * remixMult
     }
 
     fun addFlow(amount: Float) {
@@ -692,6 +691,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         ghostSampleTimer = 0f
         ghostLastSampleDist = 0f
 
+        val overrideSeed = loadout.seedOverride?.takeIf { it != 0 }
         runRng = when {
             odysseySpec != null -> {
                 val seed = odysseySpec.seed + (if (remix) 10000 else 0)
@@ -701,6 +701,10 @@ class GameEngine(private val feedback: EngineFeedback) {
             challenge != null -> {
                 runSeed = challenge.seed
                 Random(challenge.seed.toLong() and 0xFFFFFFFFL)
+            }
+            overrideSeed != null -> {
+                runSeed = overrideSeed
+                Random(overrideSeed.toLong() and 0xFFFFFFFFL)
             }
             mode == GameMode.DAILY -> {
                 val dateStr = LocalDate.now().toString()
@@ -1107,7 +1111,13 @@ class GameEngine(private val feedback: EngineFeedback) {
         hazards.clear()
         collectibles.clear()
         bossProjectiles.clear()
+        for (i in particles.indices) {
+            if (particlePool.size < MAX_PARTICLES) particlePool.add(particles[i])
+        }
         particles.clear()
+        for (i in floatingTexts.indices) {
+            if (floatingTextPool.size < MAX_FLOATING_TEXTS) floatingTextPool.add(floatingTexts[i])
+        }
         floatingTexts.clear()
         particleEvictIdx = 0
         floatingTextEvictIdx = 0
@@ -1244,6 +1254,10 @@ class GameEngine(private val feedback: EngineFeedback) {
         if (phase == GamePhase.TITLE || phase == GamePhase.WEATHER || phase == GamePhase.SHOP || phase == GamePhase.CREATOR || phase == GamePhase.DAILY || phase == GamePhase.TROPHY || phase == GamePhase.WORLD_MAP) {
             screenShake = 0f
             elapsed += dt
+            if (emoteTimer > 0f) {
+                emoteTimer = max(0f, emoteTimer - dt)
+                if (emoteTimer <= 0f) activeEmote = null
+            }
             effectiveScrollSpeed = TITLE_SCROLL_SPEED
             scrollX += TITLE_SCROLL_SPEED * dt
             weatherEngine.step(
@@ -2447,14 +2461,14 @@ class GameEngine(private val feedback: EngineFeedback) {
 
         val pb = ghostPlayback
         if (pb != null) {
-            val sample = pb.advanceTo(elapsed)
-            ghostSplitMeters = distance - sample.distanceMeters
+            pb.advanceInPlace(elapsed)
+            ghostSplitMeters = distance - pb.distanceMeters
             ghostScreenX = playerX - ghostSplitMeters * PIXELS_PER_METER
-            ghostFeetY = groundY - sample.heightAboveGroundPx
-            ghostDucking = sample.ducking
-            ghostSpecial = sample.special
-            ghostVisible = !sample.finished && ghostScreenX in -40f..(worldWidth + 40f)
-            if (sample.finished && distance > pb.ghost.finalDistance) {
+            ghostFeetY = groundY - pb.heightAboveGroundPx
+            ghostDucking = pb.ducking
+            ghostSpecial = pb.special
+            ghostVisible = !pb.finished && ghostScreenX in -40f..(worldWidth + 40f)
+            if (pb.finished && distance > pb.ghost.finalDistance) {
                 ghostBeaten = true
             }
         } else {
@@ -3062,29 +3076,32 @@ class GameEngine(private val feedback: EngineFeedback) {
         val boss = activeBoss ?: return
         if (boss.hurtFlash > 0f) boss.hurtFlash = max(0f, boss.hurtFlash - dt)
 
-        // Omega Eclipse 3-phase transitions (Phase 1: HP 6..8, Phase 2: HP 3..5, Phase 3: HP 1..2)
-        if (boss.kind == BossKind.OMEGA_ECLIPSE) {
+        fun applyOmegaPhaseTransitionIfNeeded() {
             val targetPhase = when {
                 boss.hp >= 6 -> 1
                 boss.hp >= 3 -> 2
                 else -> 3
             }
-            if (targetPhase != boss.omegaPhase) {
-                boss.omegaPhase = targetPhase
-                screenShake = max(screenShake, 7f)
-                bannerText = "OMEGA PHASE $targetPhase!"
-                bannerTimer = 2.0f
-                bannerColor = 0xFFFF58D8.toInt()
-                addFloatingText(boss.x, boss.y - 18f, "PHASE $targetPhase!", 0xFFFF58D8.toInt(), 1.4f)
-                if (targetPhase == 2) {
-                    spawnOmegaCrumblingArena()
-                } else if (targetPhase == 3) {
-                    boss.enraged = true
-                    windDirection = -1
-                    windTelegraphTimer = WIND_TELEGRAPH_SECONDS
-                }
-                feedback.onOmegaPhaseChange(targetPhase)
+            if (targetPhase == boss.omegaPhase) return
+            boss.omegaPhase = targetPhase
+            screenShake = max(screenShake, 7f)
+            bannerText = "OMEGA PHASE $targetPhase!"
+            bannerTimer = 2.0f
+            bannerColor = 0xFFFF58D8.toInt()
+            addFloatingText(boss.x, boss.y - 18f, "PHASE $targetPhase!", 0xFFFF58D8.toInt(), 1.4f)
+            if (targetPhase == 2) {
+                spawnOmegaCrumblingArena()
+            } else if (targetPhase == 3) {
+                boss.enraged = true
+                windDirection = -1
+                windTelegraphTimer = WIND_TELEGRAPH_SECONDS
             }
+            feedback.onOmegaPhaseChange(targetPhase)
+        }
+
+        // Omega Eclipse 3-phase transitions (Phase 1: HP 6..8, Phase 2: HP 3..5, Phase 3: HP 1..2)
+        if (boss.kind == BossKind.OMEGA_ECLIPSE) {
+            applyOmegaPhaseTransitionIfNeeded()
         } else if (!boss.enraged && boss.hp <= boss.maxHp / 2) {
             // Standard Boss Enraged at <= 50% HP: faster charge + fires telegraphed pixel energy orbs!
             boss.enraged = true
@@ -3348,20 +3365,7 @@ class GameEngine(private val feedback: EngineFeedback) {
                     feedback.onBossKo()
                 } else {
                     if (boss.kind == BossKind.OMEGA_ECLIPSE) {
-                        val newPhase = when {
-                            boss.hp >= 6 -> 1
-                            boss.hp >= 3 -> 2
-                            else -> 3
-                        }
-                        if (newPhase != boss.omegaPhase) {
-                            boss.omegaPhase = newPhase
-                            if (newPhase == 2) spawnOmegaCrumblingArena()
-                            if (newPhase == 3) boss.enraged = true
-                            bannerText = "OMEGA PHASE $newPhase!"
-                            bannerTimer = 2.0f
-                            bannerColor = 0xFFFF58D8.toInt()
-                            feedback.onOmegaPhaseChange(newPhase)
-                        }
+                        applyOmegaPhaseTransitionIfNeeded()
                     }
                     val hitLabel = if (bossDamage >= 2) "CRIT HIT! -$bossDamage" else "BOSS HIT!"
                     addFloatingText(boss.x, boss.y - 12f, hitLabel, if (bossDamage >= 2) 0xFFFFB848.toInt() else 0xFF78E8FF.toInt())
@@ -3706,8 +3710,8 @@ class GameEngine(private val feedback: EngineFeedback) {
                 if (i != lastIdx) {
                     particles[i] = particles[lastIdx]
                 }
-                val removed = particles.removeAt(lastIdx)
-                if (particlePool.size < MAX_PARTICLES) particlePool.add(removed)
+                particles.removeAt(lastIdx)
+                if (particlePool.size < MAX_PARTICLES) particlePool.add(p)
                 continue
             }
             p.vy += 320f * dt
@@ -3727,8 +3731,8 @@ class GameEngine(private val feedback: EngineFeedback) {
                 if (i != lastIdx) {
                     floatingTexts[i] = floatingTexts[lastIdx]
                 }
-                val removed = floatingTexts.removeAt(lastIdx)
-                if (floatingTextPool.size < MAX_FLOATING_TEXTS) floatingTextPool.add(removed)
+                floatingTexts.removeAt(lastIdx)
+                if (floatingTextPool.size < MAX_FLOATING_TEXTS) floatingTextPool.add(ft)
             }
         }
     }
@@ -3767,7 +3771,6 @@ class GameEngine(private val feedback: EngineFeedback) {
         const val CRUMBLE_FALL_GRAVITY = 900f
         const val JUMP_CUT_MULTIPLIER = 0.50f
         const val JUMP_CUT_MIN_VY = -90f
-        const val SPEED_EASING_RATE = 12f
         const val ASTRO_GLIDE_GRAVITY = 340f
         const val ASTRO_GLIDE_MAX_FALL = 72f
         const val CLOSE_CALL_JUMP_MARGIN = 16f
@@ -3886,7 +3889,6 @@ class GameEngine(private val feedback: EngineFeedback) {
         const val WIND_HEADWIND_JUMP_MULT = 0.90f
         const val CHRONO_BOOMERANG_RETURN_AGE = 0.65f
         const val CHRONO_TEMPO_SURGE_MULT = 1.10f
-        const val OMEGA_BOSS_HP = 8
         const val OMEGA_BOSS_BONUS_SCORE = 1500f
         const val OMEGA_BOSS_BONUS_COINS = 50
         const val ODYSSEY_REMIX_SPEED_MULT = 1.14f

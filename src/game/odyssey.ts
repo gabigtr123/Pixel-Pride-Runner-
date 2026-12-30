@@ -1,3 +1,4 @@
+import { safeStorageInt } from './codec';
 import { ODYSSEY_STORAGE_KEY } from './constants';
 import type { BossKind } from './types';
 
@@ -105,7 +106,8 @@ export const ODYSSEY_STAGES: readonly OdysseyStage[] = [
 ] as const;
 
 export function getOdysseyStage(stage: number): OdysseyStage {
-  const idx = Math.max(0, Math.min(ODYSSEY_STAGES.length - 1, Math.round(stage) - 1));
+  const safeStage = Number.isFinite(stage) ? Math.round(stage) : 1;
+  const idx = Math.max(0, Math.min(ODYSSEY_STAGES.length - 1, safeStage - 1));
   return ODYSSEY_STAGES[idx];
 }
 
@@ -168,18 +170,13 @@ export function getTotalOdysseyStars(progress: OdysseyProgress): number {
   return total;
 }
 
-function safeStarInt(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
-  return Math.max(0, Math.min(3, Math.round(value)));
-}
-
 export function loadOdysseyProgress(): OdysseyProgress {
   try {
     const raw = window.localStorage.getItem(ODYSSEY_STORAGE_KEY);
     if (!raw) return createDefaultOdysseyProgress();
     const parsed = JSON.parse(raw) as Partial<OdysseyProgress>;
     const stars = Array.from({ length: ODYSSEY_STAGE_COUNT }, (_, i) =>
-      Array.isArray(parsed.stars) ? safeStarInt(parsed.stars[i]) : 0,
+      Array.isArray(parsed.stars) ? safeStorageInt(parsed.stars[i], 0, 3) : 0,
     );
     return {
       stars,

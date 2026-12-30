@@ -152,6 +152,16 @@ export function drawPlasticClouds(
   ctx.restore();
 }
 
+const PLASTIC_MOUNTAIN_COURSES: ReadonlyArray<
+  readonly [number, number, number, string, string, string]
+> = [
+  [0, 14, 108, '#2C6CC4', '#6CA6F4', '#1A4484'],
+  [12, 14, 84, '#367AD4', '#78B4FF', '#1E4E94'],
+  [24, 14, 60, '#448AE4', '#8AC2FF', '#245AA6'],
+  [34, 12, 40, '#62A4F0', '#B0D8FF', '#306CB8'],
+  [42, 10, 24, '#F4F8FF', '#FFFFFF', '#98B4D8'], // Snow-cap white brick peak
+];
+
 export function drawPlasticFarLayer(
   ctx: CanvasRenderingContext2D,
   smoothScroll: number,
@@ -175,16 +185,9 @@ export function drawPlasticFarLayer(
 
     // Stepped chunky blue/teal brick mountain pyramid (built from interlocking horizontal brick courses)
     const mX = bx + 8;
-    const courses: ReadonlyArray<readonly [number, number, number, string, string, string]> = [
-      [0, 14, 108, '#2C6CC4', '#6CA6F4', '#1A4484'],
-      [12, 14, 84, '#367AD4', '#78B4FF', '#1E4E94'],
-      [24, 14, 60, '#448AE4', '#8AC2FF', '#245AA6'],
-      [34, 12, 40, '#62A4F0', '#B0D8FF', '#306CB8'],
-      [42, 10, 24, '#F4F8FF', '#FFFFFF', '#98B4D8'], // Snow-cap white brick peak
-    ];
     let curY = baseY;
-    for (let c = 0; c < courses.length; c++) {
-      const [ox, h, w, col, hi, sh] = courses[c];
+    for (let c = 0; c < PLASTIC_MOUNTAIN_COURSES.length; c++) {
+      const [ox, h, w, col, hi, sh] = PLASTIC_MOUNTAIN_COURSES[c];
       curY -= h;
       drawGlossyBrickRect(ctx, mX + ox, curY, w, h, col, hi, sh, true, 8);
     }

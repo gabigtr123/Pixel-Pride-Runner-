@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
+import kotlin.math.min
 
 class Mode3DTest {
     private val noopFeedback = object : EngineFeedback {
@@ -20,15 +22,15 @@ class Mode3DTest {
     }
 
     @Test
-    fun engineDefaultsTo2DAndToggles3DAndCameraModes() {
+    fun engineDefaultsTo2DAndToggles3DMode() {
         val engine = GameEngine(noopFeedback)
         assertFalse(engine.render3D)
-        assertEquals(Camera3DMode.DIORAMA, engine.camera3D)
 
         engine.render3D = true
-        engine.camera3D = Camera3DMode.CHASE
         assertTrue(engine.render3D)
-        assertEquals(Camera3DMode.CHASE, engine.camera3D)
+
+        engine.render3D = false
+        assertFalse(engine.render3D)
     }
 
     @Test
@@ -54,7 +56,7 @@ class Mode3DTest {
     }
 
     @Test
-    fun aspectAdaptiveCameraFramesHeroOnPortraitTabletAndWidescreenInBothModes() {
+    fun lateralCameraFramesHeroAndKeepsZeroYawAcrossAllViewports() {
         val engine = GameEngine(noopFeedback)
         engine.startNewRun()
         engine.cameraController.launchProgress = 1f
@@ -75,41 +77,50 @@ class Mode3DTest {
             floatArrayOf(2400f, 1080f), // 20:9 phone landscape
         )
 
-        for (mode in arrayOf(Camera3DMode.DIORAMA, Camera3DMode.CHASE)) {
-            engine.camera3D = mode
-            for (size in viewports) {
-                val vw = size[0]
-                val vh = size[1]
-                engine.configureViewport(vw < vh)
-                World3DRenderer.computeCameraMatricesInto(vw, vh, engine, view, proj, vp, eye)
+        for (size in viewports) {
+            val vw = size[0]
+            val vh = size[1]
+            val isPortrait = (vw / vh) < 0.92f
+            engine.configureViewport(vw < vh)
+            World3DRenderer.computeCameraMatricesInto(vw, vh, engine, view, proj, vp, eye)
 
-                for (i in 0 until 16) {
-                    assertTrue("Non-finite viewProj[$i] for $mode ${vw}x$vh", vp[i].isFinite())
-                }
-
-                val heroX = engine.playerX + engine.playerWidth * 0.5f
-                val visible = World3DRenderer.projectPoint(vp, proj, heroX, 0f, 0f, vw, vh, pt)
-                assertTrue("Hero not visible in $mode at ${vw}x$vh", visible)
-                val xFrac = pt[0] / vw
-                val yFrac = pt[1] / vh
-                assertTrue(
-                    "Hero X=$xFrac out of safe frame [0.06, 0.55] for $mode at ${vw}x$vh",
-                    xFrac in 0.06f..0.55f,
-                )
-                assertTrue(
-                    "Hero Y=$yFrac out of safe frame [0.15, 0.94] for $mode at ${vw}x$vh",
-                    yFrac in 0.15f..0.94f,
-                )
+            for (i in 0 until 16) {
+                assertTrue("Non-finite viewProj[$i] at ${vw}x$vh", vp[i].isFinite())
             }
+
+            // Straight-on lateral camera: eye.x aligns directly with target centerX (zero oblique yaw)
+            val baseCenterX = if (isPortrait) {
+                engine.playerX + min(72f, engine.worldWidth * 0.25f)
+            } else {
+                engine.playerX + 110f
+            }
+            val expectedCenterX = baseCenterX + engine.cameraController.lookAheadX * (if (isPortrait) 0.34f else 0.50f)
+            assertTrue(
+                "Expected lateral eyeX=$expectedCenterX, got ${eye[0]} at ${vw}x$vh",
+                abs(eye[0] - expectedCenterX) < 1e-2f,
+            )
+
+            val heroX = engine.playerX + engine.playerWidth * 0.5f
+            val visible = World3DRenderer.projectPoint(vp, proj, heroX, 0f, 0f, vw, vh, pt)
+            assertTrue("Hero not visible at ${vw}x$vh", visible)
+            val xFrac = pt[0] / vw
+            val yFrac = pt[1] / vh
+            assertTrue(
+                "Hero X=$xFrac out of safe frame [0.06, 0.55] at ${vw}x$vh",
+                xFrac in 0.06f..0.55f,
+            )
+            assertTrue(
+                "Hero Y=$yFrac out of safe frame [0.15, 0.94] at ${vw}x$vh",
+                yFrac in 0.15f..0.94f,
+            )
         }
     }
 
     @Test
-    fun localizedStringsCover3DModeAndCamera() {
+    fun localizedStringsCover3DMode() {
         assertTrue(Strings.mode3dStatus(AppLang.EN, true).contains("3D"))
         assertTrue(Strings.mode3dStatus(AppLang.RO, true).contains("3D"))
         assertTrue(Strings.mode3dStatus(AppLang.EN, false).contains("2D"))
-        assertTrue(Strings.camera3dStatus(AppLang.EN, Camera3DMode.CHASE).contains("CHASE"))
-        assertTrue(Strings.camera3dStatus(AppLang.RO, Camera3DMode.DIORAMA).contains("DIORAMA"))
+        assertTrue(Strings.mode3dStatus(AppLang.RO, false).contains("2D"))
     }
 }

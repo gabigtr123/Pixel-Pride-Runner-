@@ -1,8 +1,6 @@
 import { GROUND_Y, PLAYER_X } from '../../constants';
 import type { GameState, OrientationMode } from '../../types';
 
-export type Camera3DMode = 'diorama' | 'chase';
-
 export interface Vec3 {
   x: number;
   y: number;
@@ -26,7 +24,6 @@ export interface Camera3DFrame {
   view: Float32Array;
   proj: Float32Array;
   viewProj: Float32Array;
-  mode: Camera3DMode;
   yawDeg: number;
   pitchDeg: number;
 }
@@ -293,15 +290,14 @@ const _projMat = new Float32Array(16);
 const _viewProjMat = new Float32Array(16);
 
 /**
- * Computes the calibrated 3D camera matrices for the current frame with aspect-adaptive framing
- * so the hero and upcoming obstacles stay cleanly framed on 9:21/9:19.5 portrait phones,
- * 4:3 tablets, and 16:9/21:9 widescreen displays in both Diorama and Chase modes.
+ * Computes the calibrated lateral 3D camera matrices for the current frame with aspect-adaptive framing
+ * so 3D mode plays with the exact straight-on side-scrolling alignment of 2D normal mode across
+ * 9:21/9:19.5 portrait phones, 4:3 tablets, and 16:9/21:9 widescreen displays.
  */
 export function computeCamera3D(
   state: GameState,
   orientation: OrientationMode,
   aspect: number,
-  cameraMode: Camera3DMode,
   outView: Float32Array = _viewMat,
   outProj: Float32Array = _projMat,
   outViewProj: Float32Array = _viewProjMat,
@@ -315,99 +311,47 @@ export function computeCamera3D(
   const flowBoost = state.flowOverdriveTimer > 0 ? 1 : 0;
   const playerAlt = Math.max(0, GROUND_Y - state.player.y);
 
-  // Smooth trauma^2 3D camera shake
-  const shakeMag = state.shakeTrauma > 0.01 ? state.shakeTrauma * state.shakeTrauma * 5.2 : 0;
+  // Smooth trauma^2 lateral camera shake (mirrors 2D normal mode)
+  const shakeMag = state.shakeTrauma > 0.01 ? state.shakeTrauma * state.shakeTrauma * 4.8 : 0;
   const shakeX = shakeMag > 0 ? Math.sin(state.elapsed * 71) * shakeMag * 0.8 : 0;
   const shakeY = shakeMag > 0 ? Math.cos(state.elapsed * 89) * shakeMag : 0;
-  const shakeZ = shakeMag > 0 ? Math.sin(state.elapsed * 53) * shakeMag * 0.5 : 0;
 
-  // Dynamic subtle camera roll during Air Dash & Slide-Jump Vaults
-  const rollRad =
-    dashBoost * -0.028 +
-    (state.player.vaultBoostTimer > 0 ? -0.016 : 0) +
-    (state.player.tiltAngle * 0.04);
+  // Straight-on lateral 3D side-view: zero oblique yaw, level ground horizon, crisp 3D depth parallax
+  const zoomScale = 1 / Math.max(0.94, Math.min(1.08, cam.zoom * (1 + titleBlend * 0.03)));
+  const fovDeg =
+    (isPortrait ? 46 : 38) +
+    speedRatio * 2.2 +
+    dashBoost * 3.0 +
+    flowBoost * 1.6 -
+    titleBlend * 1.5;
+  const tanHalfFov = Math.tan(((fovDeg * Math.PI) / 180) * 0.5);
+  const horizFactor = Math.max(0.16, tanHalfFov * safeAspect);
 
-  let eye: Vec3;
-  let target: Vec3;
-  let fovDeg: number;
-  let yawDeg: number;
-  let pitchDeg: number;
+  // Guarantee minimum horizontal half-span so hero (PLAYER_X=76) stays cleanly framed on every aspect ratio
+  const minHalfSpan = isPortrait ? 112 : 165;
+  const neededCamZ = minHalfSpan / horizFactor;
+  const camZ = Math.max(isPortrait ? 330 : 270, neededCamZ) * zoomScale;
 
-  if (cameraMode === 'chase') {
-    // 3D Chase-Tilt: positioned behind-left of hero looking diagonally ahead down the 3D corridor.
-    // Aspect-adaptive pullback & look-ahead guarantee Hero stays at ~15%-26% X on every screen ratio!
-    const titleOrbit = titleBlend * Math.sin(state.elapsed * 0.45) * (isPortrait ? 8 : 14);
-    fovDeg =
-      (isPortrait ? 54 : safeAspect < 1.5 ? 50 : 48) +
-      speedRatio * 3.5 +
-      dashBoost * 4.5 +
-      flowBoost * 2.5 -
-      titleBlend * 3;
-    const aspectPull = Math.max(1.0, Math.min(2.35, 1.48 / Math.max(0.38, safeAspect)));
-    const baseDist = isPortrait ? 132 * aspectPull : 158 * Math.min(1.25, aspectPull);
-    const dist = baseDist / Math.max(0.92, Math.min(1.12, cam.zoom));
-    const lookOffset = isPortrait
-      ? 54 + Math.min(24, safeAspect * 22)
-      : Math.min(126, 92 + (safeAspect - 1.0) * 44);
-    const lookScale = isPortrait ? 0.38 : Math.min(0.9, safeAspect * 0.56);
-    const lookX = PLAYER_X + lookOffset + cam.lookAheadX * lookScale + speedRatio * (isPortrait ? 8 : 18);
-    const lookY = (isPortrait ? 24 : 26) + playerAlt * 0.28 + titleBlend * 6;
-    target = {
-      x: lookX + shakeX * 0.5,
-      y: lookY + shakeY * 0.45,
-      z: -4,
-    };
-    eye = {
-      x: PLAYER_X - (isPortrait ? 46 : 68) + titleOrbit * 0.45 + shakeX,
-      y: (isPortrait ? 84 + (aspectPull - 1) * 14 : 74) + playerAlt * 0.34 + titleBlend * 10 + shakeY,
-      z: dist + titleOrbit * 0.35 + shakeZ,
-    };
-    yawDeg = isPortrait ? 24 : 36;
-    pitchDeg = -15;
-  } else {
-    // 3D Diorama (Default): Elevated 3/4 oblique perspective framing the full runner lane,
-    // ground thickness, roadside architecture, and distant 3D mountains/skyscrapers with 100% hitbox clarity.
-    const titleSweepX = titleBlend * Math.sin(state.elapsed * 0.38) * (isPortrait ? 10 : 18);
-    const titleSweepY = titleBlend * 10;
-    const zoomScale = 1 / Math.max(0.94, Math.min(1.08, cam.zoom * (1 + titleBlend * 0.03)));
-    fovDeg =
-      (isPortrait ? 52 : 41) +
-      speedRatio * 2.4 +
-      dashBoost * 3.2 +
-      flowBoost * 1.8 -
-      titleBlend * 2;
-    const tanHalfFov = Math.tan(((fovDeg * Math.PI) / 180) * 0.5);
-    const horizFactor = Math.max(0.16, tanHalfFov * safeAspect);
+  const baseCenterX = isPortrait ? PLAYER_X + 68 : PLAYER_X + 110;
+  const lookScale = isPortrait ? 0.34 : 0.50;
+  const centerX = baseCenterX + cam.lookAheadX * lookScale;
+  const centerY = (isPortrait ? 50 : 48) + playerAlt * 0.22 - cam.offsetY * 0.25;
+  const eyeElevY = (isPortrait ? 18 : 16) + titleBlend * 4;
 
-    // Guarantee minimum horizontal half-span so hero (PLAYER_X=76) is NEVER clipped on portrait or 4:3!
-    const minHalfSpan = isPortrait ? 112 : 158;
-    const neededCamZ = minHalfSpan / horizFactor;
-    const camZ = Math.max(isPortrait ? 318 : 246, neededCamZ) * zoomScale;
-
-    const baseCenterX = isPortrait ? 140 : safeAspect < 1.5 ? 182 : 192;
-    const lookScale = isPortrait ? 0.34 : 0.50;
-    const centerX = baseCenterX + cam.lookAheadX * lookScale;
-    const centerY = (isPortrait ? 42 : 40) + playerAlt * 0.24 - cam.offsetY * 0.25;
-
-    target = {
-      x: centerX + shakeX * 0.4,
-      y: centerY + shakeY * 0.4,
-      z: -2,
-    };
-    eye = {
-      x: centerX - (isPortrait ? 40 : 66) + titleSweepX + shakeX,
-      y: centerY + (isPortrait ? 72 : 56) + titleSweepY + shakeY,
-      z: camZ + shakeZ,
-    };
-    yawDeg = 15;
-    pitchDeg = -13;
-  }
-
-  const up: Vec3 = {
-    x: Math.sin(rollRad),
-    y: Math.cos(rollRad),
+  const target: Vec3 = {
+    x: centerX + shakeX * 0.4,
+    y: centerY + shakeY * 0.4,
     z: 0,
   };
+  const eye: Vec3 = {
+    x: centerX + shakeX,
+    y: centerY + eyeElevY + shakeY,
+    z: camZ,
+  };
+  const yawDeg = 0;
+  const pitchDeg = -(Math.atan2(eyeElevY, camZ) * 180) / Math.PI;
+
+  const up: Vec3 = { x: 0, y: 1, z: 0 };
 
   const near = 12;
   const far = 1150;
@@ -426,7 +370,6 @@ export function computeCamera3D(
     view: outView,
     proj: outProj,
     viewProj: outViewProj,
-    mode: cameraMode,
     yawDeg,
     pitchDeg,
   };
