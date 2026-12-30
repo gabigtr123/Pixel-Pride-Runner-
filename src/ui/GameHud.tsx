@@ -1,8 +1,17 @@
 import React from 'react';
 import type { HudSnapshot, RenderDimension } from '../core/types.ts';
 
+export interface ProjectedWhisper {
+  id: number;
+  text: string;
+  xPct: number;
+  yPct: number;
+  alpha: number;
+}
+
 interface GameHudProps {
   hud: HudSnapshot;
+  whispers: ProjectedWhisper[];
   dimension: RenderDimension;
   muted: boolean;
   showHint: boolean;
@@ -16,6 +25,7 @@ interface GameHudProps {
 
 export const GameHud: React.FC<GameHudProps> = ({
   hud,
+  whispers,
   dimension,
   muted,
   showHint,
@@ -27,25 +37,51 @@ export const GameHud: React.FC<GameHudProps> = ({
   onTouchSlideEnd,
 }) => {
   const pct = Math.round(hud.progress * 100);
+  const flowPct = Math.round(hud.flow * 100);
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-4 sm:p-7">
+      {/* Floating Calligraphic Flow Whispers (Alto's Odyssey style, unified 2D & 3D!) */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        {whispers.map((w) => (
+          <div
+            key={w.id}
+            style={{
+              left: `${w.xPct}%`,
+              top: `${w.yPct}%`,
+              opacity: w.alpha,
+              transform: 'translate(-50%, -50%)',
+            }}
+            className="font-display absolute whitespace-nowrap text-lg italic tracking-[0.22em] text-[#FFF6DC] drop-shadow-[0_2px_14px_rgba(255,224,138,0.65)] sm:text-xl"
+          >
+            {w.text}
+          </div>
+        ))}
+      </div>
+
       {/* Whisper-Quiet Top Bar */}
       <div className="flex items-start justify-between gap-4">
-        {/* Top-Left: Stage Progress Ribbon or Endless Distance */}
+        {/* Top-Left: Stage Progress / Endless Distance + Luminous Flow Thread */}
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center gap-2.5">
             <span
               className={`inline-block h-2 w-2 rotate-45 transition duration-300 ${
-                hud.dashReady
-                  ? 'bg-[#FFF4C7] shadow-[0_0_8px_rgba(255,244,199,0.9)]'
-                  : 'bg-white/25'
+                hud.overdrive
+                  ? 'scale-125 bg-[#FFE08A] shadow-[0_0_14px_rgba(255,224,138,1)]'
+                  : hud.dashReady
+                    ? 'bg-[#FFF4C7] shadow-[0_0_8px_rgba(255,244,199,0.9)]'
+                    : 'bg-white/25'
               }`}
-              title="Light Dash ready"
+              title={hud.overdrive ? 'Solar Overdrive active' : 'Light Dash ready'}
             />
             <span className="text-[11px] font-medium uppercase tracking-[0.24em] text-[#FBF7F0]/90 drop-shadow-sm">
               {hud.stageName}
             </span>
+            {hud.overdrive && (
+              <span className="text-[9px] font-medium uppercase tracking-[0.24em] text-[#FFE08A] drop-shadow-[0_0_10px_rgba(255,224,138,0.8)]">
+                · Overdrive
+              </span>
+            )}
           </div>
 
           {hud.mode === 'stage' ? (
@@ -65,6 +101,18 @@ export const GameHud: React.FC<GameHudProps> = ({
               {hud.distance} m
             </span>
           )}
+
+          {/* Hairline Flow Resonance Thread */}
+          <div className="h-[1.5px] w-24 overflow-hidden rounded-full bg-white/12 sm:w-32">
+            <div
+              className={`h-full rounded-full transition-[width] duration-150 ${
+                hud.overdrive
+                  ? 'bg-[#FFE08A] shadow-[0_0_8px_rgba(255,224,138,0.9)]'
+                  : 'bg-[#FBF7F0]/65'
+              }`}
+              style={{ width: `${flowPct}%` }}
+            />
+          </div>
         </div>
 
         {/* Top-Right: Shards + Live 2D/3D Toggle + Mute + Pause */}
@@ -122,7 +170,6 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* Bottom: Subtle fading control whisper & unobtrusive mobile touch pills */}
       <div className="flex items-end justify-between">
-        {/* Touch-only subtle Dive/Slide pill on mobile/coarse pointers */}
         <button
           type="button"
           onPointerDown={(e) => {

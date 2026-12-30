@@ -364,3 +364,52 @@ test('ghost companion records stage trajectory and interpolates smoothly', () =>
   assert.ok(mid.x > 4.0);
 });
 
+test('resonance lotus bounce pad launches runner sky-high and arms multi-flip somersaults', () => {
+  const run = createEndlessRun('dunes', false);
+  run.structures = [
+    {
+      id: 800,
+      kind: 'bounce',
+      x: run.runner.x + 1.0,
+      y: run.runner.y,
+      width: 2.6,
+      height: 0.55,
+    },
+  ];
+  for (let i = 0; i < 25; i++) {
+    stepRun(run, IDLE, FIXED_DT);
+  }
+  assert.equal(run.structures[0].triggered, true);
+  assert.ok(run.runner.y > 1.8 && run.runner.vy > 10, 'lotus bounce pad must catapult runner high');
+  assert.equal(run.runner.spinArmed, true);
+});
+
+test('harmonic speed ring chain accelerates runner and increments ring chain', () => {
+  const run = createEndlessRun('sanctum', false);
+  run.structures = [
+    { id: 801, kind: 'ring', x: run.runner.x + 1.2, y: run.runner.y - 0.5, width: 1.5, height: 2.8 },
+    { id: 802, kind: 'ring', x: run.runner.x + 4.8, y: run.runner.y - 0.2, width: 1.5, height: 2.8 },
+  ];
+  for (let i = 0; i < 55; i++) {
+    stepRun(run, IDLE, FIXED_DT);
+  }
+  assert.equal(run.ringChain, 2);
+  assert.ok(run.flow > 0.45);
+});
+
+test('solar overdrive smashes obsidian hazards cleanly without falling', () => {
+  const run = createEndlessRun('observatory', false);
+  run.overdrive = true;
+  run.overdriveTimer = 5.0;
+  run.flow = 0.92;
+  run.structures = [
+    { id: 803, kind: 'hazard', x: run.runner.x + 1.5, y: run.runner.y, width: 2.0, height: 1.3 },
+  ];
+  for (let i = 0; i < 30; i++) {
+    stepRun(run, IDLE, FIXED_DT);
+  }
+  assert.equal(run.phase, 'playing');
+  assert.equal(run.structures[0].shattered, true);
+});
+
+

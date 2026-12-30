@@ -25,7 +25,8 @@ import type {
 } from './core/types.ts';
 import { Minimalist2DRenderer } from './render/renderer2d.ts';
 import { Monument3DRenderer } from './render/renderer3d.ts';
-import { GameHud } from './ui/GameHud.tsx';
+import { getViewportMetrics, worldToScreenX, worldToScreenY } from './render/camera.ts';
+import { GameHud, type ProjectedWhisper } from './ui/GameHud.tsx';
 import { RunSummary } from './ui/RunSummary.tsx';
 import { TitleOverlay } from './ui/TitleOverlay.tsx';
 import { WorldSelect } from './ui/WorldSelect.tsx';
@@ -41,6 +42,7 @@ export function App(): React.ReactElement {
 
   const runRef = useRef<RunState>(createEndlessRun(save.lastWorldId, true));
   const [hud, setHud] = useState<HudSnapshot>(() => getHudSnapshot(runRef.current));
+  const [whispers, setWhispers] = useState<ProjectedWhisper[]>([]);
   const [showHint, setShowHint] = useState<boolean>(false);
 
   const canvas2dRef = useRef<HTMLCanvasElement | null>(null);
@@ -290,9 +292,9 @@ export function App(): React.ReactElement {
         acc -= FIXED_DT;
       }
 
-      // Process soundscape events & subtle flow shimmer
+      // Process soundscape events & subtle flow/overdrive orchestra
       if (soundRef.current) {
-        soundRef.current.setFlow(state.flow);
+        soundRef.current.setFlow(state.flow, state.overdrive);
         soundRef.current.processEvents(state.events);
       } else {
         state.events.length = 0;
@@ -326,12 +328,31 @@ export function App(): React.ReactElement {
         renderer2dRef.current.render(state);
       }
 
-      // Throttle React HUD state sync to ~15Hz while playing so render loop stays silky
+      // Throttle React HUD & Calligraphic Whispers sync to ~18Hz while playing
       hudTimer += elapsed;
-      if (hudTimer >= 0.065) {
+      if (hudTimer >= 0.055) {
         hudTimer = 0;
         if (state.phase === 'playing' || state.phase === 'complete') {
           setHud(getHudSnapshot(state));
+          const vw = window.innerWidth || 1280;
+          const vh = window.innerHeight || 720;
+          const metrics = getViewportMetrics(state.camera, vw, vh);
+          const nextWhispers: ProjectedWhisper[] = [];
+          for (let i = 0; i < state.whispers.length; i++) {
+            const w = state.whispers[i];
+            if (!w.active) continue;
+            const t = w.life / w.maxLife;
+            const sx = worldToScreenX(w.x, state.camera, metrics);
+            const sy = worldToScreenY(w.y, state.camera, metrics);
+            nextWhispers.push({
+              id: i,
+              text: w.text,
+              xPct: Math.max(12, Math.min(88, (sx / vw) * 100)),
+              yPct: Math.max(14, Math.min(82, (sy / vh) * 100)),
+              alpha: Math.min(1, t * 2.2) * Math.min(1, (1 - t) * 6 + 0.2),
+            });
+          }
+          setWhispers(nextWhispers);
           if (state.time > 4.8) {
             setShowHint(false);
           }
@@ -403,6 +424,7 @@ export function App(): React.ReactElement {
       {hud.phase === 'playing' && !showWorlds && (
         <GameHud
           hud={hud}
+          whispers={whispers}
           dimension={dimension}
           muted={muted}
           showHint={showHint}

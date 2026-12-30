@@ -1,22 +1,23 @@
 import type { CameraState, RunnerState } from '../core/types.ts';
 
-export const BASE_VIEW_HEIGHT = 15.5;
-export const MAX_VIEW_HEIGHT = 20.5;
+export const BASE_VIEW_HEIGHT = 15.0;
+export const MAX_VIEW_HEIGHT = 21.5;
 
 export function createCamera(startX: number, startY: number): CameraState {
   return {
     x: startX + 6.5,
-    y: startY + 2.8,
+    y: startY + 2.6,
     viewHeight: BASE_VIEW_HEIGHT,
     shake: 0,
+    warp: 0,
   };
 }
 
 /**
- * Shared Alto's Odyssey-style breathing camera:
- * - Positions the hero in the graceful left-third (~28% from left) so the player
- *   always has a generous horizon view of upcoming terrain & architecture.
- * - Smoothly zooms out slightly when soaring high or gliding at high Flow speed.
+ * Shared cinematic breathing camera:
+ * - Places hero cleanly in the left third (~27%) for generous sightlines.
+ * - Dynamically expands FOV / framing when soaring off Bounce Pads, threading Speed Rings,
+ *   or igniting Radiant Overdrive!
  */
 export function updateCamera(
   cam: CameraState,
@@ -25,33 +26,33 @@ export function updateCamera(
   groundReferenceY: number,
   dt: number
 ): void {
-  const speedRatio = Math.max(0, Math.min(1, (runner.vx - 14) / 14));
+  const speedRatio = Math.max(0, Math.min(1, (runner.vx - 14) / 16));
   const altitudeAboveGround = Math.max(0, runner.y - groundReferenceY);
 
   const targetViewHeight = Math.min(
     MAX_VIEW_HEIGHT,
-    BASE_VIEW_HEIGHT + speedRatio * 2.2 + flow * 1.1 + Math.min(2.4, altitudeAboveGround * 0.28)
+    BASE_VIEW_HEIGHT +
+      speedRatio * 2.4 +
+      flow * 1.4 +
+      cam.warp * 1.6 +
+      Math.min(3.4, altitudeAboveGround * 0.34)
   );
 
-  // Place hero ~26% from left edge (offset depends on current viewHeight assuming ~16:9 framing)
-  const lookAheadX = targetViewHeight * 0.42 + speedRatio * 1.6;
+  const lookAheadX = targetViewHeight * 0.41 + speedRatio * 1.9 + cam.warp * 1.4;
   const targetX = runner.x + lookAheadX;
-  const targetY = runner.y + 2.4 + Math.min(2.0, altitudeAboveGround * 0.15);
+  const targetY = runner.y + 2.2 + Math.min(2.6, altitudeAboveGround * 0.14);
 
   const lerpX = 1 - Math.exp(-9.5 * dt);
-  const lerpY = 1 - Math.exp(-5.5 * dt);
-  const lerpZoom = 1 - Math.exp(-3.2 * dt);
+  const lerpY = 1 - Math.exp(-5.8 * dt);
+  const lerpZoom = 1 - Math.exp(-3.4 * dt);
 
   cam.x += (targetX - cam.x) * lerpX;
   cam.y += (targetY - cam.y) * lerpY;
   cam.viewHeight += (targetViewHeight - cam.viewHeight) * lerpZoom;
   cam.shake = Math.max(0, cam.shake - dt * 2.8);
+  cam.warp = Math.max(0, cam.warp - dt * 1.8);
 }
 
-/**
- * Pure 2D viewport projection helpers derived from the exact CameraState
- * used by the 3D WebGL2 diorama renderer.
- */
 export interface ViewportMetrics {
   width: number;
   height: number;

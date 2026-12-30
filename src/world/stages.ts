@@ -188,6 +188,58 @@ class StageBuilder {
     return this;
   }
 
+  bounce(x: number): this {
+    const y = this.groundY(x + 1.2);
+    this.structures.push({
+      id: this.alloc(),
+      kind: 'bounce',
+      x,
+      y,
+      width: 2.6,
+      height: 0.55,
+    });
+    return this;
+  }
+
+  ringChain(x0: number, y0: number, count = 3, spacing = 7.5, arcPeak = 2.0): this {
+    for (let i = 0; i < count; i++) {
+      const t = count === 1 ? 0.5 : i / (count - 1);
+      const rx = x0 + i * spacing;
+      const ry = y0 + 4 * t * (1 - t) * arcPeak;
+      this.structures.push({
+        id: this.alloc(),
+        kind: 'ring',
+        x: rx,
+        y: ry,
+        width: 1.5,
+        height: 2.8,
+      });
+    }
+    return this;
+  }
+
+  banner(x: number): this {
+    const s = sampleTerrain(this.spans, x);
+    if (!s.solid) return this;
+    const tooClose = this.structures.some(
+      (st) =>
+        (st.kind === 'arch' || st.kind === 'monolith' || st.kind === 'platform' || st.kind === 'barrier') &&
+        x >= st.x - 2.8 &&
+        x <= st.x + st.width + 2.8
+    );
+    if (tooClose) return this;
+    this.structures.push({
+      id: this.alloc(),
+      kind: 'banner',
+      x,
+      y: s.y,
+      width: 0.8,
+      height: 3.4,
+      ripple: 0,
+    });
+    return this;
+  }
+
   shardArc(x0: number, x1: number, yOff0: number, yOff1: number, peak = 1.6, count = 5): this {
     for (let i = 0; i < count; i++) {
       const t = count === 1 ? 0.5 : i / (count - 1);
@@ -224,21 +276,51 @@ class StageBuilder {
   }
 
   populateLandmarks(worldId: WorldId, length: number): this {
-    const sets: Record<WorldId, ScenicLandmark['kind'][]> = {
-      dunes: ['ruinArch', 'obelisk', 'astrolabe', 'spire', 'monolithPair'],
-      sanctum: ['aqueduct', 'astrolabe', 'ruinArch', 'ring', 'spire'],
-      observatory: ['astrolabe', 'monolithPair', 'ring', 'spire', 'obelisk'],
+    const midSets: Record<WorldId, ScenicLandmark['kind'][]> = {
+      dunes: ['ruinArch', 'astrolabe', 'cypress', 'obelisk', 'monolithPair'],
+      sanctum: ['waterfall', 'aqueduct', 'astrolabe', 'cypress', 'ruinArch'],
+      observatory: ['astrolabe', 'monolithPair', 'waterfall', 'ring', 'obelisk'],
     };
-    const kinds = sets[worldId];
-    for (let x = 22; x < length + 70; x += 38) {
-      const idx = Math.floor(x / 38);
+    const farSets: Record<WorldId, ScenicLandmark['kind'][]> = {
+      dunes: ['templeDome', 'spire', 'obelisk', 'aqueduct'],
+      sanctum: ['templeDome', 'aqueduct', 'spire', 'ring'],
+      observatory: ['templeDome', 'spire', 'monolithPair', 'obelisk'],
+    };
+    const mids = midSets[worldId];
+    const fars = farSets[worldId];
+
+    for (let x = 18; x < length + 70; x += 24) {
+      const idx = Math.floor(x / 24);
+      const gy = this.groundY(Math.min(x, length));
       this.landmarks.push({
         x,
-        y: this.groundY(Math.min(x, length)) - 1.4,
-        kind: kinds[idx % kinds.length],
-        scale: 0.9 + ((idx * 17) % 10) * 0.06,
-        layer: idx % 2 === 0 ? 'mid' : 'far',
+        y: gy - 1.4,
+        kind: mids[idx % mids.length],
+        scale: 0.92 + ((idx * 17) % 10) * 0.055,
+        layer: 'mid',
       });
+      if (idx % 2 === 0) {
+        this.landmarks.push({
+          x: x + 12,
+          y: gy - 1.9,
+          kind: fars[idx % fars.length],
+          scale: 1.05 + ((idx * 13) % 8) * 0.06,
+          layer: 'far',
+        });
+      }
+      if (idx % 3 === 1) {
+        this.landmarks.push({
+          x: x + 7,
+          y: gy - 3.6,
+          kind: 'spire',
+          scale: 0.9,
+          layer: 'fore',
+        });
+      }
+      // Line scenic ridge runs with interactive prayer banners on safe solid ground!
+      if (idx % 2 === 0 && x > 14 && x < length - 20) {
+        this.banner(x - 3);
+      }
     }
     return this;
   }
@@ -302,8 +384,10 @@ function buildDunes1(): StageDefinition {
       [58, 0],
     ]);
 
-  // Rhythmic placements teaching Jump, Slide, Light Dash & Light Gate
-  b.shardArc(26, 48, 1.1, 1.1, 0.4, 5)
+  // Rhythmic placements teaching Jump, Lotus Vault, Harmonic Rings, Slide, Light Dash & Light Gate
+  b.shardArc(22, 34, 1.1, 1.1, 0.4, 4)
+    .bounce(36)
+    .ringChain(44, 3.8, 3, 7.2, 2.0)
     .arch(74, 8.5)
     .shardArc(75, 81.5, 0.55, 0.55, 0, 4)
     .hazard(104, 1.8)
@@ -491,8 +575,10 @@ function buildSanctum1(): StageDefinition {
       [62, 0],
     ]);
 
-  // Introduces Luminous Ribbon Rails & Updraft Glides spanning wide marble chasms!
-  b.shardArc(24, 44, 1.2, 1.2, 0.8, 5)
+  // Introduces Luminous Ribbon Rails, Lotus Vaults & Updraft Glides spanning wide marble chasms!
+  b.shardArc(20, 32, 1.2, 1.2, 0.7, 4)
+    .bounce(34)
+    .ringChain(41, 4.2, 2, 7.0, 1.4)
     .platform(52, 2.8, 14)
     .shardArc(54, 64, 4.3, 4.3, 0.4, 4)
     .updraft(64, 5.2, 13.5)
@@ -653,8 +739,10 @@ function buildObservatory1(): StageDefinition {
       [62, 0],
     ]);
 
-  // Introduces Wall-Kick Monolith Obelisks vaulting smoothly onto upper terraces!
-  b.shardArc(22, 42, 1.2, 1.2, 0.6, 5)
+  // Introduces Wall-Kick Monolith Obelisks, Lotus Vaults & Harmonic Rings under the aurora!
+  b.shardArc(18, 28, 1.2, 1.2, 0.6, 4)
+    .bounce(30)
+    .ringChain(37, 4.2, 2, 6.8, 1.5)
     .monolith(54, 4.8)
     .platform(63, 4.4, 16)
     .shardArc(65, 77, 5.8, 5.8, 0.5, 5)

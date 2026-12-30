@@ -57,26 +57,43 @@ export function appendEndlessChunk(state: RunState, calmDemo: boolean): void {
   const newShards: LightShard[] = [];
   const newLandmarks: ScenicLandmark[] = [];
 
-  // Place atmospheric background monument every chunk
-  const landmarkKinds: ScenicLandmark['kind'][] = [
+  // Populate rich multi-plane landmarks (far temple domes, mid waterfalls/astrolabes/cypress, occasional fore silhouette)
+  const midKinds: ScenicLandmark['kind'][] = [
     'astrolabe',
-    'spire',
-    'ruinArch',
-    'obelisk',
+    'waterfall',
     'aqueduct',
-    'ring',
+    'cypress',
+    'ruinArch',
     'monolithPair',
   ];
+  const farKinds: ScenicLandmark['kind'][] = ['templeDome', 'spire', 'obelisk', 'aqueduct'];
+
   newLandmarks.push({
-    x: startX + 24 + roll * 18,
-    y: startY - 1.5,
-    kind: landmarkKinds[Math.abs(chunkIndex) % landmarkKinds.length],
-    scale: 0.85 + seededHash(chunkIndex * 3 + 7) * 0.65,
-    layer: chunkIndex % 2 === 0 ? 'mid' : 'far',
+    x: startX + 16 + roll * 10,
+    y: startY - 1.4,
+    kind: midKinds[Math.abs(chunkIndex) % midKinds.length],
+    scale: 0.92 + seededHash(chunkIndex * 3 + 7) * 0.45,
+    layer: 'mid',
   });
+  newLandmarks.push({
+    x: startX + 44 + roll * 12,
+    y: startY - 1.8,
+    kind: farKinds[Math.abs(chunkIndex + 1) % farKinds.length],
+    scale: 1.05 + seededHash(chunkIndex * 5 + 11) * 0.45,
+    layer: 'far',
+  });
+  if (chunkIndex % 2 === 0) {
+    newLandmarks.push({
+      x: startX + 34,
+      y: startY - 3.6,
+      kind: 'spire',
+      scale: 0.9,
+      layer: 'fore',
+    });
+  }
 
   if (calmDemo) {
-    // Serene sweeping dunes for the live-world title backdrop
+    // Lush sweeping title-screen vista with fluttering banners, temple arch & golden shards
     const len = 64;
     const knots: TerrainKnot[] = [
       { x: startX, y: startY },
@@ -87,6 +104,20 @@ export function appendEndlessChunk(state: RunState, calmDemo: boolean): void {
     ];
     const span = createTerrainSpan(allocId(), knots);
     state.spans.push(span);
+
+    // Interactive banners lining the ridge
+    for (let k = 0; k < 3; k++) {
+      const bx = startX + 10 + k * 19;
+      newStructures.push({
+        id: allocId(),
+        kind: 'banner',
+        x: bx,
+        y: sampleSpan(span, bx).y,
+        width: 0.8,
+        height: 3.4,
+        ripple: 0,
+      });
+    }
 
     const archX = startX + 24;
     const archY = sampleSpan(span, archX).y;
@@ -109,8 +140,8 @@ export function appendEndlessChunk(state: RunState, calmDemo: boolean): void {
     return;
   }
 
-  // Choose from 6 sculptural set-pieces for Endless Horizon
-  const pattern = Math.abs(chunkIndex) % 6;
+  // Choose from 7 exhilarating sculptural set-pieces for Endless Horizon
+  const pattern = Math.abs(chunkIndex) % 7;
 
   if (pattern === 0) {
     // 1. Downhill Dune Dive + Crystal Barrier + Light Gate
@@ -332,7 +363,7 @@ export function appendEndlessChunk(state: RunState, calmDemo: boolean): void {
 
     state.endlessCursorX = endStartX + 24;
     state.endlessCursorY = endStartY - 1.0;
-  } else {
+  } else if (pattern === 5) {
     // 6. Canyon Updraft + Ancient Sandstone Crumble Bridge Sky Crossing
     const spanA = createTerrainSpan(allocId(), [
       { x: startX, y: startY },
@@ -368,6 +399,56 @@ export function appendEndlessChunk(state: RunState, calmDemo: boolean): void {
 
     state.endlessCursorX = landX + 28;
     state.endlessCursorY = landY - 1.4;
+  } else {
+    // 7. Resonance Lotus Sky-Vault + 3-Ring Harmonic Aerial Chain!
+    const spanA = createTerrainSpan(allocId(), [
+      { x: startX, y: startY },
+      { x: startX + 22, y: startY - 1.6 },
+    ]);
+    const landX = startX + 48;
+    const landY = startY - 2.0;
+    const spanB = createTerrainSpan(allocId(), [
+      { x: landX, y: landY },
+      { x: landX + 26, y: landY - 0.8 },
+    ]);
+    state.spans.push(spanA, spanB);
+
+    const padX = startX + 16;
+    const padY = sampleSpan(spanA, padX + 1.2).y;
+    newStructures.push({
+      id: allocId(),
+      kind: 'bounce',
+      x: padX,
+      y: padY,
+      width: 2.6,
+      height: 0.55,
+    });
+    // 3 Golden Harmonic Speed Rings arcing across the grand canyon!
+    for (let k = 0; k < 3; k++) {
+      const rx = startX + 25 + k * 8.5;
+      const ry = padY + 4.4 + Math.sin(((k + 0.5) / 3) * Math.PI) * 2.4;
+      newStructures.push({
+        id: allocId(),
+        kind: 'ring',
+        x: rx,
+        y: ry,
+        width: 1.5,
+        height: 2.8,
+      });
+    }
+    addShardArc(newShards, allocId, startX + 23, startX + 47, padY + 5.2, landY + 3.0, 2.2, 7);
+    newStructures.push({
+      id: allocId(),
+      kind: 'banner',
+      x: landX + 8,
+      y: sampleSpan(spanB, landX + 8).y,
+      width: 0.8,
+      height: 3.4,
+      ripple: 0,
+    });
+
+    state.endlessCursorX = landX + 26;
+    state.endlessCursorY = landY - 0.8;
   }
 
   state.structures.push(...newStructures);

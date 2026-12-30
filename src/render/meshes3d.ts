@@ -1,13 +1,14 @@
 /**
- * Zero-allocation dynamic triangle batch builder for the Monument Valley WebGL2 Diorama.
+ * Zero-allocation dynamic triangle batch builder for STRIDE's Monument Valley 3D Diorama.
  * Vertex layout (10 floats per vertex):
  *   [px, py, pz,  nx, ny, nz,  r, g, b,  emissive]
- * Keeps per-frame GC allocations at 0 while supporting smooth sloped terrain prisms,
- * chamfered stone viaducts, arches, pyramids, octahedrons, traveler cloak & 3D ribbon scarf.
+ * Supports smooth sloped terrain prisms, Monument Valley arched viaducts, temple domes,
+ * lotus bounce pads, harmonic rings, wind-rippling banners, stylized cypress trees,
+ * waterfalls, traveler cloak & 3D wingsuit/scarf.
  */
 
 export const FLOATS_PER_VERTEX = 10;
-export const MAX_VERTICES = 48000;
+export const MAX_VERTICES = 72000;
 
 export class GeometryBatch {
   readonly data = new Float32Array(MAX_VERTICES * FLOATS_PER_VERTEX);
@@ -100,10 +101,6 @@ export class GeometryBatch {
     this.pushTri(ax, ay, az, cx, cy, cz, dx, dy, dz, r, g, b, emissive);
   }
 
-  /**
-   * Architectural prism with distinct sunlit top, clean front/back face, and shaded sides
-   * (classic Monument Valley crisp planar color separation).
-   */
   pushBox(
     cx: number,
     cy: number,
@@ -123,23 +120,14 @@ export class GeometryBatch {
     const z0 = cz - sz * 0.5;
     const z1 = cz + sz * 0.5;
 
-    // Top (+Y)
     this.pushQuad(x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0, topColor[0], topColor[1], topColor[2], emissive);
-    // Front (+Z)
     this.pushQuad(x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1, faceColor[0], faceColor[1], faceColor[2], emissive);
-    // Back (-Z)
     this.pushQuad(x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0, shadeColor[0], shadeColor[1], shadeColor[2], emissive);
-    // Left (-X)
     this.pushQuad(x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0, faceColor[0], faceColor[1], faceColor[2], emissive);
-    // Right (+X)
     this.pushQuad(x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1, shadeColor[0], shadeColor[1], shadeColor[2], emissive);
-    // Bottom (-Y)
     this.pushQuad(x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, shadeColor[0], shadeColor[1], shadeColor[2], emissive);
   }
 
-  /**
-   * 4-sided architectural pyramid / obelisk spire / obsidian thorn.
-   */
   pushPyramid(
     cx: number,
     baseY: number,
@@ -156,19 +144,12 @@ export class GeometryBatch {
     const x1 = cx + rx;
     const z0 = cz - rz;
     const z1 = cz + rz;
-    // Front
     this.pushTri(x0, baseY, z1, x1, baseY, z1, cx, tipY, cz, litColor[0], litColor[1], litColor[2], emissive);
-    // Left (sunlit)
     this.pushTri(x0, baseY, z0, x0, baseY, z1, cx, tipY, cz, litColor[0], litColor[1], litColor[2], emissive);
-    // Right (shaded)
     this.pushTri(x1, baseY, z1, x1, baseY, z0, cx, tipY, cz, shadeColor[0], shadeColor[1], shadeColor[2], emissive);
-    // Back (shaded)
     this.pushTri(x1, baseY, z0, x0, baseY, z0, cx, tipY, cz, shadeColor[0], shadeColor[1], shadeColor[2], emissive);
   }
 
-  /**
-   * Faceted spinning 3D Octahedron (Light Shards & Sanctum Gem).
-   */
   pushOctahedron(
     cx: number,
     cy: number,
@@ -193,13 +174,10 @@ export class GeometryBatch {
       const a = pts[i];
       const b = pts[(i + 1) % 4];
       this.pushTri(a[0], a[1], a[2], b[0], b[1], b[2], cx, cy + ry, cz, topColor[0], topColor[1], topColor[2], emissive);
-      this.pushTri(b[0], b[1], b[2], a[0], a[1], a[2], cx, cy - ry, cz, botColor[0], botColor[1], botColor[2], emissive * 0.7);
+      this.pushTri(b[0], b[1], b[2], a[0], a[1], a[2], cx, cy - ry, cz, botColor[0], botColor[1], botColor[2], emissive * 0.72);
     }
   }
 
-  /**
-   * Tapered low-poly cone / cloak / column with N sides.
-   */
   pushFrustum(
     cx: number,
     y0: number,
@@ -238,6 +216,127 @@ export class GeometryBatch {
         emissive
       );
     }
+  }
+
+  /**
+   * Sculpted Monument Valley Arched Bay (clean monotonic vertices, zero dark-triangle fold artifacts).
+   */
+  pushArchSpan(
+    x0: number,
+    x1: number,
+    topY: number,
+    archDepth: number,
+    z: number,
+    depthZ: number,
+    topC: [number, number, number],
+    faceC: [number, number, number],
+    shadeC: [number, number, number]
+  ): void {
+    const midX = (x0 + x1) * 0.5;
+    const halfSpan = (x1 - x0) * 0.5;
+    const segs = 8;
+    const zF = z + depthZ * 0.5;
+    const zB = z - depthZ * 0.5;
+
+    for (let i = 0; i < segs; i++) {
+      const t0 = i / segs;
+      const t1 = (i + 1) / segs;
+      const px0 = x0 + (x1 - x0) * t0;
+      const px1 = x0 + (x1 - x0) * t1;
+      const arch0 = Math.sin(t0 * Math.PI);
+      const arch1 = Math.sin(t1 * Math.PI);
+      const py0 = topY - archDepth * (1 - arch0 * 0.78);
+      const py1 = topY - archDepth * (1 - arch1 * 0.78);
+
+      // Front spandrel face (+Z)
+      this.pushQuad(px0, py0, zF, px1, py1, zF, px1, topY, zF, px0, topY, zF, faceC[0], faceC[1], faceC[2], 0);
+      // Back spandrel face (-Z)
+      this.pushQuad(px1, py1, zB, px0, py0, zB, px0, topY, zB, px1, topY, zB, shadeC[0], shadeC[1], shadeC[2], 0);
+      // Underside intrados vault
+      this.pushQuad(px0, py0, zB, px1, py1, zB, px1, py1, zF, px0, py0, zF, shadeC[0], shadeC[1], shadeC[2], 0);
+    }
+    // Sunlit top cornice deck
+    this.pushBox(midX, topY + 0.14, z, halfSpan * 2 + 0.22, 0.28, depthZ + 0.26, topC, topC, faceC);
+  }
+
+  /**
+   * Continuous gleaming 3D Torus / Halo Ring for Harmonic Speed Rings (zero disconnected dots!).
+   */
+  pushTorusRing(
+    cx: number,
+    cy: number,
+    cz: number,
+    radiusY: number,
+    radiusZ: number,
+    tubeRadius: number,
+    segs: number,
+    litColor: [number, number, number],
+    coreColor: [number, number, number],
+    emissive = 1.35
+  ): void {
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI * 2;
+      const a1 = ((i + 1) / segs) * Math.PI * 2;
+      const s0 = Math.sin(a0);
+      const c0 = Math.cos(a0);
+      const s1 = Math.sin(a1);
+      const c1 = Math.cos(a1);
+
+      const y0Out = cy + s0 * (radiusY + tubeRadius);
+      const z0Out = cz + c0 * (radiusZ + tubeRadius);
+      const y1Out = cy + s1 * (radiusY + tubeRadius);
+      const z1Out = cz + c1 * (radiusZ + tubeRadius);
+
+      const y0In = cy + s0 * (radiusY - tubeRadius);
+      const z0In = cz + c0 * (radiusZ - tubeRadius);
+      const y1In = cy + s1 * (radiusY - tubeRadius);
+      const z1In = cz + c1 * (radiusZ - tubeRadius);
+
+      const xL = cx - tubeRadius * 0.7;
+      const xR = cx + tubeRadius * 0.7;
+
+      // Outer ribbon band
+      this.pushQuad(xL, y0Out, z0Out, xR, y0Out, z0Out, xR, y1Out, z1Out, xL, y1Out, z1Out, litColor[0], litColor[1], litColor[2], emissive);
+      // Inner gleaming ribbon band
+      this.pushQuad(xR, y0In, z0In, xL, y0In, z0In, xL, y1In, z1In, xR, y1In, z1In, coreColor[0], coreColor[1], coreColor[2], emissive * 1.05);
+      // Front-facing side ring (-X)
+      this.pushQuad(xL, y0In, z0In, xL, y0Out, z0Out, xL, y1Out, z1Out, xL, y1In, z1In, litColor[0], litColor[1], litColor[2], emissive);
+      // Back-facing side ring (+X)
+      this.pushQuad(xR, y0Out, z0Out, xR, y0In, z0In, xR, y1In, z1In, xR, y1Out, z1Out, coreColor[0], coreColor[1], coreColor[2], emissive * 0.9);
+    }
+  }
+
+  /**
+   * Iconic Monument Valley Temple Pavilion Dome perched on slender columns.
+   */
+  pushTempleDome(
+    cx: number,
+    baseY: number,
+    cz: number,
+    scale: number,
+    topC: [number, number, number],
+    faceC: [number, number, number],
+    shadeC: [number, number, number],
+    accentGlow: [number, number, number]
+  ): void {
+    const w = 4.6 * scale;
+    const h = 4.2 * scale;
+    // Stepped plinth
+    this.pushBox(cx, baseY - 2.2 * scale, cz, w * 1.15, 5.2 * scale, w * 0.85, topC, faceC, shadeC);
+    this.pushBox(cx, baseY + 0.55 * scale, cz, w * 0.96, 0.55 * scale, w * 0.72, topC, topC, faceC);
+    // Colonnade pillars
+    for (let k = -1; k <= 1; k += 2) {
+      this.pushBox(cx + k * w * 0.36, baseY + h * 0.55, cz + w * 0.24, 0.45 * scale, h, 0.45 * scale, topC, faceC, shadeC);
+      this.pushBox(cx + k * w * 0.36, baseY + h * 0.55, cz - w * 0.24, 0.45 * scale, h, 0.45 * scale, topC, shadeC, shadeC);
+    }
+    // Inner glowing sanctum flame
+    this.pushOctahedron(cx, baseY + h * 0.52, cz, 0.42 * scale, 1.5, 0.4, accentGlow, accentGlow, 1.15);
+    // Cornice & stepped geometric dome
+    const corniceY = baseY + h + 0.55 * scale;
+    this.pushBox(cx, corniceY, cz, w * 1.05, 0.48 * scale, w * 0.82, topC, topC, faceC);
+    this.pushFrustum(cx, corniceY + 0.2 * scale, corniceY + 1.5 * scale, cz, w * 0.42, w * 0.31, 8, faceC);
+    this.pushFrustum(cx, corniceY + 1.5 * scale, corniceY + 2.45 * scale, cz, w * 0.31, w * 0.08, 8, topC);
+    this.pushPyramid(cx, corniceY + 2.45 * scale, cz, 0.16 * scale, 1.1 * scale, 0.16 * scale, accentGlow, topC, 0.7);
   }
 }
 

@@ -19,15 +19,18 @@ export interface TerrainSpan {
 }
 
 export type StructureKind =
-  | 'arch'      // Low archway: slide under OR land & run on top terrace
-  | 'platform'  // Elevated Monument Valley stone viaduct with pillars
+  | 'arch'      // Architectural archway: slide under OR land & run on top terrace
+  | 'platform'  // Elevated Monument Valley arched stone viaduct with colonnade
   | 'gate'      // Luminous Light Gate: resets air-dash, boosts speed & flow
   | 'ribbon'    // Flowing luminous aerial ribbon rail (World 2 signature)
   | 'monolith'  // Etched stone wall-kick obelisk (World 3 signature)
-  | 'barrier'   // Translucent crystal prism: jump over OR light-dash to shatter
-  | 'hazard'    // Clean dark geometric thorn cluster flush on terrain
+  | 'barrier'   // Translucent crystal prism: jump over OR light-dash / overdrive to shatter
+  | 'hazard'    // Dark geometric obsidian thorns (near-miss grazeable!)
   | 'updraft'   // Shimmering vertical wind column that lifts gliding travelers high
-  | 'bridge';   // Ancient sandstone slab that gracefully crumbles after passage
+  | 'bridge'    // Ancient sandstone slab that gracefully crumbles after passage
+  | 'bounce'    // Luminous architectural lotus resonance pad: launches sky-high for flips!
+  | 'ring'      // Floating golden harmonic speed ring: chainable aerial trajectory boost!
+  | 'banner';   // Interactive silk prayer banner / temple lantern awakened as you glide past!
 
 export interface WorldStructure {
   id: number;
@@ -45,10 +48,13 @@ export interface WorldStructure {
   triggered?: boolean;
   shattered?: boolean;
   shatterTime?: number;
+  grazed?: boolean;
   /** Crumble bridge runtime state */
   collapseTimer?: number;
   collapsed?: boolean;
   fallOffset?: number;
+  /** Interactive banner ripple energy (0..1) */
+  ripple?: number;
 }
 
 export interface LightShard {
@@ -70,7 +76,7 @@ export interface AmbientParticle {
   life: number;
   maxLife: number;
   color: string;
-  kind: 'dust' | 'spark' | 'shard' | 'ring' | 'wind';
+  kind: 'dust' | 'spark' | 'shard' | 'ring' | 'wind' | 'petal' | 'ember';
 }
 
 export interface AmbientBird {
@@ -84,12 +90,31 @@ export interface AmbientBird {
   scale: number;
 }
 
+export interface ShootingStar {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+}
+
+export interface CalligraphicWhisper {
+  active: boolean;
+  text: string;
+  x: number;
+  y: number;
+  life: number;
+  maxLife: number;
+}
+
 export interface GhostSample {
   t: number;
   x: number;
   y: number;
-  sliding: number; // 0 or 1
-  gliding: number; // 0 or 1
+  sliding: number;
+  gliding: number;
 }
 
 export interface InputState {
@@ -123,6 +148,7 @@ export interface RunnerState {
   runPhase: number;
   leanAngle: number;
   spinAngle: number;
+  spinCount: number;
   spinArmed: boolean;
   spinCompleted: boolean;
   squashX: number;
@@ -145,6 +171,8 @@ export interface CameraState {
   /** Vertical world span in meters visible on screen (smaller = zoomed in). */
   viewHeight: number;
   shake: number;
+  /** Subtle dynamic warp kick when threading speed rings or activating Overdrive (0..1). */
+  warp: number;
 }
 
 export interface StageDefinition {
@@ -159,16 +187,25 @@ export interface StageDefinition {
   spans: TerrainSpan[];
   structures: WorldStructure[];
   shards: LightShard[];
-  /** Scenic background ruins/monoliths (purely visual). */
   landmarks: ScenicLandmark[];
 }
 
 export interface ScenicLandmark {
   x: number;
   y: number;
-  kind: 'spire' | 'ruinArch' | 'obelisk' | 'aqueduct' | 'ring' | 'monolithPair' | 'astrolabe';
+  kind:
+    | 'spire'
+    | 'ruinArch'
+    | 'obelisk'
+    | 'aqueduct'
+    | 'ring'
+    | 'monolithPair'
+    | 'astrolabe'
+    | 'templeDome'
+    | 'waterfall'
+    | 'cypress';
   scale: number;
-  layer: 'far' | 'mid';
+  layer: 'far' | 'mid' | 'fore';
 }
 
 export type AudioEvent =
@@ -180,9 +217,14 @@ export type AudioEvent =
   | { type: 'shatter' }
   | { type: 'wallKick' }
   | { type: 'grindStart' }
-  | { type: 'somersault' }
+  | { type: 'somersault'; flips: number }
   | { type: 'updraft' }
   | { type: 'bridgeCrumble' }
+  | { type: 'bounce' }
+  | { type: 'ring'; chain: number }
+  | { type: 'graze' }
+  | { type: 'banner' }
+  | { type: 'overdrive' }
   | { type: 'zenRescue' }
   | { type: 'complete' }
   | { type: 'fall' };
@@ -204,15 +246,22 @@ export interface RunState {
   shardGoal: number;
   shardStreak: number;
   shardStreakTimer: number;
+  ringChain: number;
+  ringChainTimer: number;
+  trickCombo: number;
+  trickComboTimer: number;
   somersaultsLanded: number;
-  /** Smooth 0..1 luminous flow state (no arcade popups, drives scarf length, camera & audio). */
+  /** Smooth 0..1 luminous flow state (drives scarf, lighting, camera & orchestra). */
   flow: number;
   peakFlow: number;
+  /** Radiant Overdrive active when flow >= 0.85 (smashes hazards, blazing comet scarf!). */
+  overdrive: boolean;
+  overdriveTimer: number;
   /** 0..1 day-to-night cycle phase (fixed per stage or smoothly cycling in Endless). */
   skyCycle: number;
-  /** Subtle white/warm flash on Light Gate or Sanctum crossing (0..1). */
+  /** Subtle luminous screen bloom pulse on major moments (0..1). */
   lightPulse: number;
-  /** Brief tactile freeze (seconds) on Crystal Barrier shatter. */
+  /** Brief tactile freeze (seconds) on crystal shatter / bounce / near-miss. */
   hitstopTimer: number;
   runner: RunnerState;
   scarf: ScarfNode[];
@@ -225,17 +274,17 @@ export interface RunState {
   particleCursor: number;
   birds: AmbientBird[];
   birdCursor: number;
+  shootingStars: ShootingStar[];
+  whispers: CalligraphicWhisper[];
+  whisperCursor: number;
   ghostPlayback: GhostSample[] | null;
   ghostRecording: GhostSample[];
   ghostRecordTimer: number;
   events: AudioEvent[];
-  /** Endless generator frontier cursor (world X). */
   endlessCursorX: number;
   endlessCursorY: number;
   endlessNextId: number;
-  /** Auto-pilot demo mode when on title screen. */
   isTitleDemo: boolean;
-  /** Completion glide timer after passing finishX. */
   completeGlideTimer: number;
 }
 
@@ -243,7 +292,7 @@ export interface StageRecord {
   completed: boolean;
   bestShards: number;
   bestFlow: number;
-  stars: number; // 1 = completed, 2 = shardGoal, 3 = radiant flow
+  stars: number;
 }
 
 export interface SaveData {
@@ -272,6 +321,8 @@ export interface HudSnapshot {
   shardGoal: number;
   flow: number;
   peakFlow: number;
+  overdrive: boolean;
+  trickCombo: number;
   somersaultsLanded: number;
   starsEarned: number;
   dashReady: boolean;

@@ -66,24 +66,27 @@ export class Minimalist2DRenderer {
 
     const metrics = getViewportMetrics(cam, w, h);
 
-    // 1. Sky Gradient, Stars, Volumetric Sunbeams & Celestial Disc
+    // 1. Sky Gradient, Stars, Shooting Stars, Aurora, Volumetric Sunbeams & Celestial Disc
     this.drawSky(ctx, w, h, state, palette);
 
-    // 2. Parallax Atmospheric Ridges, Distant Architecture & Origami Birds
-    this.drawParallaxMountains(ctx, w, h, state, palette, 0.06, 0.56, 78, palette.farLayer, 1.0);
+    // 2. Deep Horizon Ridges, Temple Domes, Waterfalls & Origami Birds
+    this.drawParallaxMountains(ctx, w, h, state, 0.04, 0.50, 92, palette.farLayer, 0.72);
+    this.drawParallaxMountains(ctx, w, h, state, 0.09, 0.58, 72, palette.farLayer, 0.94);
     this.drawLandmarks(ctx, state, palette, metrics, 'far');
-    this.drawHorizonMist(ctx, w, h, palette, 0.34, 0.42);
-    this.drawParallaxMountains(ctx, w, h, state, palette, 0.16, 0.67, 56, palette.midLayer, 1.0);
+    this.drawHorizonMist(ctx, w, h, palette, 0.34, 0.38);
+    this.drawParallaxMountains(ctx, w, h, state, 0.17, 0.67, 54, palette.midLayer, 1.0);
     this.drawLandmarks(ctx, state, palette, metrics, 'mid');
     this.drawBirds(ctx, state, palette, metrics);
-    this.drawHorizonMist(ctx, w, h, palette, 0.54, 0.22);
+    this.drawMirrorSea(ctx, w, h, state, palette, metrics);
+    this.drawHorizonMist(ctx, w, h, palette, 0.56, 0.18);
 
-    // 3. Back-layer Structures (viaduct columns, arches, monoliths, ribbons, updrafts, bridges, sanctum)
+    // 3. Back-layer Architecture & Wonders
     if (state.mode === 'stage' && state.stageLength > 0) {
       this.drawSanctumGate(ctx, state, palette, metrics);
     }
     for (let i = 0; i < state.structures.length; i++) {
       const s = state.structures[i];
+      if (s.shattered) continue;
       if (s.x + s.width < metrics.worldLeft - 6 || s.x > metrics.worldRight + 6) continue;
       if (
         s.kind === 'platform' ||
@@ -91,20 +94,28 @@ export class Minimalist2DRenderer {
         s.kind === 'monolith' ||
         s.kind === 'ribbon' ||
         s.kind === 'updraft' ||
-        s.kind === 'bridge'
+        s.kind === 'bridge' ||
+        s.kind === 'banner'
       ) {
         this.drawStructure(ctx, s, state, palette, metrics);
       }
     }
 
-    // 4. Sculpted Foreground Terrain Spans
+    // 4. Sculpted Foreground Terrain Spans with Cliff Strata & Embedded Temple Lanterns
     this.drawTerrain(ctx, state, palette, metrics);
 
-    // 5. Foreground Interactive Structures (Gates, Barriers, Hazards)
+    // 5. Foreground Interactive Structures (Gates, Rings, Bounce Pads, Barriers, Hazards)
     for (let i = 0; i < state.structures.length; i++) {
       const s = state.structures[i];
+      if (s.shattered) continue;
       if (s.x + s.width < metrics.worldLeft - 4 || s.x > metrics.worldRight + 4) continue;
-      if (s.kind === 'gate' || s.kind === 'barrier' || s.kind === 'hazard') {
+      if (
+        s.kind === 'gate' ||
+        s.kind === 'barrier' ||
+        s.kind === 'hazard' ||
+        s.kind === 'bounce' ||
+        s.kind === 'ring'
+      ) {
         this.drawStructure(ctx, s, state, palette, metrics);
       }
     }
@@ -112,20 +123,30 @@ export class Minimalist2DRenderer {
     // 6. Faceted Light Shards
     this.drawShards(ctx, state, palette, metrics);
 
-    // 7. Luminous Ghost Companion (Stage Best-Run Echo)
+    // 7. Luminous Ghost Companion
     this.drawGhostCompanion(ctx, state, palette, metrics);
 
-    // 8. Flowing Verlet Scarf & Stylized Hero Silhouette
+    // 8. Hero Aura Glow, Flowing Verlet Scarf & Traveler Silhouette
+    this.drawHeroAura(ctx, state, palette, metrics);
     this.drawScarf(ctx, state, palette, metrics);
     this.drawHero(ctx, state, palette, metrics);
 
-    // 9. Ambient Dust, Sparks, Wind Ribbons & Shatter Shards
+    // 9. Ambient Dust, Sparks, Petals, Embers & Wind Filaments
     this.drawParticles(ctx, state, metrics);
 
-    // 10. Subtle Luminous Pulse on Light Gate / Somersault / Stage Completion
+    // 10. Foreground Parallax Silhouette Framing (1.35x speed!)
+    this.drawLandmarks(ctx, state, palette, metrics, 'fore');
+
+    // 11. Subtle Gallery Vignette & Luminous Pulse
+    const vig = ctx.createRadialGradient(w * 0.5, h * 0.5, h * 0.35, w * 0.5, h * 0.5, w * 0.72);
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(8,6,18,0.28)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(-16, -16, w + 32, h + 32);
+
     if (state.lightPulse > 0.01) {
       ctx.fillStyle = palette.accentGlow;
-      ctx.globalAlpha = state.lightPulse * 0.14;
+      ctx.globalAlpha = state.lightPulse * 0.16;
       ctx.fillRect(-16, -16, w + 32, h + 32);
       ctx.globalAlpha = 1;
     }
@@ -149,23 +170,44 @@ export class Minimalist2DRenderer {
 
     if (p.starAlpha > 0.02) {
       ctx.save();
-      for (let i = 0; i < 46; i++) {
+      for (let i = 0; i < 52; i++) {
         const sx = (((i * 197.3) % 1000) / 1000) * w;
         const sy = (((i * 89.7) % 1000) / 1000) * h * 0.56;
-        const twinkle = 0.55 + 0.45 * Math.sin(state.time * (1.2 + (i % 5) * 0.35) + i * 1.9);
-        const r = i % 7 === 0 ? 1.8 : 1.1;
+        const twinkle = 0.55 + 0.45 * Math.sin(state.time * (1.3 + (i % 5) * 0.35) + i * 1.9);
+        const r = i % 7 === 0 ? 1.9 : 1.15;
         ctx.fillStyle = '#FFFDF5';
-        ctx.globalAlpha = p.starAlpha * twinkle * 0.8;
+        ctx.globalAlpha = p.starAlpha * twinkle * 0.85;
         ctx.beginPath();
         ctx.arc(sx, sy, r, 0, Math.PI * 2);
         ctx.fill();
       }
+      // Shooting Stars streaking quietly across the twilight sky
+      for (let i = 0; i < state.shootingStars.length; i++) {
+        const st = state.shootingStars[i];
+        if (!st.active) continue;
+        const t = st.life / st.maxLife;
+        const sx = st.x * w;
+        const sy = st.y * h;
+        const tailX = sx - st.vx * w * 0.14;
+        const tailY = sy - st.vy * h * 0.14;
+        const sGrad = ctx.createLinearGradient(sx, sy, tailX, tailY);
+        sGrad.addColorStop(0, '#FFFFFF');
+        sGrad.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.strokeStyle = sGrad;
+        ctx.globalAlpha = t * p.starAlpha * 0.9;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(tailX, tailY);
+        ctx.stroke();
+      }
+
       if (p.starAlpha > 0.45) {
         const auroraY = h * 0.22;
         const aGrad = ctx.createLinearGradient(0, auroraY - 80, 0, auroraY + 120);
         aGrad.addColorStop(0, 'rgba(127, 234, 224, 0)');
-        aGrad.addColorStop(0.42, 'rgba(127, 234, 224, 0.14)');
-        aGrad.addColorStop(0.75, 'rgba(186, 140, 240, 0.07)');
+        aGrad.addColorStop(0.42, 'rgba(127, 234, 224, 0.18)');
+        aGrad.addColorStop(0.75, 'rgba(196, 140, 248, 0.10)');
         aGrad.addColorStop(1, 'rgba(127, 234, 224, 0)');
         ctx.fillStyle = aGrad;
         ctx.globalAlpha = p.starAlpha;
@@ -184,59 +226,61 @@ export class Minimalist2DRenderer {
       ctx.restore();
     }
 
-    // Minimalist Sun / Moon Disc with Concentric Halo & Volumetric Diagonal Sunbeams
     const sunX = w * 0.74;
-    const sunY = h * 0.26;
+    const sunY = h * 0.25;
     const sunR = Math.min(w, h) * 0.068;
 
-    // Feathered diagonal volumetric sunbeams drifting across the sky
+    // Volumetric diagonal sunbeams
     ctx.save();
-    for (let i = 0; i < 3; i++) {
-      const drift = Math.sin(state.time * 0.22 + i * 2.1) * 32;
-      const beamW = w * (0.09 + i * 0.035);
-      const bx0 = sunX - 40 - i * 115 + drift;
-      const bx1 = bx0 - h * 0.62;
+    for (let i = 0; i < 4; i++) {
+      const drift = Math.sin(state.time * 0.24 + i * 1.9) * 34;
+      const beamW = w * (0.08 + i * 0.032);
+      const bx0 = sunX - 20 - i * 110 + drift;
+      const bx1 = bx0 - h * 0.65;
       const bGrad = ctx.createLinearGradient(sunX, sunY, bx1, h * 0.92);
-      bGrad.addColorStop(0, `${p.celestialGlow}26`);
-      bGrad.addColorStop(0.55, `${p.celestialGlow}0F`);
+      bGrad.addColorStop(0, `${p.celestialGlow}32`);
+      bGrad.addColorStop(0.55, `${p.celestialGlow}14`);
       bGrad.addColorStop(1, `${p.celestialGlow}00`);
       ctx.fillStyle = bGrad;
       ctx.beginPath();
       ctx.moveTo(bx0, 0);
       ctx.lineTo(bx0 + beamW, 0);
-      ctx.lineTo(bx1 + beamW * 1.45, h);
+      ctx.lineTo(bx1 + beamW * 1.48, h);
       ctx.lineTo(bx1, h);
       ctx.closePath();
       ctx.fill();
     }
     ctx.restore();
 
-    const halo = ctx.createRadialGradient(sunX, sunY, sunR * 0.7, sunX, sunY, sunR * 3.8);
+    const halo = ctx.createRadialGradient(sunX, sunY, sunR * 0.65, sunX, sunY, sunR * 4.2);
     halo.addColorStop(0, p.celestialGlow);
-    halo.addColorStop(0.35, `${p.celestialGlow}44`);
+    halo.addColorStop(0.32, `${p.celestialGlow}55`);
     halo.addColorStop(1, `${p.celestialGlow}00`);
     ctx.save();
-    ctx.globalAlpha = 0.65;
+    ctx.globalAlpha = 0.75;
     ctx.fillStyle = halo;
     ctx.beginPath();
-    ctx.arc(sunX, sunY, sunR * 3.8, 0, Math.PI * 2);
+    ctx.arc(sunX, sunY, sunR * 4.2, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.strokeStyle = p.celestial;
-    ctx.globalAlpha = 0.16;
+    ctx.globalAlpha = 0.18;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(sunX, sunY, sunR * 1.65, 0, Math.PI * 2);
+    ctx.arc(sunX, sunY, sunR * 1.68, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 0.09;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, sunR * 2.35, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.globalAlpha = 0.96;
+    ctx.globalAlpha = 0.98;
     ctx.fillStyle = p.celestial;
     ctx.beginPath();
     ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    // Quiet drifting minimalist cloud bands
     ctx.save();
     ctx.fillStyle = p.skyHorizon;
     ctx.globalAlpha = 0.16;
@@ -255,12 +299,48 @@ export class Minimalist2DRenderer {
     ctx.restore();
   }
 
+  private drawMirrorSea(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    state: RunState,
+    p: WorldPalette,
+    m: ViewportMetrics
+  ): void {
+    const seaWorldY = state.camera.y - 6.6;
+    const seaY = worldToScreenY(seaWorldY, state.camera, m);
+    if (seaY >= h + 20) return;
+
+    ctx.save();
+    const grad = ctx.createLinearGradient(0, seaY, 0, h);
+    grad.addColorStop(0, p.skyHorizon);
+    grad.addColorStop(0.35, p.skyMid);
+    grad.addColorStop(1, p.skyTop);
+    ctx.globalAlpha = 0.72;
+    ctx.fillStyle = grad;
+    ctx.fillRect(-16, seaY, w + 32, h - seaY + 20);
+
+    // Sun/Moon water reflection shimmer ticks
+    const sunX = w * 0.74;
+    ctx.fillStyle = p.celestialGlow;
+    for (let k = 0; k < 10; k++) {
+      const ry = seaY + 6 + k * 14;
+      if (ry > h) break;
+      const rw = (88 - k * 5) + Math.sin(state.time * 3.5 + k * 1.7) * 16;
+      const rx = sunX + Math.cos(state.time * 2.1 + k) * 12;
+      ctx.globalAlpha = 0.42 - k * 0.032;
+      ctx.beginPath();
+      ctx.roundRect(rx - rw * 0.5, ry, rw, 3.2, 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   private drawParallaxMountains(
     ctx: CanvasRenderingContext2D,
     w: number,
     h: number,
     state: RunState,
-    _p: WorldPalette,
     parallax: number,
     baseHeightRatio: number,
     amp: number,
@@ -317,7 +397,7 @@ export class Minimalist2DRenderer {
   ): void {
     ctx.save();
     ctx.strokeStyle = p.heroBody;
-    ctx.globalAlpha = 0.45;
+    ctx.globalAlpha = 0.48;
     ctx.lineCap = 'round';
     for (let i = 0; i < state.birds.length; i++) {
       const b = state.birds[i];
@@ -344,26 +424,76 @@ export class Minimalist2DRenderer {
     m: ViewportMetrics,
     layer: ScenicLandmark['layer']
   ): void {
-    const parallax = layer === 'far' ? 0.24 : 0.45;
-    const fill = layer === 'far' ? p.farLayer : p.midLayer;
-    const baseScreenY = m.height * (layer === 'far' ? 0.62 : 0.72);
+    const parallax = layer === 'far' ? 0.24 : layer === 'mid' ? 0.45 : 1.32;
+    const fill = layer === 'far' ? p.farLayer : layer === 'mid' ? p.midLayer : p.terrainDeep;
+    const baseScreenY = m.height * (layer === 'far' ? 0.60 : layer === 'mid' ? 0.72 : 0.96);
 
     ctx.save();
     ctx.fillStyle = fill;
     ctx.strokeStyle = p.skyHorizon;
-    ctx.globalAlpha = layer === 'far' ? 0.72 : 0.88;
+    ctx.globalAlpha = layer === 'far' ? 0.75 : layer === 'mid' ? 0.90 : 0.85;
 
     for (let i = 0; i < state.landmarks.length; i++) {
       const lm = state.landmarks[i];
       if (lm.layer !== layer) continue;
       const sx =
-        m.width * 0.5 +
-        (lm.x - state.camera.x * parallax) * (m.ppm * (layer === 'far' ? 0.42 : 0.62));
-      if (sx < -240 || sx > m.width + 240) continue;
+        layer === 'fore'
+          ? m.width * 0.5 + (lm.x - state.camera.x * parallax) * m.ppm
+          : m.width * 0.5 +
+            (lm.x - state.camera.x * parallax) * (m.ppm * (layer === 'far' ? 0.42 : 0.62));
+      if (sx < -260 || sx > m.width + 260) continue;
       const sy = baseScreenY - (lm.y - state.camera.y * 0.15) * (m.ppm * 0.2);
-      const u = m.ppm * lm.scale * (layer === 'far' ? 0.62 : 0.88);
+      const u = m.ppm * lm.scale * (layer === 'far' ? 0.62 : layer === 'mid' ? 0.88 : 1.15);
 
-      if (lm.kind === 'spire') {
+      if (layer === 'fore') {
+        ctx.beginPath();
+        ctx.moveTo(sx - u * 0.32, m.height + 24);
+        ctx.lineTo(sx - u * 0.22, m.height - u * 4.2);
+        ctx.lineTo(sx, m.height - u * 4.8);
+        ctx.lineTo(sx + u * 0.22, m.height - u * 4.2);
+        ctx.lineTo(sx + u * 0.32, m.height + 24);
+        ctx.closePath();
+        ctx.fill();
+        continue;
+      }
+
+      if (lm.kind === 'templeDome') {
+        ctx.fillRect(sx - u * 1.4, sy - u * 1.8, u * 2.8, u * 5.6);
+        ctx.beginPath();
+        ctx.arc(sx, sy - u * 1.8, u * 1.15, Math.PI, 0);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(sx - u * 0.12, sy - u * 2.9);
+        ctx.lineTo(sx, sy - u * 3.7);
+        ctx.lineTo(sx + u * 0.12, sy - u * 2.9);
+        ctx.closePath();
+        ctx.fill();
+        // Glowing temple sanctuary flame
+        ctx.fillStyle = p.accentGlow;
+        ctx.beginPath();
+        ctx.arc(sx, sy - u * 0.75, u * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = fill;
+      } else if (lm.kind === 'waterfall') {
+        ctx.fillRect(sx - u * 1.2, sy - u * 2.6, u * 2.4, u * 0.5);
+        ctx.fillRect(sx - u * 1.1, sy - u * 2.6, u * 0.42, u * 6.4);
+        ctx.fillRect(sx + u * 0.68, sy - u * 2.6, u * 0.42, u * 6.4);
+        const wGrad = ctx.createLinearGradient(sx, sy - u * 2.2, sx, sy + u * 4.2);
+        wGrad.addColorStop(0, p.accentGlow);
+        wGrad.addColorStop(0.6, p.skyHorizon);
+        wGrad.addColorStop(1, `${p.mist}00`);
+        ctx.fillStyle = wGrad;
+        ctx.fillRect(sx - u * 0.42, sy - u * 2.2, u * 0.84, u * 6.6);
+        ctx.fillStyle = fill;
+      } else if (lm.kind === 'cypress') {
+        const sway = Math.sin(state.time * 2.2 + lm.x * 0.4) * u * 0.18;
+        ctx.beginPath();
+        ctx.moveTo(sx - u * 0.35, sy + u * 2.2);
+        ctx.quadraticCurveTo(sx - u * 0.2, sy - u * 1.0, sx + sway, sy - u * 3.1);
+        ctx.quadraticCurveTo(sx + u * 0.22, sy - u * 1.0, sx + u * 0.35, sy + u * 2.2);
+        ctx.closePath();
+        ctx.fill();
+      } else if (lm.kind === 'spire') {
         ctx.beginPath();
         ctx.moveTo(sx - u * 0.55, sy + u * 4);
         ctx.lineTo(sx - u * 0.14, sy - u * 3.8);
@@ -385,6 +515,9 @@ export class Minimalist2DRenderer {
           ctx.lineTo(ox + u * 0.35, sy + u * 4);
           ctx.closePath();
           ctx.fill();
+          ctx.fillStyle = p.accentGlow;
+          ctx.fillRect(ox - u * 0.05, sy - oh * 0.78, u * 0.1, u * 0.65);
+          ctx.fillStyle = fill;
         }
       } else if (lm.kind === 'ruinArch' || lm.kind === 'aqueduct') {
         const bays = lm.kind === 'aqueduct' ? 3 : 1;
@@ -402,7 +535,6 @@ export class Minimalist2DRenderer {
         ctx.arc(sx, sy - u * 1.9, u * 1.65, 0, Math.PI * 2);
         ctx.stroke();
       } else if (lm.kind === 'astrolabe') {
-        // Monument Valley rotating concentric celestial astrolabe
         const cy = sy - u * 2.4;
         const rOuter = u * 2.0;
         const rInner = u * 1.25;
@@ -422,14 +554,14 @@ export class Minimalist2DRenderer {
 
         ctx.rotate(-state.time * 0.55);
         ctx.strokeStyle = p.accentGlow;
-        ctx.globalAlpha = 0.5;
+        ctx.globalAlpha = 0.6;
         ctx.beginPath();
         ctx.ellipse(0, 0, rInner * 0.72, rInner * 0.72, 0, 0, Math.PI * 1.4);
         ctx.stroke();
 
         ctx.fillStyle = p.accentGlow;
-        ctx.globalAlpha = 0.75;
-        const dr = u * 0.24;
+        ctx.globalAlpha = 0.9;
+        const dr = u * 0.26;
         ctx.beginPath();
         ctx.moveTo(0, -dr * 1.4);
         ctx.lineTo(dr, 0);
@@ -491,25 +623,46 @@ export class Minimalist2DRenderer {
       ctx.fillStyle = bodyGrad;
       ctx.fill();
 
+      // Architectural stepped cliff ledge ribbon
       ctx.beginPath();
       for (let k = 0; k < pts.length; k++) {
-        const off = 9;
+        const off = m.ppm * 3.4;
         if (k === 0) ctx.moveTo(pts[k].sx, pts[k].sy + off);
         else ctx.lineTo(pts[k].sx, pts[k].sy + off);
       }
-      ctx.strokeStyle = p.terrainDeep;
-      ctx.globalAlpha = 0.35;
-      ctx.lineWidth = 4;
+      ctx.strokeStyle = p.terrainCrest;
+      ctx.globalAlpha = 0.22;
+      ctx.lineWidth = 3;
       ctx.stroke();
       ctx.globalAlpha = 1;
 
+      // Embedded glowing cliffside temple alcoves every 16m
+      const firstLantern = Math.ceil(x0 / 16) * 16;
+      ctx.save();
+      for (let lx = firstLantern; lx <= x1 - 1.5; lx += 16) {
+        const ly = sampleSpan(span, lx).y - 2.0;
+        const sx = worldToScreenX(lx, state.camera, m);
+        const sy = worldToScreenY(ly, state.camera, m);
+        const g = ctx.createRadialGradient(sx, sy, 2, sx, sy, m.ppm * 1.1);
+        g.addColorStop(0, `${p.accentGlow}88`);
+        g.addColorStop(1, `${p.accentGlow}00`);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(sx, sy, m.ppm * 1.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = p.accentGlow;
+        ctx.fillRect(sx - 3, sy - 7, 6, 14);
+      }
+      ctx.restore();
+
+      // Sunlit top crest stroke
       ctx.beginPath();
       for (let k = 0; k < pts.length; k++) {
         if (k === 0) ctx.moveTo(pts[k].sx, pts[k].sy);
         else ctx.lineTo(pts[k].sx, pts[k].sy);
       }
       ctx.strokeStyle = p.terrainCrest;
-      ctx.lineWidth = Math.max(2.5, m.ppm * 0.12);
+      ctx.lineWidth = Math.max(2.5, m.ppm * 0.13);
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.stroke();
@@ -530,26 +683,108 @@ export class Minimalist2DRenderer {
     const topY = worldToScreenY(s.y + s.height, state.camera, m);
     const sh = baseY - topY;
 
+    if (s.kind === 'banner') {
+      ctx.save();
+      ctx.strokeStyle = p.archFace;
+      ctx.lineWidth = Math.max(2, m.ppm * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(x0, baseY + 6);
+      ctx.lineTo(x0, topY);
+      ctx.stroke();
+
+      // Lantern orb
+      const glowR = m.ppm * (s.triggered ? 0.9 : 0.45);
+      const lGrad = ctx.createRadialGradient(x0, topY, 1, x0, topY, glowR);
+      lGrad.addColorStop(0, p.accentGlow);
+      lGrad.addColorStop(1, `${p.accentGlow}00`);
+      ctx.fillStyle = lGrad;
+      ctx.beginPath();
+      ctx.arc(x0, topY, glowR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rippling silk pennant
+      const ripple = 1 + (s.ripple ?? 0) * 2.5;
+      const len = m.ppm * 1.9;
+      const wave = Math.sin(state.time * 7 * ripple + s.id) * m.ppm * 0.22 * ripple;
+      ctx.fillStyle = s.triggered ? p.accentGlow : p.accent;
+      ctx.globalAlpha = s.triggered ? 0.95 : 0.72;
+      ctx.beginPath();
+      ctx.moveTo(x0, topY + 3);
+      ctx.quadraticCurveTo(x0 - len * 0.5, topY + wave, x0 - len, topY + m.ppm * 0.22 - wave);
+      ctx.lineTo(x0, topY + m.ppm * 0.58);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    if (s.kind === 'bounce') {
+      const cx = (x0 + x1) * 0.5;
+      const pulse = 1 + 0.09 * Math.sin(state.time * 5.2 + s.id);
+      ctx.save();
+      const glow = ctx.createRadialGradient(cx, baseY - 6, 4, cx, baseY - 6, sw * 0.95);
+      glow.addColorStop(0, `${p.accentGlow}AA`);
+      glow.addColorStop(1, `${p.accentGlow}00`);
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, baseY - 6, sw * 0.95, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = p.archFace;
+      ctx.beginPath();
+      ctx.roundRect(x0, baseY - m.ppm * 0.34, sw, m.ppm * 0.34, 6);
+      ctx.fill();
+      ctx.fillStyle = p.accentGlow;
+      ctx.beginPath();
+      ctx.roundRect(cx - sw * 0.42 * pulse, baseY - m.ppm * 0.48, sw * 0.84 * pulse, m.ppm * 0.16, 4);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    if (s.kind === 'ring') {
+      const cx = (x0 + x1) * 0.5;
+      const cy = (baseY + topY) * 0.5;
+      const rx = Math.max(8, sw * 0.38);
+      const ry = sh * 0.52;
+      ctx.save();
+      const halo = ctx.createRadialGradient(cx, cy, 4, cx, cy, ry * 1.45);
+      halo.addColorStop(0, s.triggered ? `${p.accentGlow}33` : `${p.accentGlow}77`);
+      halo.addColorStop(1, `${p.accent}00`);
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(cx, cy, ry * 1.45, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = s.triggered ? p.accentGlow : p.accent;
+      ctx.lineWidth = Math.max(3, m.ppm * 0.12);
+      ctx.globalAlpha = s.triggered ? 0.42 : 0.96;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
     if (s.kind === 'updraft') {
-      // Shimmering vertical column of rising luminous wind filaments
       ctx.save();
       const colGrad = ctx.createLinearGradient(0, baseY, 0, topY);
       colGrad.addColorStop(0, `${p.accentGlow}00`);
-      colGrad.addColorStop(0.3, `${p.accentGlow}24`);
-      colGrad.addColorStop(0.8, `${p.accent}1A`);
+      colGrad.addColorStop(0.3, `${p.accentGlow}28`);
+      colGrad.addColorStop(0.8, `${p.accent}1C`);
       colGrad.addColorStop(1, `${p.accentGlow}00`);
       ctx.fillStyle = colGrad;
       ctx.fillRect(x0, topY, sw, sh);
 
       ctx.strokeStyle = p.accentGlow;
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.8;
       ctx.lineCap = 'round';
       for (let k = 0; k < 5; k++) {
         const phase = (state.time * 1.45 + k * 0.23) % 1;
         const fx = x0 + sw * (0.14 + k * 0.18) + Math.sin(state.time * 3 + k) * 4;
         const fy1 = baseY - phase * sh;
         const fy0 = Math.min(baseY, fy1 + Math.min(sh * 0.34, 52));
-        ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.65;
+        ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.72;
         ctx.beginPath();
         ctx.moveTo(fx, fy0);
         ctx.lineTo(fx, fy1);
@@ -562,8 +797,7 @@ export class Minimalist2DRenderer {
     if (s.kind === 'bridge') {
       const fallPx = (s.fallOffset ?? 0) * m.ppm;
       if (fallPx > m.height + 100) return;
-      const shakeY =
-        s.triggered && !s.collapsed ? Math.sin(state.time * 75) * 2.5 : 0;
+      const shakeY = s.triggered && !s.collapsed ? Math.sin(state.time * 75) * 2.5 : 0;
       const slabs = 3;
       const gap = 3;
       const slabW = (sw - gap * (slabs - 1)) / slabs;
@@ -625,6 +859,8 @@ export class Minimalist2DRenderer {
       ctx.fillRect(x0, lintelBotY - Math.max(3, lintelH * 0.22), sw, Math.max(3, lintelH * 0.22));
       ctx.fillStyle = p.archTop;
       ctx.fillRect(x0, topY, sw, Math.max(3, lintelH * 0.22));
+      ctx.fillStyle = p.accentGlow;
+      ctx.fillRect(x0 + sw * 0.22, lintelBotY - 2, sw * 0.56, 2);
       return;
     }
 
@@ -655,14 +891,14 @@ export class Minimalist2DRenderer {
         else ctx.lineTo(px, py);
       }
       ctx.strokeStyle = p.accent;
-      ctx.lineWidth = Math.max(4, m.ppm * 0.22);
+      ctx.lineWidth = Math.max(4, m.ppm * 0.24);
       ctx.lineCap = 'round';
-      ctx.globalAlpha = 0.4;
+      ctx.globalAlpha = 0.45;
       ctx.stroke();
 
       ctx.strokeStyle = p.accentGlow;
       ctx.lineWidth = Math.max(2, m.ppm * 0.09);
-      ctx.globalAlpha = 0.96;
+      ctx.globalAlpha = 0.98;
       ctx.stroke();
       ctx.restore();
       return;
@@ -721,17 +957,17 @@ export class Minimalist2DRenderer {
       const pulse = 1 + 0.04 * Math.sin(state.time * 4.2 + s.id);
 
       ctx.save();
-      const gGrad = ctx.createRadialGradient(cx, cy, 2, cx, cy, ry * 1.15);
-      gGrad.addColorStop(0, s.triggered ? `${p.accentGlow}55` : `${p.accentGlow}66`);
+      const gGrad = ctx.createRadialGradient(cx, cy, 2, cx, cy, ry * 1.3);
+      gGrad.addColorStop(0, s.triggered ? `${p.accentGlow}55` : `${p.accentGlow}88`);
       gGrad.addColorStop(1, `${p.accent}00`);
       ctx.fillStyle = gGrad;
       ctx.beginPath();
-      ctx.ellipse(cx, cy, rx * 1.8, ry * 1.15, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy, rx * 2.0, ry * 1.3, 0, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.strokeStyle = s.triggered ? p.accentGlow : p.accent;
       ctx.lineWidth = Math.max(2.5, m.ppm * 0.1);
-      ctx.globalAlpha = s.triggered ? 0.45 : 0.95;
+      ctx.globalAlpha = s.triggered ? 0.45 : 0.96;
       ctx.beginPath();
       ctx.moveTo(cx, cy - ry * pulse);
       ctx.lineTo(cx + rx * pulse, cy);
@@ -742,7 +978,7 @@ export class Minimalist2DRenderer {
 
       ctx.strokeStyle = p.accentGlow;
       ctx.lineWidth = 1.2;
-      ctx.globalAlpha = s.triggered ? 0.25 : 0.72;
+      ctx.globalAlpha = s.triggered ? 0.25 : 0.78;
       ctx.beginPath();
       ctx.moveTo(cx, cy - ry * 0.72);
       ctx.lineTo(cx + rx * 0.58, cy);
@@ -755,7 +991,6 @@ export class Minimalist2DRenderer {
     }
 
     if (s.kind === 'barrier') {
-      if (s.shattered) return;
       const cx = (x0 + x1) * 0.5;
       ctx.save();
       ctx.beginPath();
@@ -766,7 +1001,7 @@ export class Minimalist2DRenderer {
       ctx.lineTo(x1, baseY);
       ctx.closePath();
       ctx.fillStyle = p.accent;
-      ctx.globalAlpha = 0.48;
+      ctx.globalAlpha = 0.52;
       ctx.fill();
 
       ctx.beginPath();
@@ -775,12 +1010,12 @@ export class Minimalist2DRenderer {
       ctx.lineTo(cx, baseY);
       ctx.closePath();
       ctx.fillStyle = p.accentGlow;
-      ctx.globalAlpha = 0.55;
+      ctx.globalAlpha = 0.62;
       ctx.fill();
 
       ctx.strokeStyle = p.accentGlow;
       ctx.lineWidth = 1.8;
-      ctx.globalAlpha = 0.92;
+      ctx.globalAlpha = 0.94;
       ctx.stroke();
       ctx.restore();
       return;
@@ -833,10 +1068,10 @@ export class Minimalist2DRenderer {
 
     ctx.save();
     const beam = ctx.createLinearGradient(sx, baseY, sx, 0);
-    beam.addColorStop(0, `${p.accentGlow}66`);
+    beam.addColorStop(0, `${p.accentGlow}77`);
     beam.addColorStop(1, `${p.accentGlow}00`);
     ctx.fillStyle = beam;
-    ctx.fillRect(sx - m.ppm * 1.1, 0, m.ppm * 2.2, baseY);
+    ctx.fillRect(sx - m.ppm * 1.2, 0, m.ppm * 2.4, baseY);
 
     ctx.fillStyle = p.archFace;
     ctx.fillRect(sx - m.ppm * 1.4, baseY - gateH, colW, gateH + 20);
@@ -876,10 +1111,10 @@ export class Minimalist2DRenderer {
       const r = m.ppm * 0.28 * (sh.collected ? 1 + sh.collectAnim * 0.8 : 1);
       const alpha = sh.collected ? 1 - sh.collectAnim : 1;
 
-      ctx.globalAlpha = alpha * 0.34;
+      ctx.globalAlpha = alpha * 0.44;
       ctx.fillStyle = p.accentGlow;
       ctx.beginPath();
-      ctx.arc(sx, sy, r * 1.9, 0, Math.PI * 2);
+      ctx.arc(sx, sy, r * 2.1, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.globalAlpha = alpha;
@@ -918,7 +1153,7 @@ export class Minimalist2DRenderer {
 
     ctx.save();
     ctx.translate(sx, sy);
-    ctx.globalAlpha = 0.36;
+    ctx.globalAlpha = 0.4;
     ctx.fillStyle = p.accentGlow;
     ctx.beginPath();
     ctx.moveTo(-u * 0.32, -u * 0.25);
@@ -932,6 +1167,29 @@ export class Minimalist2DRenderer {
     ctx.restore();
   }
 
+  private drawHeroAura(
+    ctx: CanvasRenderingContext2D,
+    state: RunState,
+    p: WorldPalette,
+    m: ViewportMetrics
+  ): void {
+    const strength = state.overdrive ? 0.55 : state.flow * 0.28;
+    if (strength < 0.08) return;
+    const sx = worldToScreenX(state.runner.x, state.camera, m);
+    const sy = worldToScreenY(state.runner.y + 0.9, state.camera, m);
+    const rad = m.ppm * (state.overdrive ? 3.2 : 2.1);
+    const g = ctx.createRadialGradient(sx, sy, 2, sx, sy, rad);
+    g.addColorStop(0, p.accentGlow);
+    g.addColorStop(1, `${p.accentGlow}00`);
+    ctx.save();
+    ctx.globalAlpha = strength;
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(sx, sy, rad, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   private drawScarf(
     ctx: CanvasRenderingContext2D,
     state: RunState,
@@ -940,13 +1198,13 @@ export class Minimalist2DRenderer {
   ): void {
     const scarf = state.scarf;
     if (scarf.length < 2) return;
-    const scarfColor = lerpHex(p.scarfBase, p.scarfFlow, state.flow);
+    const scarfColor = lerpHex(p.scarfBase, p.scarfFlow, state.overdrive ? 1.0 : state.flow);
 
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    if (state.flow > 0.3 || state.runner.gliding) {
+    if (state.flow > 0.28 || state.runner.gliding || state.overdrive) {
       ctx.beginPath();
       for (let i = 0; i < scarf.length; i++) {
         const sx = worldToScreenX(scarf[i].x, state.camera, m);
@@ -955,8 +1213,8 @@ export class Minimalist2DRenderer {
         else ctx.lineTo(sx, sy);
       }
       ctx.strokeStyle = p.accentGlow;
-      ctx.globalAlpha = Math.max(0.18, (state.flow - 0.25) * 0.45);
-      ctx.lineWidth = Math.max(6, m.ppm * 0.34);
+      ctx.globalAlpha = state.overdrive ? 0.65 : Math.max(0.18, (state.flow - 0.22) * 0.48);
+      ctx.lineWidth = Math.max(7, m.ppm * (state.overdrive ? 0.46 : 0.34));
       ctx.stroke();
     }
 
@@ -966,7 +1224,7 @@ export class Minimalist2DRenderer {
       const a = scarf[i - 1];
       const b = scarf[i];
       const t = i / scarf.length;
-      ctx.lineWidth = Math.max(1.5, m.ppm * (0.21 * (1 - t * 0.72)));
+      ctx.lineWidth = Math.max(1.5, m.ppm * (0.22 * (state.overdrive ? 1.3 : 1.0) * (1 - t * 0.72)));
       ctx.beginPath();
       ctx.moveTo(worldToScreenX(a.x, state.camera, m), worldToScreenY(a.y, state.camera, m));
       ctx.lineTo(worldToScreenX(b.x, state.camera, m), worldToScreenY(b.y, state.camera, m));
@@ -989,7 +1247,6 @@ export class Minimalist2DRenderer {
     ctx.save();
     ctx.translate(sx, sy);
 
-    // Smooth center-of-mass rotation for Sky Somersaults!
     if (r.spinAngle > 0.01) {
       ctx.translate(0, -u * 0.85);
       ctx.rotate(-r.spinAngle);
@@ -999,36 +1256,36 @@ export class Minimalist2DRenderer {
     ctx.rotate(-r.leanAngle);
     ctx.scale(r.squashX, r.squashY);
 
-    if (r.dashing) {
-      const streak = ctx.createLinearGradient(-u * 2.2, -u * 0.8, 0, -u * 0.8);
+    if (r.dashing || state.overdrive) {
+      const len = r.dashing ? 2.4 : 1.6;
+      const streak = ctx.createLinearGradient(-u * len, -u * 0.8, 0, -u * 0.8);
       streak.addColorStop(0, `${p.accentGlow}00`);
-      streak.addColorStop(1, `${p.accentGlow}AA`);
+      streak.addColorStop(1, r.dashing ? `${p.accentGlow}CC` : `${p.accentGlow}66`);
       ctx.fillStyle = streak;
       ctx.beginPath();
-      ctx.moveTo(-u * 2.2, -u * 0.85);
+      ctx.moveTo(-u * len, -u * 0.85);
       ctx.lineTo(u * 0.35, -u * 1.45);
       ctx.lineTo(u * 0.35, -u * 0.25);
       ctx.closePath();
       ctx.fill();
     }
 
-    // Unfurled Luminous Wingsuit Cloak Sail when Cloak-Gliding!
     if (r.gliding) {
       ctx.save();
       ctx.fillStyle = p.heroBody;
       ctx.beginPath();
       ctx.moveTo(u * 0.28, -u * 1.25);
-      ctx.quadraticCurveTo(-u * 0.55, -u * 1.38, -u * 1.15, -u * 0.82);
+      ctx.quadraticCurveTo(-u * 0.55, -u * 1.38, -u * 1.18, -u * 0.82);
       ctx.quadraticCurveTo(-u * 0.45, -u * 0.58, u * 0.16, -u * 0.56);
       ctx.closePath();
       ctx.fill();
 
       ctx.strokeStyle = p.accentGlow;
-      ctx.lineWidth = Math.max(1.8, u * 0.075);
-      ctx.globalAlpha = 0.85;
+      ctx.lineWidth = Math.max(1.8, u * 0.08);
+      ctx.globalAlpha = 0.9;
       ctx.beginPath();
       ctx.moveTo(u * 0.26, -u * 1.24);
-      ctx.quadraticCurveTo(-u * 0.52, -u * 1.36, -u * 1.14, -u * 0.82);
+      ctx.quadraticCurveTo(-u * 0.52, -u * 1.36, -u * 1.16, -u * 0.82);
       ctx.stroke();
       ctx.restore();
     }
@@ -1081,8 +1338,8 @@ export class Minimalist2DRenderer {
     ctx.closePath();
     ctx.fill();
 
-    ctx.strokeStyle = lerpHex(p.scarfBase, p.accentGlow, state.flow);
-    ctx.lineWidth = Math.max(1.5, u * 0.07);
+    ctx.strokeStyle = lerpHex(p.scarfBase, p.accentGlow, state.overdrive ? 1.0 : state.flow);
+    ctx.lineWidth = Math.max(1.5, u * 0.075);
     ctx.beginPath();
     ctx.moveTo(-u * 0.16, -u * 1.18);
     ctx.quadraticCurveTo(u * 0.04, -u * 1.1, u * 0.22, -u * 1.18);
@@ -1105,10 +1362,10 @@ export class Minimalist2DRenderer {
       const sy = worldToScreenY(pt.y, state.camera, m);
 
       if (pt.kind === 'wind') {
-        const len = pt.size * m.ppm * 1.45;
+        const len = pt.size * m.ppm * 1.5;
         ctx.strokeStyle = pt.color;
-        ctx.globalAlpha = Math.sin(t * Math.PI) * 0.26;
-        ctx.lineWidth = 1.4;
+        ctx.globalAlpha = Math.sin(t * Math.PI) * 0.3;
+        ctx.lineWidth = 1.5;
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(sx, sy);
@@ -1117,7 +1374,7 @@ export class Minimalist2DRenderer {
         continue;
       }
 
-      ctx.globalAlpha = t * (pt.kind === 'dust' ? 0.52 : 0.88);
+      ctx.globalAlpha = t * (pt.kind === 'dust' ? 0.55 : 0.9);
       if (pt.kind === 'ring') {
         const radius = (pt.size + (1 - t) * 2.6) * m.ppm;
         ctx.strokeStyle = pt.color;
@@ -1125,8 +1382,8 @@ export class Minimalist2DRenderer {
         ctx.beginPath();
         ctx.arc(sx, sy, radius, 0, Math.PI * 2);
         ctx.stroke();
-      } else if (pt.kind === 'shard') {
-        const r = pt.size * m.ppm * t;
+      } else if (pt.kind === 'shard' || pt.kind === 'petal') {
+        const r = pt.size * m.ppm * (pt.kind === 'petal' ? 0.9 : t);
         ctx.fillStyle = pt.color;
         ctx.beginPath();
         ctx.moveTo(sx, sy - r);
