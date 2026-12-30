@@ -262,6 +262,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 prefs.getBoolean("winter_theme", false) -> ThemeMode.WINTER
                 else -> ThemeMode.CLASSIC
             }
+            engine.render3D = prefs.getBoolean("render_3d", false)
             synth.setChristmasMode(engine.christmasTheme)
             synth.setNeonMode(engine.neonTheme)
             synth.setPlasticMode(engine.plasticTheme)
@@ -303,6 +304,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 .putString("wx_man_name", engine.manualWeather.name)
                 .putString("theme_mode_name", engine.themeMode.name)
                 .putBoolean("winter_theme", engine.winterTheme)
+                .putBoolean("render_3d", engine.render3D)
                 .putBoolean("muted", synth.muted)
                 .putBoolean("music_muted", synth.musicMuted)
                 .putBoolean("sfx_muted", synth.sfxMuted)
@@ -1487,6 +1489,26 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 requestRender()
                 true
             }
+            KeyEvent.KEYCODE_3 -> {
+                val handled = synchronized(engine) {
+                    if (engine.phase == GamePhase.PERK_DRAFT) {
+                        false
+                    } else {
+                        engine.render3D = !engine.render3D
+                        showToastLocked(Strings.mode3dStatus(lang, engine.render3D))
+                        persistSave(saveMeta = false)
+                        renderDirty = true
+                        true
+                    }
+                }
+                if (handled) {
+                    synth.playCoin(if (engine.render3D) 4 else 2)
+                    requestRender()
+                    true
+                } else {
+                    super.onKeyDown(keyCode, event)
+                }
+            }
             else -> super.onKeyDown(keyCode, event)
         }
     }
@@ -1521,6 +1543,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     private fun isHudGameplayButton(action: UiAction): Boolean {
         return action == UiAction.TOGGLE_PAUSE ||
             action == UiAction.TOGGLE_MUTE ||
+            action == UiAction.TOGGLE_3D ||
             action == UiAction.JUMP_BTN ||
             action == UiAction.DUCK_BTN ||
             action == UiAction.DASH_BTN
@@ -1594,6 +1617,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             UiAction.SET_THEME_CHRISTMAS -> "Christmas theme"
             UiAction.SET_THEME_NEON -> "Neon Overdrive theme"
             UiAction.SET_THEME_PLASTIC -> "Plastic Brick mode"
+            UiAction.TOGGLE_3D -> if (engine.render3D) "3D Voxel Mode enabled" else "Enable 3D Voxel Mode Beta"
             UiAction.TOGGLE_PAUSE -> Strings.paused(lang)
             UiAction.TOGGLE_MUTE -> if (synth.muted) "Unmute audio" else "Mute audio"
             UiAction.TOGGLE_MUSIC -> if (synth.musicMuted) "Unmute music" else "Mute music"

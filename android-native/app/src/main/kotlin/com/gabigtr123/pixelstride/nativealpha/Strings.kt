@@ -79,6 +79,12 @@ object Strings {
         ThemeMode.PLASTIC -> if (l == AppLang.RO) "Modul Plastic Brick activat!" else "Plastic Brick mode enabled!"
     }
 
+    fun mode3dStatus(l: AppLang, enabled: Boolean): String = if (enabled) {
+        if (l == AppLang.RO) "MOD 3D VOXEL (BETA) ACTIVAT!" else "3D VOXEL MODE (BETA) ON!"
+    } else {
+        if (l == AppLang.RO) "MOD 2D PIXEL CLASIC ACTIVAT." else "2D PIXEL MODE RESTORED."
+    }
+
     // Localized weather & UI toast messages
     fun weatherAutoStatus(l: AppLang) = if (l == AppLang.RO) "Vremea urmeaza biomul automat." else "Weather follows biome automatically."
     fun manualWeatherStatus(l: AppLang, conditionLabel: String) = if (l == AppLang.RO) "Vreme manuala: $conditionLabel" else "Manual weather: $conditionLabel"

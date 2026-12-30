@@ -21,6 +21,8 @@ interface GameHudProps {
   orientation: OrientationMode;
   showTouchControls: boolean;
   physicsLabOpen: boolean;
+  render3D: boolean;
+  onToggle3D: () => void;
   onTogglePhysicsLab: () => void;
   onToggleMute: () => void;
   onTogglePause: () => void;
@@ -59,6 +61,8 @@ export const GameHud = memo(function GameHud({
   orientation,
   showTouchControls,
   physicsLabOpen,
+  render3D,
+  onToggle3D,
   onTogglePhysicsLab,
   onToggleMute,
   onTogglePause,
@@ -340,6 +344,23 @@ export const GameHud = memo(function GameHud({
 
             {/* Compact circular utility buttons */}
             <div className="flex items-center gap-1 pointer-events-auto shrink-0">
+              <button
+                type="button"
+                data-testid="hud-3d-toggle"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggle3D();
+                }}
+                aria-label={render3D ? 'Switch to 2D Mode (Key 3)' : 'Switch to 3D Mode Beta (Key 3)'}
+                title="Toggle 3D Mode (3)"
+                className={`v8-pill h-9 px-2 rounded-full flex items-center justify-center cursor-pointer font-pixel-display text-[8px] ${
+                  render3D
+                    ? 'border-[#58F0FF] bg-cyan-500/30 text-[#78FAFF] shadow-[0_0_12px_rgba(88,240,255,0.4)]'
+                    : 'text-[#FFE89C]'
+                }`}
+              >
+                3D
+              </button>
               <button
                 type="button"
                 data-testid="hud-physics-lab-btn"

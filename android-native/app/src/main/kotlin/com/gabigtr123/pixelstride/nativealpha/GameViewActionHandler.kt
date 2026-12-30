@@ -107,7 +107,8 @@ internal fun GameView.handleButtonPressLocked(hit: HitButton, pointerId: Int) {
         UiAction.SET_THEME_WINTER,
         UiAction.SET_THEME_CHRISTMAS,
         UiAction.SET_THEME_NEON,
-        UiAction.SET_THEME_PLASTIC -> handleWeatherAndThemeActionLocked(hit)
+        UiAction.SET_THEME_PLASTIC,
+        UiAction.TOGGLE_3D -> handleWeatherAndThemeActionLocked(hit)
 
         UiAction.SELECT_MODE_ENDLESS -> selectModeLocked(GameMode.ENDLESS)
         UiAction.SELECT_MODE_DAILY -> selectModeLocked(GameMode.DAILY)
@@ -437,6 +438,13 @@ private fun GameView.handleWeatherAndThemeActionLocked(hit: HitButton) {
         UiAction.SET_THEME_CHRISTMAS -> setThemeModeLocked(ThemeMode.CHRISTMAS)
         UiAction.SET_THEME_NEON -> setThemeModeLocked(ThemeMode.NEON)
         UiAction.SET_THEME_PLASTIC -> setThemeModeLocked(ThemeMode.PLASTIC)
+        UiAction.TOGGLE_3D -> {
+            engine.render3D = !engine.render3D
+            showToastLocked(Strings.mode3dStatus(lang, engine.render3D))
+            persistSave(saveMeta = false)
+            synth.playCoin(if (engine.render3D) 4 else 2)
+            vibrate(10, 48)
+        }
         else -> Unit
     }
 }

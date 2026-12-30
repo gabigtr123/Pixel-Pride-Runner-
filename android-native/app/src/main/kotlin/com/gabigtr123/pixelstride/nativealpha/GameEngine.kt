@@ -262,6 +262,7 @@ class GameEngine(private val feedback: EngineFeedback) {
         get() = themeMode == ThemeMode.NEON
     val plasticTheme: Boolean
         get() = themeMode == ThemeMode.PLASTIC
+    var render3D: Boolean = false
 
     private fun themeDefaultZoneIndex(mode: ThemeMode): Int = when (mode) {
         ThemeMode.NEON -> 6

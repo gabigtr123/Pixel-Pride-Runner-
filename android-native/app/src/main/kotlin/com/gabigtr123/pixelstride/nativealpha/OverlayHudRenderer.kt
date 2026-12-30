@@ -22,16 +22,20 @@ internal class OverlayHudRenderer(
     private val hudRect = RectF()
     private val hudPauseRect = RectF()
     private val hudMuteRect = RectF()
+    private val hudToggle3dRect = RectF()
     private val hudLeftPadRect = RectF()
     private val hudRightPadRect = RectF()
     private val hudDashPadRect = RectF()
     private val hudPauseHitRect = RectF()
     private val hudMuteHitRect = RectF()
+    private val hudToggle3dHitRect = RectF()
     private val hudDashHitRect = RectF()
 
     private val hudPauseButton = HitButton(UiAction.TOGGLE_PAUSE, hudPauseHitRect, contentDescription = "Pause game")
     private val hudMuteButtonOn = HitButton(UiAction.TOGGLE_MUTE, hudMuteHitRect, contentDescription = "Unmute audio")
     private val hudMuteButtonOff = HitButton(UiAction.TOGGLE_MUTE, hudMuteHitRect, contentDescription = "Mute audio")
+    private val hudToggle3dButton2D = HitButton(UiAction.TOGGLE_3D, hudToggle3dHitRect, contentDescription = "Switch to 3D mode beta")
+    private val hudToggle3dButton3D = HitButton(UiAction.TOGGLE_3D, hudToggle3dHitRect, contentDescription = "Switch to 2D mode")
     private val hudDashButtonReady = HitButton(UiAction.DASH_BTN, hudDashHitRect, contentDescription = "Air dash, ready")
     private val hudDashButtonCooling = HitButton(UiAction.DASH_BTN, hudDashHitRect, contentDescription = "Air dash, recharging")
     private var hudPadsLang: AppLang? = null
@@ -121,12 +125,13 @@ internal class OverlayHudRenderer(
         val safeW = (vw - leftSafe - rightSafe).coerceAtLeast(120f)
         val cx = leftSafe + safeW / 2f
 
-        // Top HUD bar with crisp 8-bit pixel icons: STREAK | COINS SHOP | TROPHY | WEATHER | AUDIO (cutout-safe!)
+        // Top HUD bar with crisp 8-bit pixel icons: STREAK | COINS SHOP | TROPHY | WEATHER | 3D | AUDIO (cutout-safe!)
         val isLandscape = vw > vh
         val h = 34f * barDp
         val gap = 4f * barDp
-        val muteW = 42f * barDp
-        val leftBarW = minOf(safeW - muteW - gap, 404f * barDp)
+        val muteW = 38f * barDp
+        val title3dW = 42f * barDp
+        val leftBarW = minOf(safeW - muteW - title3dW - gap * 2f, 380f * barDp)
         val dailyW = leftBarW * 0.24f
         val shopW = leftBarW * 0.24f
         val trophyW = leftBarW * 0.17f
@@ -224,6 +229,22 @@ internal class OverlayHudRenderer(
         )
 
         val muteRect = RectF(vw - rightSafe - muteW, topSafe, vw - rightSafe, topSafe + h)
+        val title3dRect = RectF(muteRect.left - gap - title3dW, topSafe, muteRect.left - gap, topSafe + h)
+        ui.drawPixelButtonSecondary(
+            c,
+            title3dRect,
+            if (engine.render3D) "3D" else "2D",
+            7.6f * barDp,
+            barDp,
+            textColor = if (engine.render3D) 0xFF78FAFF.toInt() else 0xFFFFE05C.toInt(),
+        )
+        ui.buttons.add(
+            HitButton(
+                action = UiAction.TOGGLE_3D,
+                rect = ui.expandHitRect(title3dRect, 44f * barDp, maxPadX = 2f * barDp, maxPadY = 5f * barDp),
+                contentDescription = if (engine.render3D) "3D Voxel Mode enabled, tap for 2D" else "Enable 3D Voxel Mode Beta",
+            ),
+        )
         ui.drawPixelButtonSecondary(
             c,
             muteRect,
@@ -545,7 +566,7 @@ internal class OverlayHudRenderer(
             leftSafe = leftSafe,
             rightSafe = rightSafe,
             designW = 336f,
-            designH = 396f,
+            designH = 444f,
             scrimColor = 0xC80B0D1A.toInt(),
             innerPadH = 16f,
             registerModalRect = true,
@@ -565,8 +586,30 @@ internal class OverlayHudRenderer(
         val leftX = frame.leftX
         val displayPaint = ui.displayPaint
 
-        // Section 0: World Theme (CLASSIC / WINTER / XMAS / NEON)
-        var curY = topY + 56f * dp
+        // Section -1: 3D Voxel Mode (Beta)
+        var curY = topY + 54f * dp
+        displayPaint.textAlign = Paint.Align.LEFT
+        displayPaint.textSize = 8.2f * dp
+        displayPaint.color = 0xFF78FAFF.toInt()
+        c.drawText(if (lang == AppLang.RO) "MOD 3D VOXEL (BETA)" else "3D VOXEL MODE (BETA)", leftX, curY, displayPaint)
+        curY += 7f * dp
+        val toggle3dRect = RectF(leftX, curY, leftX + innerW, curY + 30f * dp)
+        val toggle3dLabel = if (engine.render3D) {
+            if (lang == AppLang.RO) "MOD 3D ACTIVAT (LATERAL)" else "3D MODE ON (SIDE VIEW)"
+        } else {
+            if (lang == AppLang.RO) "ACTIVEAZA MOD 3D (BETA)" else "ENABLE 3D MODE (BETA)"
+        }
+        ui.drawModePill(c, toggle3dRect, toggle3dLabel, engine.render3D, dp, icon = PixelSprites.UiIcon.STAR, accentColor = 0xFF58F0FF.toInt())
+        ui.buttons.add(
+            HitButton(
+                action = UiAction.TOGGLE_3D,
+                rect = ui.expandHitRect(toggle3dRect, 38f * dp, maxPadX = 2.5f * dp, maxPadY = 3f * dp),
+                contentDescription = if (engine.render3D) "3D Voxel Mode enabled, tap for 2D" else "Enable 3D Voxel Mode Beta",
+            ),
+        )
+
+        // Section 0: World Theme (CLASSIC / WINTER / XMAS / NEON / BRICK)
+        curY += 44f * dp
         displayPaint.textAlign = Paint.Align.LEFT
         displayPaint.textSize = 8.2f * dp
         displayPaint.color = 0xFFFFE05C.toInt()
@@ -1212,9 +1255,20 @@ internal class OverlayHudRenderer(
             }
         }
 
-        // Top-right Pause & Audio buttons with crisp 8-bit pixel icons!
+        // Top-right 3D, Audio & Pause buttons with crisp 8-bit pixel icons (zero per-frame RectF allocs!)
         val pauseRect = hudPauseRect.apply { set(hudRight - 40f * dp, topSafe, hudRight, topSafe + 38f * dp) }
         val muteRect = hudMuteRect.apply { set(hudRight - 86f * dp, topSafe, hudRight - 46f * dp, topSafe + 38f * dp) }
+        val toggle3dHudRect = hudToggle3dRect.apply { set(hudRight - 132f * dp, topSafe, hudRight - 92f * dp, topSafe + 38f * dp) }
+        ui.drawPixelButtonSecondary(
+            c,
+            toggle3dHudRect,
+            if (engine.render3D) "3D" else "2D",
+            8.5f * dp,
+            dp,
+            textColor = if (engine.render3D) 0xFF78FAFF.toInt() else 0xFFFFE05C.toInt(),
+        )
+        ui.expandHitRectInto(toggle3dHudRect, hudToggle3dHitRect, 44f * dp, maxPadX = 3f * dp, maxPadY = 4f * dp)
+        ui.buttons.add(if (engine.render3D) hudToggle3dButton3D else hudToggle3dButton2D)
         ui.drawPixelButtonSecondary(c, pauseRect, "", 11f * dp, dp, icon = PixelSprites.UiIcon.PAUSE)
         ui.drawPixelButtonSecondary(
             c,

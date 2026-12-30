@@ -127,6 +127,43 @@ export function CommandHubWeatherTab({
 
   return (
     <>
+      {/* 3D Voxel Mode (Beta — Lateral Side View) */}
+      <section className="rounded-xl border border-cyan-400/40 bg-gradient-to-br from-cyan-500/14 via-slate-900/60 to-sky-500/12 p-3.5">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="font-pixel-display text-[10px] text-[#78FAFF]">
+                🧊 3D Mode
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-amber-400/20 border border-amber-300/50 font-pixel-display text-[7px] text-[#FFE05C]">
+                BETA
+              </span>
+            </div>
+            <div className="font-pixel-ui text-[10px] text-slate-300 mt-0.5">
+              Lateral 3D voxel view with real-time WebGL2 shadows &amp; 3D biomes · Key{' '}
+              <span className="text-cyan-200">3</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            data-testid="hub-3d-toggle"
+            onClick={() =>
+              onWeatherChange({
+                ...weather,
+                render3D: !weather.render3D,
+              })
+            }
+            className={`px-3 py-2 rounded-xl font-pixel-display text-[8px] transition cursor-pointer shrink-0 ${
+              weather.render3D
+                ? 'bg-cyan-400 text-slate-950 shadow-[0_0_16px_rgba(34,211,238,0.45)]'
+                : 'bg-slate-700 text-slate-200 hover:bg-slate-600'
+            }`}
+          >
+            {weather.render3D ? '3D ON' : '2D CLASSIC'}
+          </button>
+        </div>
+      </section>
+
       {/* Weather Physics Gameplay Toggle */}
       <section className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-sky-400/35 bg-sky-500/12">
         <div>

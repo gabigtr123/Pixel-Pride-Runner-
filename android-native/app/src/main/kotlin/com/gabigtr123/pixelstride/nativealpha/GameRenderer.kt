@@ -20,6 +20,7 @@ class GameRenderer(
     private val artAssets = ArtAssetStore(assets)
     private val parallax = ParallaxRenderer(ui.paint, artAssets)
     private val world = WorldRenderer(ui, parallax)
+    private val rainLens = RainLensEffect()
     private val overlays = OverlayHudRenderer(ui)
     private val metaModals = MetaModalsRenderer(ui)
     private val worldMap = WorldMapRenderer(ui)
@@ -48,6 +49,8 @@ class GameRenderer(
 
     fun releaseTransientCaches() {
         parallax.releaseTransientCaches()
+        world.releaseTransientCaches()
+        rainLens.release()
     }
 
     fun render(
@@ -76,7 +79,9 @@ class GameRenderer(
         val vw = viewWidth.toFloat().coerceAtLeast(1f)
         val vh = viewHeight.toFloat().coerceAtLeast(1f)
 
-        world.renderWorldAndEdgeBorders(canvas, vw, vh, engine)
+        rainLens.renderWithLens(canvas, viewWidth, viewHeight, engine) { worldCanvas ->
+            world.renderWorldAndEdgeBorders(worldCanvas, vw, vh, engine)
+        }
 
         val density = ui.safeDensity()
         val topSafe = insetTopPx + 10f * density

@@ -8,6 +8,7 @@ export type TimeOfDayMode = 'auto' | 'day' | 'night';
 
 export interface WeatherSettings {
   theme: ThemeMode;
+  render3D: boolean;
   timeOfDay: TimeOfDayMode;
   source: WeatherSource;
   manualWeather: WeatherCondition;
@@ -129,6 +130,7 @@ export const PLASTIC_BIOME_PALETTE: BiomePalette = {
 export function createDefaultWeatherSettings(): WeatherSettings {
   return {
     theme: 'classic',
+    render3D: false,
     timeOfDay: 'auto',
     source: 'biome',
     manualWeather: 'rain',
@@ -362,6 +364,7 @@ export function loadWeatherSettings(): WeatherSettings {
               : parsed.theme === 'plastic'
                 ? 'plastic'
                 : 'classic',
+      render3D: typeof parsed.render3D === 'boolean' ? parsed.render3D : false,
       timeOfDay:
         parsed.timeOfDay === 'day' || parsed.timeOfDay === 'night' ? parsed.timeOfDay : 'auto',
       source: parsed.source === 'live' || parsed.source === 'manual' ? parsed.source : 'biome',
