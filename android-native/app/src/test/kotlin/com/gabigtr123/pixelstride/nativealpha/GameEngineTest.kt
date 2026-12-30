@@ -37,6 +37,8 @@ class GameEngineTest {
 
         var railGrinds = 0
         var starCoins = 0
+        var boostRings = 0
+        var grazes = 0
         var windGusts = 0
         var odysseyVictories = 0
         val omegaPhases = mutableListOf<Int>()
@@ -55,6 +57,14 @@ class GameEngineTest {
 
         override fun onStarCoin() {
             starCoins++
+        }
+
+        override fun onBoostRing() {
+            boostRings++
+        }
+
+        override fun onGraze() {
+            grazes++
         }
 
         override fun onWindGust() {
@@ -1880,5 +1890,37 @@ class GameEngineTest {
         assertEquals(1, fb.odysseyVictories)
         assertEquals(coinsBefore + GameEngine.OMEGA_BOSS_BONUS_COINS, engine.runCoins)
         assertTrue("Omega KO must award at least +1500 score", engine.score >= scoreBefore + 1500f)
+    }
+
+    @Test
+    fun boostRingRefreshesDashBuildsTrickChainAndEmitsAfterimages() {
+        val fb = RecordingFeedback()
+        val engine = GameEngine(fb)
+        engine.startNewRun()
+        engine.dashCooldown = 1.6f
+        engine.onGround = false
+        engine.playerY = engine.groundY - 68f
+        engine.playerVy = 15f
+        val pCx = engine.playerX + engine.playerWidth * 0.5f
+        val pCy = engine.playerY + engine.currentPlayerHeight() * 0.5f
+        engine.collectibles.add(
+            CollectibleEntity(
+                x = pCx + 4f,
+                y = pCy,
+                type = CollectibleType.BOOST_RING,
+                bobPhase = 0f,
+            ),
+        )
+
+        engine.update(0.016f)
+
+        assertEquals(1, engine.boostRingsPassed)
+        assertEquals(1, fb.boostRings)
+        assertEquals(0f, engine.dashCooldown, 0.001f)
+        assertTrue("Boost Ring must surge vxImpulse", engine.physicsEngine.vxImpulse >= 60f)
+        assertTrue("Boost Ring must activate boostRingTimer", engine.boostRingTimer > 0.4f)
+        assertEquals(1, engine.trickChain)
+        assertEquals("BOOST RING!", engine.lastTrickLabel)
+        assertTrue("Boost Ring must emit a pooled Afterimage", engine.afterimages.any { it.active })
     }
 }

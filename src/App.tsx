@@ -225,6 +225,9 @@ function hudDiscreteChanged(a: HudSnapshot, b: HudSnapshot): boolean {
     a.flowOverdriveActive !== b.flowOverdriveActive ||
     a.flowOverdriveSeconds !== b.flowOverdriveSeconds ||
     a.vaultActive !== b.vaultActive ||
+    a.trickChain !== b.trickChain ||
+    a.lastTrickLabel !== b.lastTrickLabel ||
+    a.boostRingActive !== b.boostRingActive ||
     a.finalRun !== b.finalRun
   );
 }
@@ -1542,11 +1545,19 @@ export default function App() {
           audio.setChristmasMode(wSettings.theme === 'christmas');
           audio.setNeonMode(wSettings.theme === 'neon');
           audio.setPlasticMode(wSettings.theme === 'plastic');
+          audio.setIntensity(
+            st.flowOverdriveTimer > 0 ? 2 : st.trickChain >= 3 || Boolean(st.boss) ? 1 : 0,
+          );
           for (let i = 0; i < st.audioQueue.length; i++) {
             const ev = st.audioQueue[i];
-            if (ev.type === 'stomp' || ev.type === 'dash' || ev.type === 'slam') {
+            if (ev.type === 'stomp' || ev.type === 'dash' || ev.type === 'slam' || ev.type === 'graze') {
               triggerHaptic('stomp');
-            } else if (ev.type === 'powerup' || ev.type === 'relic' || ev.type === 'starCoin') {
+            } else if (
+              ev.type === 'powerup' ||
+              ev.type === 'relic' ||
+              ev.type === 'starCoin' ||
+              ev.type === 'boostRing'
+            ) {
               triggerHaptic('powerup');
             } else if (ev.type === 'victory') {
               triggerHaptic('mission');

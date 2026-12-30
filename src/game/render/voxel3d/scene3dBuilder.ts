@@ -435,10 +435,10 @@ function emitTrackAndDiorama(
       batch.addBox(cx, -2.4, 16.4, tileW + 0.15, 3.6, 1.8, curbCol.r, curbCol.g, curbCol.b, curbEmissive, 0.5);
       batch.addBox(cx, -2.4, -16.4, tileW + 0.15, 3.6, 1.8, curbCol.r, curbCol.g, curbCol.b, curbEmissive, 0.5);
 
-      // Deep stratified cliff body below the running lane
+      // Deep stratified cliff body below the running lane (extends deep so bottom viewport edge never exposes valley gap)
       const bodyCol = alt ? dirt : scaleRgbInto(SCRATCH_RGB_B, dirt, 0.93);
       batch.addBox(cx, -12.5, 0, tileW + 0.15, 18.5, 31.0, bodyCol.r, bodyCol.g, bodyCol.b, 0, 0.14);
-      batch.addBox(cx, -29.0, 0, tileW + 0.15, 16.0, 30.2, dirtDark.r, dirtDark.g, dirtDark.b, 0, 0.1);
+      batch.addBox(cx, -47.0, 0, tileW + 0.15, 52.0, 30.2, dirtDark.r, dirtDark.g, dirtDark.b, 0, 0.1);
 
       // Architectural masonry brick accents on the front cliff face
       if (alt) {
@@ -1042,6 +1042,26 @@ function emitPlayerPetGhostAndBoss(
   const headLocalY = (p.isDucking ? 11.6 : 14.3 + runBob) * scaleY;
 
   if (!blinkHide) {
+    // 0. 3D Holographic Hero Afterimage Speed Echoes (Dash, Boost Ring, Vault, Meteor Slam, Flow Overdrive!)
+    if (!p.koActive) {
+      for (let ai = 0; ai < state.afterimages.length; ai++) {
+        const g = state.afterimages[ai];
+        if (!g.active || g.maxLife <= 0) continue;
+        const t = Math.max(0, Math.min(1, g.life / g.maxLife));
+        const c = parseHexRgb(g.color);
+        const gx = g.x + p.width * 0.5;
+        const gy = worldYFrom2D(g.y);
+        const gh = (g.ducking ? p.duckHeight : p.standHeight) * g.scaleY * 0.95;
+        const gw = 10.5 * g.scaleX * (0.55 + t * 0.45);
+        const gz = 6.5 * (0.55 + t * 0.45);
+        const em = 0.45 + t * 0.5;
+        // Sculpted 3D holographic torso + head silhouette echo (HDR bloom-picked!)
+        batch.addBox(gx, gy + gh * 0.36, -0.8 - ai * 0.15, gw, gh * 0.56, gz, c.r, c.g, c.b, em, 0.92, 0, -0.14);
+        batch.addBox(gx + 0.8, gy + gh * 0.78, -0.8 - ai * 0.15, gw * 0.76, gh * 0.34, gz * 0.85, 1.0, 1.0, 1.0, em * 0.92, 0.95, 0, -0.1);
+        batch.addBox(gx - 6.5, gy + gh * 0.48, -0.8, 8.5 * t, 1.8, 1.8, c.r, c.g, c.b, em, 0.95);
+      }
+    }
+
     // 1. Hero Articulated 3D Voxel Figurine (zero 2D sprite-stacking!)
     emitHero3DModel(batch, state.characterId, heroSet.palette, state.customCharacter, {
       px,

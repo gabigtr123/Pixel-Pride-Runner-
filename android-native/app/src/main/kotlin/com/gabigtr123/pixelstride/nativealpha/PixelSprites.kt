@@ -338,6 +338,7 @@ object PixelSprites {
             CollectibleType.SLOW_MO -> drawPixelGrid(canvas, SpriteMatrices.SLOWMO_SPRITE, SpriteMatrices.SLOWMO_PALETTE, x, y, scale)
             CollectibleType.TURBO_DASH -> drawPixelGrid(canvas, SpriteMatrices.TURBO_SPRITE, SpriteMatrices.TURBO_PALETTE, x, y, scale)
             CollectibleType.STAR_COIN -> drawPixelGrid(canvas, SpriteMatrices.STAR_COIN_SPRITE, SpriteMatrices.STAR_COIN_PALETTE, x, y, scale)
+            CollectibleType.BOOST_RING -> drawPixelGrid(canvas, SpriteMatrices.STAR_COIN_SPRITE, SpriteMatrices.STAR_COIN_PALETTE, x, y, scale)
         }
     }
 

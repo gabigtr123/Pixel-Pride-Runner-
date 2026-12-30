@@ -118,12 +118,21 @@ import {
   WIND_TELEGRAPH_SECONDS,
   ZIP_RAIL_JUMP_VELOCITY,
   ZIP_RAIL_SPEED_MULT,
+  BOOST_RING_BONUS_POINTS,
+  BOOST_RING_DURATION,
+  BOOST_RING_IMPULSE,
+  COIN_STREAK_DURATION,
+  DASH_LEDGE_POP_PX,
+  MAX_AFTERIMAGES,
+  METEOR_STOMP_RADIUS,
+  TRICK_CHAIN_DURATION,
 } from './constants';
 import { encodeGhostCode, sampleGhostPlayback } from './ghost';
 import { computeStageStars, getOdysseyStage, ODYSSEY_STAGES } from './odyssey';
 import { getRelicDef, hasRelic, RELIC_CATALOG, rollRelicChoices } from './relics';
 import { getTrailColors, type RunModifiers } from './shop';
 import type {
+  AfterimageGhost,
   ChallengeSpec,
   CharacterId,
   CustomCharacterConfig,
@@ -335,7 +344,73 @@ export function createInitialPlayer(
     emoteTimer: 0,
     activeEmote: null,
     grinding: false,
+    boostRingTimer: 0,
+    afterimageTimer: 0,
   };
+}
+
+function createAfterimagePool(): AfterimageGhost[] {
+  return Array.from({ length: MAX_AFTERIMAGES }, () => ({
+    active: false,
+    x: 0,
+    y: 0,
+    ducking: false,
+    scaleX: 1,
+    scaleY: 1,
+    color: '#78F0FF',
+    life: 0,
+    maxLife: 0.24,
+  }));
+}
+
+export function spawnAfterimage(state: GameState, color: string, maxLife = 0.24): void {
+  const g = state.afterimages[state.afterimageCursor];
+  state.afterimageCursor = (state.afterimageCursor + 1) % MAX_AFTERIMAGES;
+  const p = state.player;
+  g.active = true;
+  g.x = p.x;
+  g.y = p.y;
+  g.ducking = p.isDucking;
+  g.scaleX = p.scaleX;
+  g.scaleY = p.scaleY;
+  g.color = color;
+  g.life = maxLife;
+  g.maxLife = maxLife;
+}
+
+/**
+ * Registers a high-skill style trick (Graze, Boost Ring, Air Vault, Meteor Stomp, Boss Counter)
+ * into the live Trick Chain multiplier, awarding escalating Style Bonus points & Flow charge.
+ */
+export function registerTrick(
+  state: GameState,
+  label: string,
+  basePoints: number,
+  color: string,
+  flowBonus = 6,
+): number {
+  if (state.phase !== 'playing' || state.player.koActive) return 0;
+  state.trickChain = state.trickTimer > 0 ? Math.min(12, state.trickChain + 1) : 1;
+  state.trickTimer = TRICK_CHAIN_DURATION;
+  state.lastTrickLabel = label;
+  const chainMult = 1 + (state.trickChain - 1) * 0.25;
+  const pts = Math.round(basePoints * chainMult * getScoreMult(state));
+  state.bonusScore += pts;
+  if (flowBonus > 0) {
+    addFlow(state, flowBonus);
+  }
+  if (state.trickChain >= 3) {
+    const rank =
+      state.trickChain >= 7 ? 'OMG!!' : state.trickChain >= 5 ? 'S-RANK!' : `STYLE x${state.trickChain}!`;
+    spawnFloatingText(
+      state,
+      state.player.x + 14,
+      state.player.y - state.player.height - 22,
+      `${rank} +${pts}`,
+      color,
+    );
+  }
+  return pts;
 }
 
 export function addFlow(state: GameState, amount: number): void {
@@ -417,6 +492,12 @@ export function createInitialState(
     closeCalls: 0,
     combo: 1,
     comboTimer: 0,
+    coinStreak: 0,
+    coinStreakTimer: 0,
+    trickChain: 0,
+    trickTimer: 0,
+    lastTrickLabel: '',
+    boostRingsPassed: 0,
     flowMeter: 0,
     flowOverdriveTimer: 0,
     zoneIndex: 0,
@@ -494,6 +575,8 @@ export function createInitialState(
     particleCursor: 0,
     debris: createDebrisPool(),
     debrisCursor: 0,
+    afterimages: createAfterimagePool(),
+    afterimageCursor: 0,
     floatingTexts: createTextPool(),
     textCursor: 0,
     audioQueue: [],
@@ -1155,6 +1238,8 @@ export function executeJump(state: GameState, rng: () => number = Math.random): 
       spawnParticles(state, p.x + p.width * 0.5, p.y - 2, 10, ['#78F0FF', '#FFE05C', '#FFFFFF'], 40, 115, 160, rng, -35);
       spawnFloatingText(state, p.x + 12, p.y - p.height - 10, 'VAULT!', '#78F0FF');
       addFlow(state, 14);
+      registerTrick(state, 'AIR VAULT!', 55, '#78F0FF', 4);
+      spawnAfterimage(state, '#78F0FF', 0.24);
       state.audioQueue.push({ type: 'vault' });
     } else {
       applyPlayerSpringImpulse(p, -1.6, 2.2, -0.4);
@@ -1241,6 +1326,11 @@ export function applyDamageToPlayer(state: GameState, rng: () => number = Math.r
   state.odysseyHitsTaken += 1;
   state.flowMeter = 0;
   state.flowOverdriveTimer = 0;
+  state.trickChain = 0;
+  state.trickTimer = 0;
+  state.lastTrickLabel = '';
+  state.coinStreak = 0;
+  state.coinStreakTimer = 0;
   p.grinding = false;
   p.invulnTimer = 1.25;
   p.hitFlashTimer = 0.065;
@@ -1329,6 +1419,18 @@ function updateVisualTimers(state: GameState, dt: number): void {
       continue;
     }
     ft.y += ft.vy * dt;
+  }
+
+  const afterScroll = (state.phase === 'playing' ? state.speed : 48) * dt * 0.72;
+  for (let i = 0; i < MAX_AFTERIMAGES; i++) {
+    const g = state.afterimages[i];
+    if (!g.active) continue;
+    g.life -= dt;
+    if (g.life <= 0) {
+      g.active = false;
+      continue;
+    }
+    g.x -= afterScroll;
   }
 }
 
@@ -1645,6 +1747,44 @@ function stepSimulationSubstep(
   }
   if (p.vaultBoostTimer > 0) {
     p.vaultBoostTimer = Math.max(0, p.vaultBoostTimer - dt);
+  }
+  if (p.boostRingTimer > 0) {
+    p.boostRingTimer = Math.max(0, p.boostRingTimer - dt);
+  }
+  if (state.trickTimer > 0) {
+    state.trickTimer = Math.max(0, state.trickTimer - dt);
+    if (state.trickTimer === 0) {
+      state.trickChain = 0;
+      state.lastTrickLabel = '';
+    }
+  }
+  if (state.coinStreakTimer > 0) {
+    state.coinStreakTimer = Math.max(0, state.coinStreakTimer - dt);
+    if (state.coinStreakTimer === 0) {
+      state.coinStreak = 0;
+    }
+  }
+  // Emit crisp Hero Afterimage Speed Echoes during high-energy maneuvers (zero allocations!)
+  const kineticEchoActive =
+    p.dashTimer > 0 ||
+    p.boostRingTimer > 0 ||
+    p.vaultBoostTimer > 0 ||
+    p.slamArmed ||
+    p.turboDashTimer > 0 ||
+    state.flowOverdriveTimer > 0;
+  if (kineticEchoActive) {
+    p.afterimageTimer -= dt;
+    if (p.afterimageTimer <= 0) {
+      p.afterimageTimer = p.dashTimer > 0 || p.boostRingTimer > 0 ? 0.038 : 0.072;
+      const echoColor = p.slamArmed
+        ? '#FF9838'
+        : p.boostRingTimer > 0 || state.flowOverdriveTimer > 0 || p.turboDashTimer > 0
+          ? '#FFE05C'
+          : '#68F0FF';
+      spawnAfterimage(state, echoColor, p.dashTimer > 0 ? 0.24 : 0.2);
+    }
+  } else {
+    p.afterimageTimer = 0;
   }
   if (state.flowOverdriveTimer > 0) {
     state.flowOverdriveTimer = Math.max(0, state.flowOverdriveTimer - dt);
@@ -2150,6 +2290,26 @@ function stepSimulationSubstep(
   p.onPlatform = false;
   p.grinding = false;
 
+  // Celeste-style Dash Ledge-Pop: clipping the top lip of a platform while air-dashing pops hero cleanly onto it!
+  if (isDashing && !input.duckHeld && p.dropThroughTimer <= 0) {
+    for (let i = 0; i < state.platforms.length; i++) {
+      const plat = state.platforms[i];
+      if (plat.collapsed || plat.kind === 'spring') continue;
+      const horizOverlap = p.x + p.width - 2 > plat.x && p.x + 2 < plat.x + plat.width;
+      const clipDepth = p.y - plat.y;
+      if (horizOverlap && clipDepth >= -1 && clipDepth <= DASH_LEDGE_POP_PX) {
+        p.y = plat.y;
+        p.onGround = true;
+        p.onPlatform = true;
+        p.grinding = plat.kind === 'zipRail';
+        p.jumpsRemaining = p.maxJumps;
+        p.coyoteTimer = COYOTE_TIME;
+        spawnParticles(state, p.x + p.width * 0.5, plat.y, 4, ['#78F0FF', '#FFFFFF'], 18, 55, 110, rng, -24);
+        break;
+      }
+    }
+  }
+
   // Check one-way elevated platforms using continuous swept vertical TOI (zero tunneling!)
   if (p.vy >= 0 && !isDashing) {
     const edgeCatch = !wasOnGround ? EDGE_CATCH_MARGIN_PX : 0;
@@ -2362,6 +2522,7 @@ function stepSimulationSubstep(
             -50,
           );
           spawnFloatingText(state, h.x, h.y - 8, `SLAM KO +${pts}`, '#FFE05C');
+          registerTrick(state, 'METEOR SLAM!', 85, '#FF9838', 5);
           handleStompRelics(state, hCenterX, h.y + h.height * 0.5, rng, h.id);
         }
       }
@@ -2877,6 +3038,7 @@ function stepSimulationSubstep(
           boss.hp <= 0 ? 0.44 : 0.32,
         );
         addFlow(state, 20);
+        registerTrick(state, isSlamHit ? 'METEOR BOSS!' : 'BOSS COUNTER!', 120, '#FFE05C', 6);
         spawnParticles(
           state,
           boss.x + boss.width * 0.5,
@@ -3158,49 +3320,70 @@ function stepSimulationSubstep(
         state.audioQueue.push({ type: 'stomp' });
         state.hazards.splice(i, 1);
       } else if (stompable && playerFallingFromAbove) {
-        // Clean Mario/Sonic-style stomp kill! Hold Jump for High-Bounce + Air-Stomp Chains!
+        // Clean Mario/Sonic-style stomp kill! Hold Jump for High-Bounce, or Fast-Fall for METEOR STOMP shockwave!
+        const isMeteorStomp = p.slamArmed;
+        p.slamArmed = false;
         h.stomped = true;
         h.koTimer = 0.42;
-        h.koVx = 65;
-        h.vy = -175;
+        h.koVx = isMeteorStomp ? 95 : 65;
+        h.vy = isMeteorStomp ? -220 : -175;
         h.hitFlash = 0.08;
-        p.vy = input.jumpHeld ? STOMP_HIGH_BOUNCE_VELOCITY : STOMP_BOUNCE_VELOCITY;
+        p.vy =
+          input.jumpHeld || isMeteorStomp
+            ? STOMP_HIGH_BOUNCE_VELOCITY * (isMeteorStomp ? 1.06 : 1)
+            : STOMP_BOUNCE_VELOCITY;
         p.onGround = false;
         p.jumpCutActive = false;
         p.jumpBufferTimer = 0; // Prevent buffered jump from overwriting stomp bounce on next substep!
         p.airStompChain += 1;
         p.jumpsRemaining = p.maxJumps - 1;
-        p.scaleX = 1.24;
-        p.scaleY = 0.78;
-        applyPlayerSpringImpulse(p, 1.6, -1.5, -0.25);
+        p.scaleX = isMeteorStomp ? 1.34 : 1.24;
+        p.scaleY = isMeteorStomp ? 0.7 : 0.78;
+        applyPlayerSpringImpulse(p, isMeteorStomp ? 2.1 : 1.6, isMeteorStomp ? -1.9 : -1.5, -0.25);
         state.stomps += 1;
         state.combo = Math.min(5, state.combo + 1);
         state.comboTimer = getComboDuration(state);
         const stompBase = effectivePerk === 'stride' ? 188 : 150;
         const chainMult = 1 + Math.min(4, p.airStompChain - 1) * 0.25;
-        const pts = Math.round(stompBase * state.combo * scoreMult * chainMult);
+        const pts = Math.round(stompBase * state.combo * scoreMult * chainMult * (isMeteorStomp ? 1.35 : 1));
         state.bonusScore += pts;
-        state.hitstopTimer = 0.04;
+        state.hitstopTimer = isMeteorStomp ? 0.05 : 0.04;
         const isChain = p.airStompChain >= 2;
-        triggerCameraPunch(state, isChain ? 0.032 : 0.025, 0.35, 0.16);
+        triggerCameraPunch(
+          state,
+          isMeteorStomp ? 0.038 : isChain ? 0.032 : 0.025,
+          isMeteorStomp ? 0.48 : 0.35,
+          isMeteorStomp ? 0.26 : 0.16,
+        );
         spawnImpactRing(
           state,
           h.x + h.width * 0.5,
           h.y + h.height * 0.5,
-          isChain ? 30 : 22,
-          isChain ? '#78F0FF' : '#FFF4A8',
-          2.0,
-          0.28,
+          isMeteorStomp ? 44 : isChain ? 30 : 22,
+          isMeteorStomp ? '#FF9838' : isChain ? '#78F0FF' : '#FFF4A8',
+          isMeteorStomp ? 2.6 : 2.0,
+          isMeteorStomp ? 0.36 : 0.28,
         );
-        addFlow(state, 15);
+        addFlow(state, isMeteorStomp ? 22 : 15);
+        registerTrick(
+          state,
+          isMeteorStomp ? 'METEOR STOMP!' : isChain ? `CHAIN x${p.airStompChain}!` : 'STOMP!',
+          isMeteorStomp ? 110 : 45,
+          isMeteorStomp ? '#FF9838' : isChain ? '#78F0FF' : '#FFF4A8',
+          isMeteorStomp ? 6 : 3,
+        );
         spawnParticles(
           state,
           h.x + h.width * 0.5,
           h.y + 4,
-          isChain ? 18 : 14,
-          isChain ? ['#78F0FF', '#FFF4A8', '#FFFFFF'] : ['#FFF4A8', '#FF9838', '#FFFFFF'],
+          isMeteorStomp ? 22 : isChain ? 18 : 14,
+          isMeteorStomp
+            ? ['#FF9838', '#FFE05C', '#FFFFFF']
+            : isChain
+              ? ['#78F0FF', '#FFF4A8', '#FFFFFF']
+              : ['#FFF4A8', '#FF9838', '#FFFFFF'],
           45,
-          130,
+          isMeteorStomp ? 155 : 130,
           240,
           rng,
           -45,
@@ -3209,10 +3392,38 @@ function stepSimulationSubstep(
           state,
           h.x + 4,
           h.y - 6,
-          isChain ? `CHAIN x${p.airStompChain}! +${pts}` : `STOMP +${pts}`,
-          isChain ? '#78F0FF' : '#FFF4A8',
+          isMeteorStomp
+            ? `METEOR STOMP! +${pts}`
+            : isChain
+              ? `CHAIN x${p.airStompChain}! +${pts}`
+              : `STOMP +${pts}`,
+          isMeteorStomp ? '#FF9838' : isChain ? '#78F0FF' : '#FFF4A8',
         );
-        state.audioQueue.push({ type: 'stomp' });
+        state.audioQueue.push({ type: isMeteorStomp ? 'slam' : 'stomp' });
+        if (isMeteorStomp) {
+          // Meteor Stomp shockwave blasts nearby enemies within METEOR_STOMP_RADIUS!
+          const scx = h.x + h.width * 0.5;
+          const scy = h.y + h.height * 0.5;
+          for (let oi = 0; oi < state.hazards.length; oi++) {
+            const other = state.hazards[oi];
+            if (other.id === h.id || other.stomped || other.kind === 'spike') continue;
+            const dx = other.x + other.width * 0.5 - scx;
+            const dy = other.y + other.height * 0.5 - scy;
+            if (dx * dx + dy * dy <= METEOR_STOMP_RADIUS * METEOR_STOMP_RADIUS) {
+              other.stomped = true;
+              other.koTimer = 0.44;
+              other.koVx = dx >= 0 ? 90 : -90;
+              other.vy = -190;
+              other.hitFlash = 0.12;
+              state.stomps += 1;
+              state.runSlamKos += 1;
+              const blastPts = Math.round(120 * scoreMult);
+              state.bonusScore += blastPts;
+              spawnParticles(state, other.x + other.width * 0.5, other.y + 4, 10, ['#FF9838', '#FFE05C', '#FFFFFF'], 40, 120, 210, rng, -50);
+              spawnFloatingText(state, other.x, other.y - 8, `BLAST +${blastPts}`, '#FFE05C');
+            }
+          }
+        }
         handleStompRelics(state, h.x + h.width * 0.5, h.y + h.height * 0.5, rng, h.id);
       } else {
         if (applyDamageToPlayer(state, rng)) {
@@ -3224,7 +3435,8 @@ function stepSimulationSubstep(
       !h.nearMissAwarded &&
       p.invulnTimer <= 0 &&
       p.turboDashTimer <= 0 &&
-      (h.kind !== 'flame' || h.isActive)
+      (h.kind !== 'flame' || h.isActive) &&
+      !((h.kind === 'hopper' || h.kind === 'swooper') && p.vy > 80)
     ) {
       const horizOverlap =
         playerBox.x + playerBox.width > hazardBox.x &&
@@ -3245,30 +3457,33 @@ function stepSimulationSubstep(
           const ccMult = hasRelic(state, 'closeCallKing') ? 2 : 1;
           const pts = Math.round(CLOSE_CALL_BONUS_POINTS * scoreMult * ccMult);
           state.bonusScore += pts;
+          triggerCameraPunch(state, 0.014, 0.1, 0.08);
           spawnImpactRing(
             state,
             p.x + p.width * 0.5,
             closeDuck ? playerBox.y : playerBottom,
-            18,
+            20,
             '#58F0FF',
-            1.6,
-            0.24,
+            1.8,
+            0.26,
           );
           addFlow(state, 12);
+          registerTrick(state, 'GRAZE!', 45, '#58F0FF', 4);
+          spawnAfterimage(state, '#58F0FF', 0.2);
           spawnParticles(
             state,
             p.x + p.width * 0.5,
             closeDuck ? playerBox.y : playerBottom,
-            8,
+            10,
             ['#58F0FF', '#FFE05C', '#FFFFFF'],
-            35,
-            95,
+            40,
+            110,
             110,
             rng,
-            -25,
+            -28,
           );
           spawnFloatingText(state, p.x + 6, p.y - p.height - 8, `CLOSE CALL! +${pts}`, '#58F0FF');
-          state.audioQueue.push({ type: 'coin', combo: state.combo });
+          state.audioQueue.push({ type: 'graze', chain: Math.max(1, state.trickChain) });
         }
       }
     }
@@ -3279,7 +3494,7 @@ function stepSimulationSubstep(
     return;
   }
 
-  // Update pickups (coins & powerups)
+  // Update pickups (coins, boost rings & powerups)
   const foxPullRadius = hasRelic(state, 'petOverclock') ? 95 * 1.3 : 95;
   const basePullRadius =
     p.magnetTimer > 0
@@ -3313,21 +3528,24 @@ function stepSimulationSubstep(
       }
     }
 
-    if (item.x + item.width < -20) {
+    if (item.x + item.width < -24) {
       state.pickups.splice(i, 1);
       continue;
     }
 
+    const pad = item.kind === 'boostRing' ? 6 : 2;
     const itemBox: Rect = {
-      x: item.x - 2,
-      y: item.y - 2,
-      width: item.width + 4,
-      height: item.height + 4,
+      x: item.x - pad,
+      y: item.y - pad,
+      width: item.width + pad * 2,
+      height: item.height + pad * 2,
     };
 
     if (checkAABB(playerBox, itemBox)) {
       if (item.kind === 'coin') {
         state.coins += 1;
+        state.coinStreak = state.coinStreakTimer > 0 ? Math.min(16, state.coinStreak + 1) : 1;
+        state.coinStreakTimer = COIN_STREAK_DURATION;
         state.combo = Math.min(5, state.comboTimer > 0 ? state.combo + (state.coins % 3 === 0 ? 1 : 0) : 1);
         state.comboTimer = getComboDuration(state);
         const customMult =
@@ -3361,7 +3579,47 @@ function stepSimulationSubstep(
           gemBonus > 0 ? `GEM +${pts}` : `+${pts}`,
           gemBonus > 0 ? '#78F0FF' : '#FFE868',
         );
-        state.audioQueue.push({ type: 'coin', combo: state.combo });
+        state.audioQueue.push({ type: 'coin', combo: Math.max(state.combo, state.coinStreak) });
+      } else if (item.kind === 'boostRing') {
+        // Hyper Boost Ring (Chrono Gate): instant Air-Dash refresh + forward speed surge + dual shockwave!
+        state.boostRingsPassed += 1;
+        p.dashCooldown = 0;
+        p.jumpsRemaining = Math.max(p.jumpsRemaining, 1);
+        p.vxImpulse = Math.max(p.vxImpulse, BOOST_RING_IMPULSE);
+        p.boostRingTimer = BOOST_RING_DURATION;
+        if (!p.onGround && p.vy > -65) {
+          p.vy = -125;
+        }
+        p.scaleX = 1.24;
+        p.scaleY = 0.82;
+        applyPlayerSpringImpulse(p, 1.8, -1.6, 0.55);
+        state.combo = Math.min(5, state.comboTimer > 0 ? state.combo + 1 : 2);
+        state.comboTimer = getComboDuration(state);
+        state.hitstopTimer = 0.028;
+        const pts = Math.round(BOOST_RING_BONUS_POINTS * state.combo * scoreMult);
+        state.bonusScore += pts;
+        triggerCameraPunch(state, -0.028, 0.22, 0.18);
+        const rx = item.x + item.width * 0.5;
+        const ry = item.y + item.height * 0.5;
+        spawnImpactRing(state, rx, ry, 40, '#FFE05C', 2.8, 0.36);
+        spawnImpactRing(state, rx, ry, 28, '#58F0FF', 2.0, 0.28);
+        addFlow(state, 22);
+        registerTrick(state, 'BOOST RING!', 90, '#FFE05C', 6);
+        spawnAfterimage(state, '#FFE05C', 0.26);
+        spawnParticles(
+          state,
+          rx,
+          ry,
+          18,
+          ['#FFE05C', '#58F0FF', '#FFFFFF', '#FF98E0'],
+          55,
+          165,
+          95,
+          rng,
+          -30,
+        );
+        spawnFloatingText(state, rx - 14, ry - 12, `BOOST RING! +${pts}`, '#FFE05C');
+        state.audioQueue.push({ type: 'boostRing' });
       } else if (item.kind === 'gift') {
         state.coins += 3;
         state.combo = Math.min(5, state.comboTimer > 0 ? state.combo + 1 : 1);
@@ -3597,6 +3855,10 @@ export function extractHudSnapshot(state: GameState): HudSnapshot {
     flowOverdriveActive: state.flowOverdriveTimer > 0,
     flowOverdriveSeconds: Math.ceil(state.flowOverdriveTimer),
     vaultActive: state.player.vaultBoostTimer > 0,
+    trickChain: state.trickChain,
+    trickTimer: Math.round(state.trickTimer * 10) / 10,
+    lastTrickLabel: state.lastTrickLabel,
+    boostRingActive: state.player.boostRingTimer > 0,
     physics: {
       speedMs: Math.round(pt.speedMs * 10) / 10,
       vxMs: Math.round(pt.vxMs * 10) / 10,

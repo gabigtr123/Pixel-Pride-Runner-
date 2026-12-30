@@ -489,6 +489,162 @@ test('Architecture refactor: colorUtils parsing/interpolation, storage helpers, 
   assert.equal(f2.toPalette.skyTop, BIOMES[1].skyTop);
 });
 
+test('v8.8 Kinetic Overdrive: Boost Ring refreshes Air Dash, surges momentum, builds Trick Chain & exposes HUD state', async () => {
+  const { ChiptuneAudio } = await import('./audio');
+  const state = startNewRun(createInitialState(0, 'title', 'stride'));
+  state.player.dashCooldown = 1.8;
+  state.player.onGround = false;
+  state.player.y = GROUND_Y - 52;
+  state.player.vy = 20;
+  state.pickups.push({
+    id: 9001,
+    kind: 'boostRing',
+    x: state.player.x + 2,
+    y: state.player.y - 20,
+    width: 22,
+    height: 28,
+    bobOffset: 0,
+    collected: false,
+  });
+
+  stepSimulation(state, 1 / 60, IDLE, () => 0.5);
+
+  assert.equal(state.boostRingsPassed, 1, 'Boost Ring pass should be recorded');
+  assert.equal(state.player.dashCooldown, 0, 'Boost Ring should immediately refresh Air Dash cooldown');
+  assert.ok(state.player.vxImpulse >= 60, 'Boost Ring should grant forward velocity surge');
+  assert.ok(state.player.boostRingTimer > 0.4, 'Boost Ring surge timer should be active');
+  assert.ok(state.flowMeter >= 20, 'Boost Ring should grant Flow charge');
+  assert.equal(state.trickChain, 1, 'Boost Ring should register a Style Trick Chain entry');
+  assert.equal(state.lastTrickLabel, 'BOOST RING!');
+  assert.ok(state.afterimages.some((a) => a.active), 'Boost Ring should emit a Hero Afterimage echo');
+  assert.ok(
+    state.audioQueue.some((ev) => ev.type === 'boostRing'),
+    'Boost Ring should queue boostRing audio event',
+  );
+
+  const hud = extractHudSnapshot(state);
+  assert.equal(hud.boostRingActive, true);
+  assert.equal(hud.trickChain, 1);
+  assert.equal(hud.lastTrickLabel, 'BOOST RING!');
+
+  // Adaptive vertical audio intensity state check
+  const audio = new ChiptuneAudio();
+  assert.equal(audio.getIntensity(), 0);
+  audio.setIntensity(2);
+  assert.equal(audio.getIntensity(), 2);
+});
+
+test('v8.8 Kinetic Overdrive: Meteor Fast-Fall Stomp blasts adjacent enemies, Electric Graze escalates Trick Chain & Celeste Dash pops onto ledges', () => {
+  const state = startNewRun(createInitialState(0, 'title', 'stride'));
+  state.hazards.length = 0;
+  // 1) Meteor Fast-Fall Stomp radial shockwave knocks out adjacent hopper!
+  state.player.onGround = false;
+  state.player.y = GROUND_Y - 17;
+  state.player.vy = 260;
+  state.player.slamArmed = true;
+  state.player.slamFallStartY = GROUND_Y - 90;
+  state.hazards.push(
+    {
+      id: 9101,
+      kind: 'hopper',
+      x: state.player.x,
+      y: GROUND_Y - 16,
+      width: 18,
+      height: 16,
+      baseY: GROUND_Y - 16,
+      vx: 0,
+      vy: 0,
+      phaseTimer: 1,
+      telegraphTimer: 0,
+      telegraphSounded: true,
+      isActive: false,
+      stomped: false,
+      koTimer: 0,
+      koVx: 0,
+      koVy: 0,
+      hitFlash: 0,
+    },
+    {
+      id: 9102,
+      kind: 'hopper',
+      x: state.player.x + 34,
+      y: GROUND_Y - 16,
+      width: 18,
+      height: 16,
+      baseY: GROUND_Y - 16,
+      vx: 0,
+      vy: 0,
+      phaseTimer: 1,
+      telegraphTimer: 0,
+      telegraphSounded: true,
+      isActive: false,
+      stomped: false,
+      koTimer: 0,
+      koVx: 0,
+      koVy: 0,
+      hitFlash: 0,
+    },
+  );
+  stepSimulation(state, 1 / 60, { ...IDLE, duckHeld: true }, () => 0.5);
+  assert.equal(state.hazards[0].stomped, true, 'Primary hopper should be stomped');
+  assert.equal(state.hazards[1].stomped, true, 'Adjacent hopper within METEOR_STOMP_RADIUS should be blasted');
+  assert.equal(state.lastTrickLabel, 'METEOR STOMP!');
+  assert.equal(state.trickChain, 1);
+
+  // 2) Electric Near-Miss GRAZE fires graze event and increments Trick Chain to 2
+  state.hitstopTimer = 0;
+  state.audioQueue.length = 0;
+  state.hazards.length = 0;
+  state.player.onGround = false;
+  state.player.y = GROUND_Y - 24;
+  state.player.vy = -10;
+  state.hazards.push({
+    id: 9103,
+    kind: 'spike',
+    x: state.player.x + 2,
+    y: GROUND_Y - 16,
+    width: 14,
+    height: 16,
+    baseY: GROUND_Y - 16,
+    vx: 0,
+    vy: 0,
+    phaseTimer: 0,
+    telegraphTimer: 0,
+    telegraphSounded: true,
+    isActive: true,
+    stomped: false,
+    koTimer: 0,
+    koVx: 0,
+    koVy: 0,
+    hitFlash: 0,
+  });
+  stepSimulation(state, 1 / 60, IDLE, () => 0.5);
+  assert.equal(state.trickChain, 2, 'Graze should chain cleanly after Meteor Stomp');
+  assert.equal(state.lastTrickLabel, 'GRAZE!');
+  assert.ok(
+    state.audioQueue.some((ev) => ev.type === 'graze'),
+    'Near-miss should queue dedicated electric graze audio event',
+  );
+
+  // 3) Celeste Dash Ledge-Pop snaps dashing hero cleanly onto a clipped platform lip
+  state.platforms.length = 0;
+  state.hazards.length = 0;
+  state.player.dashTimer = 0.12;
+  state.player.onGround = false;
+  state.player.y = GROUND_Y - 40;
+  state.platforms.push({
+    id: 9201,
+    x: state.player.x - 4,
+    y: GROUND_Y - 46, // hero feet 6px below platform top (within DASH_LEDGE_POP_PX = 9)
+    width: 64,
+    height: 10,
+    kind: 'solid',
+  });
+  stepSimulation(state, 1 / 60, IDLE, () => 0.5);
+  assert.equal(state.player.onPlatform, true, 'Dashing hero clipping platform top lip should pop onto ledge');
+  assert.equal(state.player.y, GROUND_Y - 46);
+});
+
 
 
 

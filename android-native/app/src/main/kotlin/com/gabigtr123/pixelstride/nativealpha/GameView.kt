@@ -1263,6 +1263,16 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         vibrate(18, 100)
     }
 
+    override fun onBoostRing() {
+        synth.playBoostRing()
+        vibrate(20, 110)
+    }
+
+    override fun onGraze() {
+        synth.playGraze()
+        vibrate(10, 65)
+    }
+
     override fun onWindGust() {
         synth.playWind()
     }

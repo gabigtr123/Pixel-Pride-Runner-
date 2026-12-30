@@ -153,7 +153,18 @@ enum class CollectibleType {
     SLOW_MO,
     TURBO_DASH,
     STAR_COIN,
+    BOOST_RING,
 }
+
+class AfterimageGhost(
+    var active: Boolean = false,
+    var x: Float = 0f,
+    var y: Float = 0f,
+    var ducking: Boolean = false,
+    var color: Int = 0xFF78F0FF.toInt(),
+    var life: Float = 0f,
+    var maxLife: Float = 0.24f,
+)
 
 enum class BossKind(val displayName: String, val maxHp: Int, val bodyColor: Int, val accentColor: Int) {
     IRON_BEETLE("IRON BEETLE", 3, 0xFF687898.toInt(), 0xFFFF5068.toInt()),

@@ -27,6 +27,8 @@ interface EngineFeedback {
     fun onRelicDraftReady() {}
     fun onRailGrind() {}
     fun onStarCoin() {}
+    fun onBoostRing() {}
+    fun onGraze() {}
     fun onWindGust() {}
     fun onOdysseyVictory() {}
     fun onOmegaPhaseChange(phase: Int) {}
@@ -239,6 +241,16 @@ class GameEngine(private val feedback: EngineFeedback) {
     var flowMeter: Float = 0f
     var flowOverdriveTimer: Float = 0f
     var vaultBoostTimer: Float = 0f
+    var boostRingTimer: Float = 0f
+    var trickChain: Int = 0
+    var trickTimer: Float = 0f
+    var lastTrickLabel: String = ""
+    var coinStreak: Int = 0
+    var coinStreakTimer: Float = 0f
+    var boostRingsPassed: Int = 0
+    val afterimages: Array<AfterimageGhost> = Array(8) { AfterimageGhost() }
+    private var afterimageCursor: Int = 0
+    private var afterimageEmitTimer: Float = 0f
     var holdingJump: Boolean = false
     var themeMode: ThemeMode = ThemeMode.CLASSIC
         set(value) {
@@ -473,6 +485,38 @@ class GameEngine(private val feedback: EngineFeedback) {
             addFloatingText(playerX + 10f, playerY - 16f, "APEX FLOW 1.5X!", 0xFFFFE05C.toInt(), 1.2f)
             feedback.onPowerUp()
         }
+    }
+
+    fun spawnAfterimage(color: Int, maxLife: Float = 0.24f) {
+        val g = afterimages[afterimageCursor]
+        afterimageCursor = (afterimageCursor + 1) % afterimages.size
+        g.active = true
+        g.x = playerX
+        g.y = playerY + currentPlayerHeight()
+        g.ducking = ducking
+        g.color = color
+        g.life = maxLife
+        g.maxLife = maxLife
+    }
+
+    fun registerTrick(label: String, basePoints: Float, color: Int, flowBonus: Float = 6f): Int {
+        if (phase != GamePhase.PLAYING) return 0
+        trickChain = if (trickTimer > 0f) min(12, trickChain + 1) else 1
+        trickTimer = 3.8f
+        lastTrickLabel = label
+        val chainMult = 1f + (trickChain - 1) * 0.25f
+        val pts = (basePoints * chainMult * currentScoreMult()).toInt()
+        score += pts
+        if (flowBonus > 0f) addFlow(flowBonus)
+        if (trickChain >= 3) {
+            val rank = when {
+                trickChain >= 7 -> "OMG!!"
+                trickChain >= 5 -> "S-RANK!"
+                else -> "STYLE x$trickChain!"
+            }
+            addFloatingText(playerX + 10f, playerY - 24f, "$rank +$pts", color)
+        }
+        return pts
     }
 
     fun triggerEmote(emote: EmoteId = customHero.emote, duration: Float = EMOTE_DURATION) {
@@ -757,6 +801,15 @@ class GameEngine(private val feedback: EngineFeedback) {
         flowMeter = 0f
         flowOverdriveTimer = 0f
         vaultBoostTimer = 0f
+        boostRingTimer = 0f
+        trickChain = 0
+        trickTimer = 0f
+        lastTrickLabel = ""
+        coinStreak = 0
+        coinStreakTimer = 0f
+        boostRingsPassed = 0
+        afterimageEmitTimer = 0f
+        for (i in afterimages.indices) afterimages[i].active = false
         effectiveScrollSpeed = currentSpeed
         physicsEngine.reset(basePlayerX + 4f, groundY - playerStandHeight + 8f)
         weatherEngine.reset(effectiveWeather(), true)
@@ -1481,6 +1534,47 @@ class GameEngine(private val feedback: EngineFeedback) {
         }
         if (vaultBoostTimer > 0f) {
             vaultBoostTimer = max(0f, vaultBoostTimer - dt)
+        }
+        if (boostRingTimer > 0f) {
+            boostRingTimer = max(0f, boostRingTimer - dt)
+        }
+        if (trickTimer > 0f) {
+            trickTimer = max(0f, trickTimer - dt)
+            if (trickTimer == 0f) {
+                trickChain = 0
+                lastTrickLabel = ""
+            }
+        }
+        if (coinStreakTimer > 0f) {
+            coinStreakTimer = max(0f, coinStreakTimer - dt)
+            if (coinStreakTimer == 0f) coinStreak = 0
+        }
+        val kineticEcho =
+            dashTimer > 0f || boostRingTimer > 0f || vaultBoostTimer > 0f || slamArmed || turboTimer > 0f || flowOverdriveTimer > 0f
+        if (kineticEcho) {
+            afterimageEmitTimer -= dt
+            if (afterimageEmitTimer <= 0f) {
+                afterimageEmitTimer = if (dashTimer > 0f || boostRingTimer > 0f) 0.04f else 0.075f
+                val echoCol = when {
+                    slamArmed -> 0xFFFF9838.toInt()
+                    boostRingTimer > 0f || flowOverdriveTimer > 0f || turboTimer > 0f -> 0xFFFFE05C.toInt()
+                    else -> 0xFF68F0FF.toInt()
+                }
+                spawnAfterimage(echoCol, if (dashTimer > 0f) 0.24f else 0.20f)
+            }
+        } else {
+            afterimageEmitTimer = 0f
+        }
+        val afterScroll = effectiveScrollSpeed * dt * 0.72f
+        for (i in afterimages.indices) {
+            val g = afterimages[i]
+            if (!g.active) continue
+            g.life -= dt
+            if (g.life <= 0f) {
+                g.active = false
+            } else {
+                g.x -= afterScroll
+            }
         }
         if (flowOverdriveTimer > 0f) {
             flowOverdriveTimer = max(0f, flowOverdriveTimer - dt)
@@ -2801,7 +2895,20 @@ class GameEngine(private val feedback: EngineFeedback) {
         val powerUpChance = if (hasRelic(RelicId.LUCKY_CLOVER)) (0.18f * 1.8f).coerceAtMost(0.50f) else 0.18f
         if (roll < 1f - powerUpChance) {
             // Line or arc of 3 coins (Lucky Clover boosts Gift Box chance 1.8x in Christmas & adds 15% chance in all themes)
-            val baseY = groundY - (if (runRng.nextBoolean()) 22f else 54f)
+            val isHighArc = runRng.nextBoolean()
+            val baseY = groundY - (if (isHighArc) 54f else 22f)
+            val spawnRing = isHighArc && elapsed >= 4.0f && activeBoss == null && runRng.nextFloat() < 0.26f
+            if (spawnRing) {
+                collectibles.add(
+                    CollectibleEntity(
+                        x = spawnX - 10f,
+                        y = (baseY - 12f).coerceAtLeast(36f),
+                        type = CollectibleType.BOOST_RING,
+                        bobPhase = 0f,
+                    ),
+                )
+            }
+            val coinStartX = if (spawnRing) spawnX + 20f else spawnX
             val giftChance = when {
                 christmasTheme && hasRelic(RelicId.LUCKY_CLOVER) -> (0.45f * 1.8f).coerceAtMost(0.85f)
                 christmasTheme -> 0.45f
@@ -2813,7 +2920,7 @@ class GameEngine(private val feedback: EngineFeedback) {
                 val arc = if (i == 1) -8f else 0f
                 collectibles.add(
                     CollectibleEntity(
-                        x = spawnX + i * 18f,
+                        x = coinStartX + i * 18f,
                         y = baseY + arc,
                         type = if (centerGift && i == 1) CollectibleType.GIFT else CollectibleType.COIN,
                         bobPhase = i * 0.7f,
@@ -2956,6 +3063,7 @@ class GameEngine(private val feedback: EngineFeedback) {
                         0.28f,
                     )
                     addFlow(15f)
+                    registerTrick(if (isChain) "CHAIN x$airStompChain!" else "STOMP!", 45f, stompColor, 3f)
                     spawnDust(h.x + h.width / 2f, h.y, if (isChain) 14 else 10, stompColor)
                     addFloatingText(h.x, h.y - 10f, stompLabel, stompColor)
                     feedback.onStomp()
@@ -2985,18 +3093,21 @@ class GameEngine(private val feedback: EngineFeedback) {
                         val closeCallMult = if (hasRelic(RelicId.CLOSE_CALL_KING)) 2f else 1f
                         val pts = (CLOSE_CALL_BONUS_POINTS * closeCallMult * scoreMult).toInt()
                         score += pts
+                        cameraController.triggerPunch(0.014f, 0.08f)
                         cameraController.spawnImpactRing(
                             playerX + playerWidth * 0.5f,
                             if (closeDuck) pTop else pBottom,
-                            18f,
+                            20f,
                             0xFF58F0FF.toInt(),
-                            1.6f,
-                            0.24f,
+                            1.8f,
+                            0.26f,
                         )
                         addFlow(12f)
-                        spawnDust(playerX + playerWidth * 0.5f, if (closeDuck) pTop else pBottom, 8, 0xFF58F0FF.toInt())
+                        registerTrick("GRAZE!", 45f, 0xFF58F0FF.toInt(), 4f)
+                        spawnAfterimage(0xFF58F0FF.toInt(), 0.20f)
+                        spawnDust(playerX + playerWidth * 0.5f, if (closeDuck) pTop else pBottom, 10, 0xFF58F0FF.toInt())
                         addFloatingText(playerX + 4f, playerY - 12f, "CLOSE CALL! +$pts", 0xFF58F0FF.toInt())
-                        feedback.onCoin(combo)
+                        feedback.onGraze()
                     }
                 }
             }
@@ -3414,17 +3525,46 @@ class GameEngine(private val feedback: EngineFeedback) {
                 continue
             }
 
-            val hit = abs(pCx - c.x) < 18f && abs(pCy - (c.y + sin(c.bobPhase) * 3f)) < 18f
+            val hitRad = if (c.type == CollectibleType.BOOST_RING) 24f else 18f
+            val hit = abs(pCx - c.x) < hitRad && abs(pCy - (c.y + sin(c.bobPhase) * 3f)) < hitRad
             if (hit) {
                 when (c.type) {
                     CollectibleType.COIN -> {
                         val gain = (if (mode == GameMode.HARDCORE) 2 else 1) * (if (doubleCoinsRunActive) 2 else 1)
                         runCoins += gain
                         totalCoins += gain
+                        coinStreak = if (coinStreakTimer > 0f) min(16, coinStreak + 1) else 1
+                        coinStreakTimer = 1.45f
                         bumpCombo()
                         score += 15f * scoreMult * coinValueMult * midasMult
                         spawnDust(c.x, c.y, 5, 0xFFFFD838.toInt())
-                        feedback.onCoin(combo)
+                        feedback.onCoin(max(combo, coinStreak))
+                    }
+                    CollectibleType.BOOST_RING -> {
+                        boostRingsPassed++
+                        dashCooldown = 0f
+                        jumpsRemaining = max(jumpsRemaining, 1)
+                        physicsEngine.vxImpulse = max(physicsEngine.vxImpulse, 78f)
+                        boostRingTimer = 0.65f
+                        if (!onGround && playerVy > -65f) {
+                            playerVy = -125f
+                        }
+                        playerScaleX = 1.24f
+                        playerScaleY = 0.82f
+                        bumpCombo()
+                        hitstopTimer = 0.028f
+                        val pts = (150f * scoreMult).toInt()
+                        score += pts
+                        cameraController.triggerPunch(-0.028f, 0.18f)
+                        cameraController.spawnImpactRing(c.x, c.y, 40f, 0xFFFFE05C.toInt(), 2.8f, 0.36f)
+                        cameraController.spawnImpactRing(c.x, c.y, 28f, 0xFF58F0FF.toInt(), 2.0f, 0.28f)
+                        addFlow(22f)
+                        registerTrick("BOOST RING!", 90f, 0xFFFFE05C.toInt(), 6f)
+                        spawnAfterimage(0xFFFFE05C.toInt(), 0.26f)
+                        spawnDust(c.x, c.y, 14, 0xFFFFE05C.toInt())
+                        spawnDust(c.x, c.y, 8, 0xFF58F0FF.toInt())
+                        addFloatingText(c.x - 10f, c.y - 14f, "BOOST RING! +$pts", 0xFFFFE05C.toInt(), 1.15f)
+                        feedback.onBoostRing()
                     }
                     CollectibleType.GIFT -> {
                         val gain = 3 * (if (mode == GameMode.HARDCORE) 2 else 1) * (if (doubleCoinsRunActive) 2 else 1)
@@ -3580,6 +3720,11 @@ class GameEngine(private val feedback: EngineFeedback) {
         runHitsTaken++
         flowMeter = 0f
         flowOverdriveTimer = 0f
+        trickChain = 0
+        trickTimer = 0f
+        lastTrickLabel = ""
+        coinStreak = 0
+        coinStreakTimer = 0f
         cameraController.triggerPunch(0.036f, 0.55f)
         cameraController.spawnImpactRing(
             playerX + playerWidth * 0.5f,

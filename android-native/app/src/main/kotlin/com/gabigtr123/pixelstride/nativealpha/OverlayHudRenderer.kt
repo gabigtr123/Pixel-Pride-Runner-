@@ -831,7 +831,22 @@ internal class OverlayHudRenderer(
         }
 
         activePillsBuilder.setLength(0)
-        if (engine.flowOverdriveTimer > 0f) activePillsBuilder.append("FLOW 1.5X")
+        if (engine.trickChain >= 2) {
+            val rank = when {
+                engine.trickChain >= 7 -> "OMG x${engine.trickChain}"
+                engine.trickChain >= 5 -> "S-RANK x${engine.trickChain}"
+                else -> "STYLE x${engine.trickChain}"
+            }
+            activePillsBuilder.append(rank)
+        }
+        if (engine.boostRingTimer > 0f) {
+            if (activePillsBuilder.isNotEmpty()) activePillsBuilder.append(" · ")
+            activePillsBuilder.append("RING SURGE")
+        }
+        if (engine.flowOverdriveTimer > 0f) {
+            if (activePillsBuilder.isNotEmpty()) activePillsBuilder.append(" · ")
+            activePillsBuilder.append("FLOW 1.5X")
+        }
         if (engine.vaultBoostTimer > 0f) {
             if (activePillsBuilder.isNotEmpty()) activePillsBuilder.append(" · ")
             activePillsBuilder.append("VAULT")

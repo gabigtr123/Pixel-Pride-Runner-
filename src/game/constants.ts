@@ -108,6 +108,16 @@ export const CAMERA_ZOOM_STIFFNESS = 180;
 export const CAMERA_ZOOM_DAMPING = 16;
 export const BACKDROP_CROSSFADE_SECONDS = 3.2;
 
+// v8.8 Kinetic Overdrive: Boost Rings, Style Trick Chains, Afterimages, Meteor Stomp & Dash Ledge-Pop
+export const MAX_AFTERIMAGES = 8;
+export const TRICK_CHAIN_DURATION = 3.8;
+export const BOOST_RING_IMPULSE = 78;
+export const BOOST_RING_DURATION = 0.65;
+export const BOOST_RING_BONUS_POINTS = 150;
+export const METEOR_STOMP_RADIUS = 52;
+export const DASH_LEDGE_POP_PX = 9;
+export const COIN_STREAK_DURATION = 1.45;
+
 export const BASE_SPEED = 148;
 export const MAX_SPEED = 295;
 export const SAFE_OPENING_SECONDS = 2.6;

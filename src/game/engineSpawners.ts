@@ -293,7 +293,7 @@ export function spawnHazardPattern(state: GameState, rng: () => number): void {
     }
 
     if (chunkRoll < 0.8 && state.runTime >= 9.0 && platClear) {
-      // Chunk C — Spring-Vault Sky Arc: Spring Pad launching through high coin rainbow
+      // Chunk C — Spring-Vault Sky Arc: Spring Pad launching through Boost Ring + high coin rainbow
       const padY = GROUND_Y - 38;
       state.platforms.push({
         id: state.nextEntityId++,
@@ -303,12 +303,22 @@ export function spawnHazardPattern(state: GameState, rng: () => number): void {
         height: 10,
         kind: 'spring',
       });
+      state.pickups.push({
+        id: state.nextEntityId++,
+        kind: 'boostRing',
+        x: spawnX + 38,
+        y: Math.max(24, padY - 72),
+        width: 22,
+        height: 28,
+        bobOffset: 0,
+        collected: false,
+      });
       for (let i = 0; i < 5; i++) {
         const t = i / 4;
         state.pickups.push({
           id: state.nextEntityId++,
           kind: 'coin',
-          x: spawnX + 42 + i * 18,
+          x: spawnX + 64 + i * 18,
           y: Math.max(24, padY - 56 - Math.sin(t * Math.PI) * 32),
           width: 10,
           height: 10,
@@ -623,6 +633,20 @@ export function spawnCoinArc(state: GameState, rng: () => number): void {
   const baseY = isArc ? GROUND_Y - 26 : GROUND_Y - 18;
   const lucky = hasRelic(state, 'luckyClover');
   const giftChance = state.christmasTheme ? Math.min(0.95, 0.45 * (lucky ? 1.8 : 1)) : lucky ? 0.22 : 0;
+  const spawnRing = isArc && state.runTime >= 4.0 && !state.boss && rng() < 0.26;
+  if (spawnRing) {
+    state.pickups.push({
+      id: state.nextEntityId++,
+      kind: 'boostRing',
+      x: startX - 10,
+      y: Math.max(30, baseY - 38),
+      width: 22,
+      height: 28,
+      bobOffset: 0,
+      collected: false,
+    });
+  }
+  const coinStartX = spawnRing ? startX + 20 : startX;
   for (let i = 0; i < count; i++) {
     const t = count > 1 ? i / (count - 1) : 0.5;
     const arcLift = isArc ? Math.sin(t * Math.PI) * 34 : 0;
@@ -630,7 +654,7 @@ export function spawnCoinArc(state: GameState, rng: () => number): void {
     state.pickups.push({
       id: state.nextEntityId++,
       kind: isGift ? 'gift' : 'coin',
-      x: startX + i * 16,
+      x: coinStartX + i * 16,
       y: baseY - arcLift - (isGift ? 2 : 0),
       width: isGift ? 12 : 10,
       height: isGift ? 12 : 10,

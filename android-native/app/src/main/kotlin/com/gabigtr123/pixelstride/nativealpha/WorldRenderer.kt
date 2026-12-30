@@ -763,6 +763,26 @@ internal class WorldRenderer(
                 }
                 PixelSprites.drawCollectible(c, col.type, cx - 1f, drawY - 1f, 1.35f, col.bobPhase)
                 continue
+            } else if (col.type == CollectibleType.BOOST_RING) {
+                val rCx = col.x.roundToInt().toFloat()
+                val rCy = cy.roundToInt().toFloat()
+                val pulse = 0.72f + 0.28f * sin(engine.elapsed * 9f + col.bobPhase)
+                val sp = ui.strokePaint
+                sp.color = Color.argb((110f * pulse).toInt().coerceIn(30, 140), 88, 240, 255)
+                sp.strokeWidth = 3.8f
+                c.drawOval(rCx - 8.5f, rCy - 13.5f, rCx + 8.5f, rCy + 13.5f, sp)
+                sp.color = 0xFFFFE05C.toInt()
+                sp.strokeWidth = 2.2f
+                c.drawOval(rCx - 7f, rCy - 12f, rCx + 7f, rCy + 12f, sp)
+                sp.color = 0xFFFFFFFF.toInt()
+                sp.strokeWidth = 1.0f
+                c.drawOval(rCx - 5.2f, rCy - 10f, rCx + 5.2f, rCy + 10f, sp)
+                val shift = sin(engine.elapsed * 12f + col.bobPhase) * 1.5f
+                paint.color = 0xFF78F8FF.toInt()
+                c.drawRect(rCx - 2f + shift, rCy - 3f, rCx + shift, rCy - 1f, paint)
+                c.drawRect(rCx + shift, rCy - 1f, rCx + 2f + shift, rCy + 1f, paint)
+                c.drawRect(rCx - 2f + shift, rCy + 1f, rCx + shift, rCy + 3f, paint)
+                continue
             }
             PixelSprites.drawCollectible(c, col.type, cx, drawY, 1.25f, col.bobPhase)
         }
@@ -1195,6 +1215,31 @@ internal class WorldRenderer(
         val hurtDimFrame = engine.hurtBlinkTimer > 0f && ((engine.elapsed * 16f).toInt() % 2 == 0)
         val heroAlpha = if (hurtDimFrame) 110 else 255
         val heroX = (engine.playerX - 1f).roundToInt().toFloat()
+
+        // Pooled kinetic Hero Afterimage Speed Echoes (Dash, Boost Ring, Vault, Slam, Flow)
+        for (ai in engine.afterimages.indices) {
+            val ghost = engine.afterimages[ai]
+            if (!ghost.active || ghost.maxLife <= 0f) continue
+            val t = (ghost.life / ghost.maxLife).coerceIn(0f, 1f)
+            val gx = (ghost.x - 1f).roundToInt().toFloat()
+            val gy = (ghost.y - engine.currentPlayerHeight() - 2f).roundToInt().toFloat()
+            PixelSprites.drawHero(
+                canvas = c,
+                hero = engine.hero,
+                x = gx,
+                y = gy,
+                scale = spriteScale,
+                onGround = engine.onGround,
+                ducking = ghost.ducking,
+                animTime = engine.elapsed,
+                custom = engine.customHero,
+                hat = engine.hat,
+                cape = engine.cape,
+                alpha = (t * 96f).toInt().coerceIn(12, 110),
+            )
+            paint.color = ui.withAlpha(ghost.color, (t * 140f).toInt().coerceIn(16, 160))
+            c.drawRect(gx - 5f, gy + 8f, gx + 1f, gy + 10f, paint)
+        }
 
         // Air Dash cyan/accent speed-streak afterimages
         if (engine.dashTimer > 0f) {

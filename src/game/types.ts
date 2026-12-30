@@ -106,6 +106,7 @@ export type PickupKind =
   | 'coin'
   | 'gift'
   | 'starCoin'
+  | 'boostRing'
   | 'shield'
   | 'heart'
   | 'magnet'
@@ -137,6 +138,8 @@ export type AudioEvent =
   | { type: 'relic' }
   | { type: 'coin'; combo: number }
   | { type: 'starCoin'; count: number }
+  | { type: 'boostRing' }
+  | { type: 'graze'; chain: number }
   | { type: 'grind' }
   | { type: 'wind'; direction: -1 | 1 }
   | { type: 'thunder' }
@@ -321,6 +324,20 @@ export interface PlayerState {
   emoteTimer: number;
   activeEmote: EmoteId | null;
   grinding: boolean;
+  boostRingTimer: number;
+  afterimageTimer: number;
+}
+
+export interface AfterimageGhost {
+  active: boolean;
+  x: number;
+  y: number;
+  ducking: boolean;
+  scaleX: number;
+  scaleY: number;
+  color: string;
+  life: number;
+  maxLife: number;
 }
 
 export type PlatformKind = 'solid' | 'spring' | 'crumbling' | 'moving' | 'zipRail';
@@ -546,6 +563,10 @@ export interface HudSnapshot {
   flowOverdriveActive: boolean;
   flowOverdriveSeconds: number;
   vaultActive: boolean;
+  trickChain: number;
+  trickTimer: number;
+  lastTrickLabel: string;
+  boostRingActive: boolean;
   physics: HudPhysicsSnapshot;
   finalRun: RunSnapshot | null;
 }
@@ -631,6 +652,12 @@ export interface GameState {
   closeCalls: number;
   combo: number;
   comboTimer: number;
+  coinStreak: number;
+  coinStreakTimer: number;
+  trickChain: number;
+  trickTimer: number;
+  lastTrickLabel: string;
+  boostRingsPassed: number;
   flowMeter: number; // 0..100
   flowOverdriveTimer: number;
   zoneIndex: number;
@@ -662,6 +689,8 @@ export interface GameState {
   particleCursor: number;
   debris: DebrisParticle[];
   debrisCursor: number;
+  afterimages: AfterimageGhost[];
+  afterimageCursor: number;
   floatingTexts: FloatingText[];
   textCursor: number;
   audioQueue: AudioEvent[];

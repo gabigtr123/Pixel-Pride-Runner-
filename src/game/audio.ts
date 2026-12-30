@@ -271,6 +271,7 @@ export class ChiptuneAudio {
   }
 
   private plasticMode = false;
+  private musicIntensity: 0 | 1 | 2 = 0;
 
   public setPlasticMode(active: boolean): void {
     this.plasticMode = active;
@@ -278,6 +279,18 @@ export class ChiptuneAudio {
 
   public isPlasticMode(): boolean {
     return this.plasticMode;
+  }
+
+  /**
+   * Adaptive vertical music layering (0 = normal, 1 = high Trick Chain / Boss hi-hat pulse,
+   * 2 = Apex Flow Overdrive hi-hat + sparkling octave arpeggio stem).
+   */
+  public setIntensity(level: 0 | 1 | 2): void {
+    this.musicIntensity = level;
+  }
+
+  public getIntensity(): 0 | 1 | 2 {
+    return this.musicIntensity;
   }
 
   public setMuted(muted: boolean): void {
@@ -429,6 +442,15 @@ export class ChiptuneAudio {
       if (bass > 0) {
         this.playTone('triangle', bass, bass, 0.12, theme.bassGain ?? 0.04);
       }
+      // Adaptive Vertical Music Layering (Winifred Phillips technique: instant, beat-locked energy!)
+      if (this.musicIntensity >= 1 && this.musicStep % 2 === 1) {
+        // Crisp 8th-note driving chiptune hi-hat pulse during Trick Chains / Boss / Flow
+        this.playNoise(0.022, this.musicIntensity >= 2 ? 0.024 : 0.016);
+      }
+      if (this.musicIntensity >= 2 && lead > 0 && this.musicStep % 2 === 0) {
+        // Sparkling high-octave arpeggio shimmer layer during Apex Flow Overdrive!
+        this.playTone('triangle', lead * 1.5, lead * 2.0, 0.07, 0.018, 0.035);
+      }
       this.musicStep += 1;
     }, 145);
   }
@@ -494,14 +516,32 @@ export class ChiptuneAudio {
           this.playTone('triangle', 1046.5, 1318.51, 0.18, 0.075, 0.165);
           break;
         case 'coin': {
-          const clampedCombo = Math.max(1, Math.min(20, Number.isFinite(ev.combo) ? ev.combo : 1));
-          const boost = 1 + (clampedCombo - 1) * 0.09;
-          this.playTone('square', 987.77 * boost, 987.77 * boost, 0.05, 0.06);
-          this.playTone('square', 1318.51 * boost, 1318.51 * boost, 0.11, 0.06, 0.05);
+          // Musical C-major Pentatonic ascending scale so coin rows play a sparkling melody!
+          const PENTATONIC = [587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98, 1760.0];
+          const idx = Math.max(0, Math.min(PENTATONIC.length - 1, Math.floor((Number.isFinite(ev.combo) ? ev.combo : 1) - 1)));
+          const root = PENTATONIC[idx];
+          const fifth = root * 1.498;
+          this.playTone('square', root, root, 0.048, 0.056);
+          this.playTone('triangle', fifth, fifth, 0.105, 0.062, 0.042);
           if (this.plasticMode) {
             // Iconic bright stud-pickup plastic clink
-            this.playTone('triangle', 2093 * boost, 1568 * boost, 0.028, 0.045, 0.015);
+            this.playTone('triangle', root * 2.2, root * 1.6, 0.028, 0.045, 0.015);
           }
+          break;
+        }
+        case 'boostRing': {
+          // Lush ascending harmonic triad chord + shimmering air whoosh!
+          this.playNoise(0.11, 0.042);
+          this.playTone('triangle', 523.25, 783.99, 0.09, 0.07, 0);
+          this.playTone('square', 659.25, 1046.5, 0.1, 0.058, 0.035);
+          this.playTone('triangle', 1046.5, 1567.98, 0.18, 0.075, 0.075);
+          break;
+        }
+        case 'graze': {
+          // Razor-sharp electric near-miss spark-zip escalating with Trick Chain!
+          const mult = 1 + Math.min(6, Math.max(0, (Number.isFinite(ev.chain) ? ev.chain : 1) - 1)) * 0.09;
+          this.playTone('sawtooth', 740 * mult, 1680 * mult, 0.075, 0.052);
+          this.playTone('triangle', 1180 * mult, 2120 * mult, 0.08, 0.048, 0.025);
           break;
         }
         case 'starCoin': {

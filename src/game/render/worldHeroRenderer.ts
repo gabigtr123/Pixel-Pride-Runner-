@@ -166,6 +166,35 @@ function drawPlayer(ctx: CanvasRenderingContext2D, state: GameState, plasticThem
   const anchorX = Math.round(p.x + p.width * 0.5);
   const anchorY = Math.round(p.y);
 
+  // Pooled kinetic Hero Afterimage Speed Echoes (Dash, Boost Ring, Vault, Meteor Slam, Flow Overdrive)
+  if (!p.koActive) {
+    for (let ai = 0; ai < state.afterimages.length; ai++) {
+      const ghost = state.afterimages[ai];
+      if (!ghost.active || ghost.maxLife <= 0) continue;
+      const t = Math.max(0, Math.min(1, ghost.life / ghost.maxLife));
+      const gGrid = ghost.ducking ? spriteSet.frames.duck : grid;
+      const gw = gGrid[0].length;
+      const gh = gGrid.length;
+      const gx = Math.round(ghost.x + p.width * 0.5);
+      const gy = Math.round(ghost.y);
+      ctx.save();
+      ctx.globalAlpha = t * 0.38;
+      drawPixelGrid(
+        ctx,
+        gGrid,
+        spriteSet.palette,
+        Math.round(gx - gw * 0.5),
+        Math.round(gy - gh),
+        1,
+        true,
+      );
+      ctx.fillStyle = ghost.color;
+      ctx.globalAlpha = t * 0.55;
+      ctx.fillRect(gx - Math.round(gw * 0.5) - 4, gy - Math.round(gh * 0.58), 6, 2);
+      ctx.restore();
+    }
+  }
+
   // Air Dash afterimages & electric streaks (drawn behind hero)
   if (p.dashTimer > 0 && !p.koActive) {
     const isVoltDash = effectivePerk === 'volt';

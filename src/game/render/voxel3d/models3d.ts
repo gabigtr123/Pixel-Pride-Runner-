@@ -703,6 +703,38 @@ export function emitPickup3DModel(
   cy: number,
   spin: number,
 ): void {
+  if (kind === 'boostRing') {
+    // Iconic 3D Octagonal Glowing Chrono Boost Ring oriented perpendicular to the runner lane!
+    const segs = 8;
+    const radY = 12.5;
+    const radZ = 9.5;
+    const pulse = 0.85 + 0.15 * Math.sin(spin * 2.4);
+    for (let s = 0; s < segs; s++) {
+      const ang = (s / segs) * Math.PI * 2 + spin * 0.35;
+      const sy = Math.cos(ang) * radY;
+      const sz = Math.sin(ang) * radZ;
+      const isCyan = s % 2 === 1;
+      batch.addBox(
+        cx,
+        cy + sy,
+        sz,
+        3.2,
+        6.2,
+        3.4,
+        isCyan ? 0.35 : 1.0,
+        isCyan ? 0.94 : 0.86,
+        isCyan ? 1.0 : 0.22,
+        0.86 * pulse,
+        0.96,
+        0,
+        0,
+        ang,
+      );
+    }
+    // Spinning inner star-crystal core inviting the hero through the gate
+    batch.addBox(cx, cy, 0, 2.8, 5.2, 5.2, 0.72, 0.98, 1.0, 0.95, 0.98, spin * 1.4, Math.PI * 0.25);
+    return;
+  }
   if (kind === 'shield') {
     batch.addPrism(cx, cy, 0, 11.0, 3.4, 11.0, 0.25, 0.88, 1.0, 0.58, 0.95, spin, 0, Math.PI * 0.5);
     batch.addBox(cx, cy, 0, 5.2, 5.2, 4.4, 0.85, 0.98, 1.0, 0.92, 0.96, spin);

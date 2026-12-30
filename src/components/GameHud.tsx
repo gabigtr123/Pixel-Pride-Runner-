@@ -35,6 +35,7 @@ interface GameHudProps {
 }
 
 function getWeatherBadge(hud: HudSnapshot): { label: string; color: string } | null {
+  if (hud.boostRingActive) return { label: '⚡ RING SURGE', color: 'border-amber-300/80 text-amber-100 bg-amber-950/65' };
   if (hud.hydroplaneActive) return { label: '🌊 HYDRO', color: 'border-cyan-300/60 text-cyan-200 bg-cyan-950/55' };
   if (hud.vaultActive) return { label: '💨 VAULT', color: 'border-sky-300/65 text-sky-100 bg-sky-950/55' };
   if (hud.playerSurface === 'ice') return { label: '🧊 ICE', color: 'border-sky-300/50 text-sky-100 bg-slate-950/50' };
@@ -177,6 +178,26 @@ export const GameHud = memo(function GameHud({
                   />
                 </span>
               </div>
+
+              {hud.trickChain >= 2 && (
+                <span
+                  data-testid="hud-trick-chain"
+                  className={`font-pixel-display text-[7px] px-1.5 py-0.5 rounded-full border backdrop-blur-sm whitespace-nowrap ${
+                    hud.trickChain >= 7
+                      ? 'bg-fuchsia-600/45 border-fuchsia-300 text-amber-200 v8-flow-glow'
+                      : hud.trickChain >= 5
+                        ? 'bg-amber-500/35 border-[#FFE05C] text-[#FFF4A8]'
+                        : 'bg-cyan-500/30 border-cyan-300/70 text-cyan-100'
+                  }`}
+                >
+                  {hud.trickChain >= 7
+                    ? `🔥 OMG x${hud.trickChain}`
+                    : hud.trickChain >= 5
+                      ? `★ S-RANK x${hud.trickChain}`
+                      : `✦ STYLE x${hud.trickChain}`}
+                  {hud.lastTrickLabel ? ` · ${hud.lastTrickLabel}` : ''}
+                </span>
+              )}
 
               <span
                 data-testid="hud-dash-pip"

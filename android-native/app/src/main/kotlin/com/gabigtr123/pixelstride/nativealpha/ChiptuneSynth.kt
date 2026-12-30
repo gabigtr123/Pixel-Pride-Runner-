@@ -82,6 +82,8 @@ class ChiptuneSynth(context: Context? = null) {
         val wind: ShortArray,
         val victory: ShortArray,
         val bossAlert: ShortArray,
+        val boostRing: ShortArray,
+        val graze: ShortArray,
     )
 
     private class SfxVoice(val pcm: ShortArray, var pos: Int = 0)
@@ -358,11 +360,13 @@ class ChiptuneSynth(context: Context? = null) {
                 jumpSingle = bakeTone(300f, 640f, 0.10f, 0.22f),
                 jumpDouble = bakeTone(420f, 860f, 0.10f, 0.22f),
                 coins = Array(8) { idx ->
-                    val pitchScale = 1.0f + idx * 0.055f
+                    val pentatonic = floatArrayOf(587.33f, 659.25f, 783.99f, 880f, 1046.5f, 1174.66f, 1318.51f, 1567.98f)
+                    val root = pentatonic[idx.coerceIn(0, pentatonic.lastIndex)]
+                    val fifth = root * 1.498f
                     bakeSequence(
-                        floatArrayOf(987.77f * pitchScale, 1318.51f * pitchScale),
-                        floatArrayOf(987.77f * pitchScale, 1318.51f * pitchScale),
-                        floatArrayOf(0.055f, 0.11f),
+                        floatArrayOf(root, fifth),
+                        floatArrayOf(root, fifth),
+                        floatArrayOf(0.05f, 0.105f),
                         volume = 0.20f,
                     )
                 },
@@ -400,6 +404,18 @@ class ChiptuneSynth(context: Context? = null) {
                 wind = bakeWind(),
                 victory = bakeVictory(),
                 bossAlert = bakeBossAlert(),
+                boostRing = bakeSequence(
+                    floatArrayOf(523.25f, 659.25f, 1046.5f),
+                    floatArrayOf(783.99f, 1046.5f, 1567.98f),
+                    floatArrayOf(0.06f, 0.065f, 0.14f),
+                    volume = 0.24f,
+                ),
+                graze = bakeSequence(
+                    floatArrayOf(740f, 1180f),
+                    floatArrayOf(1680f, 2120f),
+                    floatArrayOf(0.055f, 0.065f),
+                    volume = 0.19f,
+                ),
             )
             if (!released) {
                 sfxBank = bank
@@ -731,6 +747,18 @@ class ChiptuneSynth(context: Context? = null) {
         if (sfxMuted || released) return
         val bank = sfxBank ?: return
         enqueueSfxPcm(bank.starCoin)
+    }
+
+    fun playBoostRing() {
+        if (sfxMuted || released) return
+        val bank = sfxBank ?: return
+        enqueueSfxPcm(bank.boostRing)
+    }
+
+    fun playGraze() {
+        if (sfxMuted || released) return
+        val bank = sfxBank ?: return
+        enqueueSfxPcm(bank.graze)
     }
 
     fun playWind() {

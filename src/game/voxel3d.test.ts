@@ -510,3 +510,45 @@ test('3D Volumetric Sun Shafts: scale cleanly across clear day, golden sunset, n
     `Expected storm (${stormSky.sunShaftStrength}) to dampen daylight sun shafts (${daySky.sunShaftStrength})`,
   );
 });
+
+test('3D Boost Rings & Hero Afterimages: emit 8-segment glowing 3D gate and holographic hero speed echoes', () => {
+  const state = startNewRun(createInitialState(0, 'title', 'stride'));
+  const flags = {
+    winterTheme: false,
+    christmasTheme: false,
+    neonTheme: false,
+    plasticTheme: false,
+    nightFactor: 0.1,
+  };
+
+  const baseBatch = new VoxelSceneBatch();
+  buildScene3D(baseBatch, state, BIOMES[0], flags);
+  const baseBoxes = baseBatch.boxCount;
+
+  // Add a 3D Boost Ring pickup + 2 active Hero Afterimage Speed Echoes
+  state.pickups.push({
+    id: 9901,
+    kind: 'boostRing',
+    x: state.player.x + 80,
+    y: GROUND_Y - 56,
+    width: 22,
+    height: 28,
+    bobOffset: 0,
+    collected: false,
+  });
+  state.afterimages[0].active = true;
+  state.afterimages[0].x = state.player.x - 14;
+  state.afterimages[0].y = GROUND_Y;
+  state.afterimages[0].life = 0.2;
+  state.afterimages[0].maxLife = 0.24;
+  state.afterimages[0].color = '#68F0FF';
+
+  const richBatch = new VoxelSceneBatch();
+  buildScene3D(richBatch, state, BIOMES[0], flags);
+  // Boost Ring emits 9 boxes (8 ring segments + 1 core) and Afterimage emits 3 boxes = +12 boxes
+  assert.ok(
+    richBatch.boxCount >= baseBoxes + 12,
+    `Expected 3D Boost Ring + Afterimage to add >= 12 boxes (base=${baseBoxes}, rich=${richBatch.boxCount})`,
+  );
+});
+

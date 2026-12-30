@@ -462,6 +462,41 @@ function drawPickups(ctx: CanvasRenderingContext2D, state: GameState, plasticThe
       }
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(pulse ? x - 2 : x + 14, pulse ? y : y + 12, 2, 2);
+    } else if (item.kind === 'boostRing') {
+      const cx = Math.round(x + item.width * 0.5);
+      const cy = Math.round(y + item.height * 0.5);
+      const pulse = 0.72 + 0.28 * Math.sin(state.elapsed * 9 + item.id);
+      ctx.save();
+      // Soft outer cyan/gold aura halo
+      ctx.strokeStyle = `rgba(88, 240, 255, ${(0.36 * pulse).toFixed(2)})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 8.5, 13.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      // Crisp bright golden gate ring
+      ctx.strokeStyle = '#FFE05C';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 7, 12, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      // Inner hot-white kinetic sheen + forward chevron arrow
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 5.2, 10, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      const arrowShift = Math.round(Math.sin(state.elapsed * 12 + item.id) * 1.5);
+      ctx.fillStyle = '#78F8FF';
+      ctx.fillRect(cx - 2 + arrowShift, cy - 3, 2, 2);
+      ctx.fillRect(cx + arrowShift, cy - 1, 2, 2);
+      ctx.fillRect(cx - 2 + arrowShift, cy + 1, 2, 2);
+      // Orbiting sparkle pixel along ring rim
+      const orbAng = state.elapsed * 6.5 + item.id;
+      const ox = Math.round(cx + Math.cos(orbAng) * 7.5);
+      const oy = Math.round(cy + Math.sin(orbAng) * 12.5);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(ox - 1, oy - 1, 2, 2);
+      ctx.restore();
     } else if (item.kind === 'gift') {
       if (Math.floor(state.elapsed * 6 + item.id) % 2 === 0) {
         ctx.fillStyle = 'rgba(255, 224, 92, 0.45)';

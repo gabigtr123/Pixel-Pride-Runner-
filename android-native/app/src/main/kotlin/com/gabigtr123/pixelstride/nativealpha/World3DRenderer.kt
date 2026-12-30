@@ -1693,6 +1693,23 @@ internal class World3DRenderer(
             }
         }
 
+        // 3D Holographic Hero Afterimage Speed Echoes (Dash, Boost Ring, Vault, Meteor Slam, Flow!)
+        if (!blinkHide) {
+            for (ai in engine.afterimages.indices) {
+                val g = engine.afterimages[ai]
+                if (!g.active || g.maxLife <= 0f) continue
+                val t = (g.life / g.maxLife).coerceIn(0f, 1f)
+                val gx = g.x + engine.playerWidth * 0.5f
+                val gy = (engine.groundY - g.y).coerceAtLeast(0f)
+                val gh = (if (g.ducking) engine.playerDuckHeight else engine.playerStandHeight) * 0.92f
+                val gw = 9.5f * (0.55f + t * 0.45f)
+                val gz = 6.0f * (0.55f + t * 0.45f)
+                val echoCol = lerpColor(activeFogColor, g.color, 0.45f + t * 0.55f)
+                drawBox3D(c, vw, vh, gx, gy + gh * 0.40f, -1.0f - ai * 0.2f, gw, gh * 0.58f, gz, echoCol, emissive = 0.62f + t * 0.3f)
+                drawBox3D(c, vw, vh, gx + 0.6f, gy + gh * 0.80f, -1.0f - ai * 0.2f, gw * 0.72f, gh * 0.30f, gz * 0.8f, 0xFFE8FAFF.toInt(), emissive = 0.72f + t * 0.24f)
+            }
+        }
+
         // Genuine Articulated 3D Hero Figurine (all 8 Heroes + Custom Hero + 3D Hats + Plastic Stud!)
         if (!blinkHide) {
             drawHero3DModel(
@@ -2384,6 +2401,19 @@ internal class World3DRenderer(
             CollectibleType.TURBO_DASH -> {
                 drawBox3D(c, vw, vh, cx + 1.4f, cy + 2.8f, 0f, 4.4f, 6.0f, 3.6f, 0xFFFFE038.toInt(), emissive = 0.88f, bevelHighlight = true)
                 drawBox3D(c, vw, vh, cx - 1.4f, cy - 2.8f, 0f, 4.4f, 6.0f, 3.6f, 0xFFFFB828.toInt(), emissive = 0.92f)
+            }
+            CollectibleType.BOOST_RING -> {
+                val segs = 8
+                val radY = 12.0f
+                val radZ = 9.0f
+                for (s in 0 until segs) {
+                    val ang = (s.toFloat() / segs) * (PI.toFloat() * 2f) + spin * 0.35f
+                    val sy = cos(ang) * radY
+                    val sz = sin(ang) * radZ
+                    val col = if (s % 2 == 1) 0xFF58F0FF.toInt() else 0xFFFFE05C.toInt()
+                    drawBox3D(c, vw, vh, cx, cy + sy, sz, 3.2f, 5.4f, 3.4f, col, emissive = 0.90f, bevelHighlight = true)
+                }
+                drawBox3D(c, vw, vh, cx, cy, 0f, 3.0f, 5.0f, 5.0f, 0xFFC8FAFF.toInt(), emissive = 0.96f)
             }
             CollectibleType.COIN, CollectibleType.STAR_COIN -> Unit
         }
