@@ -1,4 +1,15 @@
+import { safeStorageInt } from './codec';
+
 export type MissionKind = 'coins' | 'distance' | 'stomps' | 'score' | 'zone' | 'runs';
+
+const VALID_MISSION_KINDS = new Set<MissionKind>([
+  'coins',
+  'distance',
+  'stomps',
+  'score',
+  'zone',
+  'runs',
+]);
 
 export interface DailyMission {
   id: string;
@@ -42,8 +53,14 @@ export function getLocalDateKey(now: Date = new Date()): string {
 }
 
 export function getPreviousDateKey(dateKey: string): string {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+  const parts = dateKey.split('-').map(Number);
+  const y = parts[0];
+  const m = parts[1];
+  const d = parts[2];
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) {
+    return getLocalDateKey(new Date(Date.now() - 86_400_000));
+  }
+  const dt = new Date(Date.UTC(y, m - 1, d));
   dt.setUTCDate(dt.getUTCDate() - 1);
   const py = dt.getUTCFullYear();
   const pm = String(dt.getUTCMonth() + 1).padStart(2, '0');
@@ -181,11 +198,13 @@ export function syncDailyStateForDate(
   }
 
   if (prev.dateKey === todayKey) {
-    return prev;
+    return prev.missions.length > 0
+      ? prev
+      : { ...prev, missions: generateDailyMissions(todayKey) };
   }
 
   const yesterdayKey = getPreviousDateKey(todayKey);
-  const continuedStreak = prev.lastActiveDate === yesterdayKey || prev.dateKey === yesterdayKey && prev.claimedToday;
+  const continuedStreak = prev.lastActiveDate === yesterdayKey || (prev.dateKey === yesterdayKey && prev.claimedToday);
   const nextStreak = continuedStreak ? prev.streakDays + 1 : 1;
 
   return {
@@ -260,10 +279,6 @@ export function applyRunToDailyMissions(
   };
 }
 
-function safeDailyInt(value: unknown, min = 0): number {
-  return typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.round(value)) : min;
-}
-
 export function loadDailyProgress(todayKey: string = getLocalDateKey()): DailyProgressState {
   try {
     const raw = window.localStorage.getItem(DAILY_STORAGE_KEY);
@@ -273,19 +288,29 @@ export function loadDailyProgress(todayKey: string = getLocalDateKey()): DailyPr
       return syncDailyStateForDate(null, todayKey);
     }
     const sanitized: DailyProgressState = {
-      ...parsed,
-      streakDays: safeDailyInt(parsed.streakDays, 1),
+      dateKey: parsed.dateKey,
+      streakDays: safeStorageInt(parsed.streakDays, 1, Number.MAX_SAFE_INTEGER),
+      lastActiveDate: typeof parsed.lastActiveDate === 'string' ? parsed.lastActiveDate : null,
       claimedToday: Boolean(parsed.claimedToday),
       missions: parsed.missions
-        .filter((m) => m && typeof m === 'object' && typeof m.id === 'string' && typeof m.kind === 'string')
+        .filter(
+          (m): m is DailyMission =>
+            Boolean(m) &&
+            typeof m === 'object' &&
+            typeof m.id === 'string' &&
+            typeof m.title === 'string' &&
+            VALID_MISSION_KINDS.has(m.kind),
+        )
         .map((m) => {
-          const target = safeDailyInt(m.target, 1);
-          const progress = Math.min(target, safeDailyInt(m.progress, 0));
+          const target = safeStorageInt(m.target, 1, Number.MAX_SAFE_INTEGER);
+          const progress = Math.min(target, safeStorageInt(m.progress, 0, Number.MAX_SAFE_INTEGER));
           return {
-            ...m,
+            id: m.id,
+            kind: m.kind,
+            title: m.title,
             target,
             progress,
-            rewardPoints: safeDailyInt(m.rewardPoints, 0),
+            rewardPoints: safeStorageInt(m.rewardPoints, 0, Number.MAX_SAFE_INTEGER),
             completed: Boolean(m.completed) || progress >= target,
           };
         }),

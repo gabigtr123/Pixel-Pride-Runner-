@@ -1,6 +1,9 @@
 import { type BackdropId } from '../artAssets';
 import { BACKDROP_CROSSFADE_SECONDS, BIOMES, DISTANCE_PER_ZONE } from '../constants';
 import type { BiomePalette } from '../types';
+import { lerpColorPerceptual } from './colorUtils';
+
+export { lerpColorPerceptual };
 
 export type VisualBackdropId = BackdropId | 'plastic';
 
@@ -31,31 +34,58 @@ export function smootherstep(t: number): number {
   return x * x * x * (x * (x * 6 - 15) + 10);
 }
 
-function parseHexRgb(hex: string): [number, number, number] {
-  const clean = hex.replace('#', '');
-  if (clean.length !== 6) return [128, 128, 128];
-  return [
-    parseInt(clean.slice(0, 2), 16),
-    parseInt(clean.slice(2, 4), 16),
-    parseInt(clean.slice(4, 6), 16),
-  ];
+function copyBiomePaletteInto(src: BiomePalette, out: BiomePalette): BiomePalette {
+  out.name = src.name;
+  out.skyTop = src.skyTop;
+  out.skyMid = src.skyMid;
+  out.skyHorizon = src.skyHorizon;
+  out.celestialType = src.celestialType;
+  out.celestialColor = src.celestialColor;
+  out.starAlpha = src.starAlpha;
+  out.cloudMain = src.cloudMain;
+  out.cloudShadow = src.cloudShadow;
+  out.farMountain = src.farMountain;
+  out.nearHill = src.nearHill;
+  out.ruinColor = src.ruinColor;
+  out.ruinHighlight = src.ruinHighlight;
+  out.grassTop = src.grassTop;
+  out.grassTrim = src.grassTrim;
+  out.dirtMain = src.dirtMain;
+  out.dirtDark = src.dirtDark;
+  out.dirtAccent = src.dirtAccent;
+  out.weather = src.weather;
+  return out;
 }
 
-/**
- * Perceptual gamma-2.0 linear-light color interpolation so cross-biome skies
- * stay luminous and vibrant instead of dipping into muddy gray midpoints.
- */
-export function lerpColorPerceptual(hexA: string, hexB: string, t: number): string {
-  const clamped = Math.max(0, Math.min(1, t));
-  if (clamped <= 0.001) return hexA;
-  if (clamped >= 0.999) return hexB;
-  const [ar, ag, ab] = parseHexRgb(hexA);
-  const [br, bg, bb] = parseHexRgb(hexB);
-  const inv = 1 - clamped;
-  const r = Math.round(Math.sqrt(ar * ar * inv + br * br * clamped));
-  const g = Math.round(Math.sqrt(ag * ag * inv + bg * bg * clamped));
-  const b = Math.round(Math.sqrt(ab * ab * inv + bb * bb * clamped));
-  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+function blendBiomePaletteInto(
+  from: BiomePalette,
+  to: BiomePalette,
+  t: number,
+  out: BiomePalette,
+): BiomePalette {
+  const s = Math.max(0, Math.min(1, t));
+  if (s <= 0.001) return copyBiomePaletteInto(from, out);
+  if (s >= 0.999) return copyBiomePaletteInto(to, out);
+  out.name = s < 0.5 ? from.name : to.name;
+  out.skyTop = lerpColorPerceptual(from.skyTop, to.skyTop, s);
+  out.skyMid = lerpColorPerceptual(from.skyMid, to.skyMid, s);
+  out.skyHorizon = lerpColorPerceptual(from.skyHorizon, to.skyHorizon, s);
+  out.celestialType = s < 0.5 ? from.celestialType : to.celestialType;
+  out.celestialColor = lerpColorPerceptual(from.celestialColor, to.celestialColor, s);
+  out.starAlpha = from.starAlpha + (to.starAlpha - from.starAlpha) * s;
+  out.cloudMain = lerpColorPerceptual(from.cloudMain, to.cloudMain, s);
+  out.cloudShadow = lerpColorPerceptual(from.cloudShadow, to.cloudShadow, s);
+  out.farMountain = lerpColorPerceptual(from.farMountain, to.farMountain, s);
+  out.nearHill = lerpColorPerceptual(from.nearHill, to.nearHill, s);
+  out.ruinColor = lerpColorPerceptual(from.ruinColor, to.ruinColor, s);
+  out.ruinHighlight = lerpColorPerceptual(from.ruinHighlight, to.ruinHighlight, s);
+  out.grassTop = lerpColorPerceptual(from.grassTop, to.grassTop, s);
+  out.grassTrim = lerpColorPerceptual(from.grassTrim, to.grassTrim, s);
+  out.dirtMain = lerpColorPerceptual(from.dirtMain, to.dirtMain, s);
+  out.dirtDark = lerpColorPerceptual(from.dirtDark, to.dirtDark, s);
+  out.dirtAccent = lerpColorPerceptual(from.dirtAccent, to.dirtAccent, s);
+  out.weather = s < 0.5 ? from.weather : to.weather;
+  return out;
 }
 
 export function blendBiomePalette(
@@ -66,27 +96,7 @@ export function blendBiomePalette(
   const s = Math.max(0, Math.min(1, t));
   if (s <= 0.001) return from;
   if (s >= 0.999) return to;
-  return {
-    name: s < 0.5 ? from.name : to.name,
-    skyTop: lerpColorPerceptual(from.skyTop, to.skyTop, s),
-    skyMid: lerpColorPerceptual(from.skyMid, to.skyMid, s),
-    skyHorizon: lerpColorPerceptual(from.skyHorizon, to.skyHorizon, s),
-    celestialType: s < 0.5 ? from.celestialType : to.celestialType,
-    celestialColor: lerpColorPerceptual(from.celestialColor, to.celestialColor, s),
-    starAlpha: from.starAlpha + (to.starAlpha - from.starAlpha) * s,
-    cloudMain: lerpColorPerceptual(from.cloudMain, to.cloudMain, s),
-    cloudShadow: lerpColorPerceptual(from.cloudShadow, to.cloudShadow, s),
-    farMountain: lerpColorPerceptual(from.farMountain, to.farMountain, s),
-    nearHill: lerpColorPerceptual(from.nearHill, to.nearHill, s),
-    ruinColor: lerpColorPerceptual(from.ruinColor, to.ruinColor, s),
-    ruinHighlight: lerpColorPerceptual(from.ruinHighlight, to.ruinHighlight, s),
-    grassTop: lerpColorPerceptual(from.grassTop, to.grassTop, s),
-    grassTrim: lerpColorPerceptual(from.grassTrim, to.grassTrim, s),
-    dirtMain: lerpColorPerceptual(from.dirtMain, to.dirtMain, s),
-    dirtDark: lerpColorPerceptual(from.dirtDark, to.dirtDark, s),
-    dirtAccent: lerpColorPerceptual(from.dirtAccent, to.dirtAccent, s),
-    weather: s < 0.5 ? from.weather : to.weather,
-  };
+  return blendBiomePaletteInto(from, to, s, { ...from });
 }
 
 export interface BiomeTransitionUpdateInput {
@@ -105,6 +115,7 @@ export interface BiomeTransitionUpdateInput {
  * - Snapshots exact currently-rendered palette on boundary/theme change (zero single-frame jump!)
  * - Drives staggered depth-wave crossfade (Far 0.08x -> Mid 0.24x -> Near 0.52x) with quintic easing
  * - Emits atmospheric horizon bridge mist alpha peaking at midpoint
+ * - Reuses pre-allocated palette & frame scratch buffers to eliminate per-frame GC allocations
  */
 export class BiomeTransitionController {
   private activeId: VisualBackdropId | null = null;
@@ -117,6 +128,29 @@ export class BiomeTransitionController {
   private transitionStartElapsed = 0;
   private transitionDuration = BACKDROP_CROSSFADE_SECONDS;
   private lastObservedElapsed = 0;
+
+  // Dedicated scratch buffers so steady-state and crossfade frames allocate zero objects.
+  private readonly fromPaletteScratch: BiomePalette = { ...BIOMES[0] };
+  private readonly preTargetScratch: BiomePalette = { ...BIOMES[0] };
+  private readonly renderedPaletteScratch: BiomePalette = { ...BIOMES[0] };
+  private readonly frameScratch: BiomeTransitionFrame = {
+    activeId: 'highlands',
+    prevId: null,
+    activeZoneIndex: 0,
+    prevZoneIndex: 0,
+    isTransitioning: false,
+    rawT: 1,
+    paletteT: 1,
+    skyT: 1,
+    farT: 1,
+    midT: 1,
+    nearT: 1,
+    moteT: 1,
+    bridgeMistAlpha: 0,
+    palette: BIOMES[0],
+    fromPalette: BIOMES[0],
+    toPalette: BIOMES[0],
+  };
 
   public reset(): void {
     this.activeId = null;
@@ -149,13 +183,18 @@ export class BiomeTransitionController {
     this.lastObservedElapsed = elapsed;
 
     // Gentle pre-arrival anticipation on the last 22% of a classic distance zone
-    let effectiveTarget = targetPalette;
+    let effectiveTarget: BiomePalette = targetPalette;
     if (allowAnticipation && !isTitle) {
       const zoneProgress = (distance % DISTANCE_PER_ZONE) / DISTANCE_PER_ZONE;
       if (zoneProgress > 0.78) {
         const preFrac = smootherstep((zoneProgress - 0.78) / 0.22);
         const upcoming = BIOMES[(zoneIndex + 1) % BIOMES.length];
-        effectiveTarget = blendBiomePalette(targetPalette, upcoming, preFrac * 0.36);
+        effectiveTarget = blendBiomePaletteInto(
+          targetPalette,
+          upcoming,
+          preFrac * 0.36,
+          this.preTargetScratch,
+        );
       }
     }
 
@@ -163,17 +202,18 @@ export class BiomeTransitionController {
       this.activeId = targetId;
       this.activeZoneIndex = zoneIndex;
       this.prevZoneIndex = zoneIndex;
-      this.fromPalette = effectiveTarget;
+      this.fromPalette = copyBiomePaletteInto(effectiveTarget, this.fromPaletteScratch);
       this.discreteFromPalette = targetPalette;
-      this.lastRenderedPalette = effectiveTarget;
+      this.lastRenderedPalette = copyBiomePaletteInto(effectiveTarget, this.renderedPaletteScratch);
     } else if (
       this.activeId !== targetId ||
       (allowAnticipation && this.activeZoneIndex !== zoneIndex)
     ) {
       this.prevId = this.activeId;
       this.prevZoneIndex = this.activeZoneIndex;
-      this.fromPalette = this.lastRenderedPalette ?? effectiveTarget;
-      this.discreteFromPalette = this.lastRenderedPalette ?? this.fromPalette;
+      const snapshotSource = this.lastRenderedPalette ?? effectiveTarget;
+      this.fromPalette = copyBiomePaletteInto(snapshotSource, this.fromPaletteScratch);
+      this.discreteFromPalette = this.fromPalette;
       this.activeId = targetId;
       this.activeZoneIndex = zoneIndex;
       this.transitionStartElapsed = elapsed;
@@ -191,7 +231,7 @@ export class BiomeTransitionController {
       if (rawT >= 1) {
         this.prevId = null;
         this.prevZoneIndex = this.activeZoneIndex;
-        this.fromPalette = effectiveTarget;
+        this.fromPalette = copyBiomePaletteInto(effectiveTarget, this.fromPaletteScratch);
         this.discreteFromPalette = targetPalette;
       }
     }
@@ -207,8 +247,10 @@ export class BiomeTransitionController {
 
     const startPal = this.fromPalette ?? effectiveTarget;
     const palette = isTransitioning
-      ? blendBiomePalette(startPal, effectiveTarget, paletteT)
-      : effectiveTarget;
+      ? blendBiomePaletteInto(startPal, effectiveTarget, paletteT, this.renderedPaletteScratch)
+      : effectiveTarget === targetPalette
+        ? targetPalette
+        : copyBiomePaletteInto(effectiveTarget, this.renderedPaletteScratch);
     this.lastRenderedPalette = palette;
 
     const fromDiscrete = isTransitioning
@@ -218,24 +260,24 @@ export class BiomeTransitionController {
       this.discreteFromPalette = targetPalette;
     }
 
-    return {
-      activeId: this.activeId,
-      prevId: isTransitioning ? this.prevId : null,
-      activeZoneIndex: this.activeZoneIndex,
-      prevZoneIndex: this.prevZoneIndex,
-      isTransitioning,
-      rawT,
-      paletteT,
-      skyT,
-      farT,
-      midT,
-      nearT,
-      moteT,
-      bridgeMistAlpha,
-      palette,
-      fromPalette: fromDiscrete,
-      toPalette: targetPalette,
-    };
+    const out = this.frameScratch;
+    out.activeId = this.activeId;
+    out.prevId = isTransitioning ? this.prevId : null;
+    out.activeZoneIndex = this.activeZoneIndex;
+    out.prevZoneIndex = this.prevZoneIndex;
+    out.isTransitioning = isTransitioning;
+    out.rawT = rawT;
+    out.paletteT = paletteT;
+    out.skyT = skyT;
+    out.farT = farT;
+    out.midT = midT;
+    out.nearT = nearT;
+    out.moteT = moteT;
+    out.bridgeMistAlpha = bridgeMistAlpha;
+    out.palette = palette;
+    out.fromPalette = fromDiscrete;
+    out.toPalette = targetPalette;
+    return out;
   }
 }
 

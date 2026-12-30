@@ -1,7 +1,5 @@
 package com.gabigtr123.pixelstride.nativealpha
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -30,7 +28,6 @@ import androidx.customview.widget.ExploreByTouchHelper
 import java.time.LocalDate
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import java.util.concurrent.RejectedExecutionException
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -40,23 +37,23 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         private const val TOAST_VIRTUAL_ID = 10_000
     }
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    internal val mainHandler = Handler(Looper.getMainLooper())
     private val prefs = context.getSharedPreferences("pixel_stride_native_v4", Context.MODE_PRIVATE)
-    private val meta = MetaProgressionManager(prefs)
-    private val synth = ChiptuneSynth(context.applicationContext)
-    private val engine = GameEngine(this)
-    private val displayFont = ResourcesCompat.getFont(context, R.font.press_start_2p)
+    internal val meta = MetaProgressionManager(prefs)
+    internal val synth = ChiptuneSynth(context.applicationContext)
+    internal val engine = GameEngine(this)
+    internal val displayFont = ResourcesCompat.getFont(context, R.font.press_start_2p)
         ?: Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
     private val uiFont = ResourcesCompat.getFont(context, R.font.silkscreen)
         ?: Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
-    private val renderer = GameRenderer(displayFont, uiFont, context.assets)
+    internal val renderer = GameRenderer(displayFont, uiFont, context.assets)
 
-    private val runCardExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+    internal val runCardExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "PixelStride-RunCard").apply { isDaemon = true }
     }
 
     @Volatile
-    private var destroyed = false
+    internal var destroyed = false
     @Volatile
     private var hostResumed = false
     @Volatile
@@ -66,19 +63,19 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     @Volatile
     private var frameCallbackScheduled = false
     @Volatile
-    private var renderDirty = true
+    internal var renderDirty = true
 
     private var lastFrameNs: Long = 0L
     private var lastObservedPhase: GamePhase = engine.phase
-    private var runCardPreview: Bitmap? = null
-    private var lastGhostCode: String? = null
-    private var shopTab: ShopTab = ShopTab.WARDROBE
-    private var trophyPage: Int = 0
-    private var hapticsEnabled: Boolean = true
-    private var swipeEnabled: Boolean = true
-    private var lang: AppLang = AppLang.EN
-    private var leftHanded: Boolean = false
-    private var showTouchButtons: Boolean = true
+    internal var runCardPreview: Bitmap? = null
+    internal var lastGhostCode: String? = null
+    internal var shopTab: ShopTab = ShopTab.WARDROBE
+    internal var trophyPage: Int = 0
+    internal var hapticsEnabled: Boolean = true
+    internal var swipeEnabled: Boolean = true
+    internal var lang: AppLang = AppLang.EN
+    internal var leftHanded: Boolean = false
+    internal var showTouchButtons: Boolean = true
     private var liveWeatherFetchedAtMs: Long = 0L
 
     private val cachedVibrator: Vibrator? by lazy {
@@ -103,10 +100,10 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         get() = synchronized(engine) { engine.phase }
 
     @Volatile
-    private var cardExportBusy: Boolean = false
+    internal var cardExportBusy: Boolean = false
 
-    private var duckPointerId: Int = MotionEvent.INVALID_POINTER_ID
-    private var jumpPointerId: Int = MotionEvent.INVALID_POINTER_ID
+    internal var duckPointerId: Int = MotionEvent.INVALID_POINTER_ID
+    internal var jumpPointerId: Int = MotionEvent.INVALID_POINTER_ID
     private var swipePointerId: Int = MotionEvent.INVALID_POINTER_ID
     private var swipeStartX: Float = 0f
     private var swipeStartY: Float = 0f
@@ -241,9 +238,15 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 engine.liveIsDay = if (prefs.contains("wx_live_is_day")) prefs.getBoolean("wx_live_is_day", true) else null
                 engine.liveTemperatureC = if (prefs.contains("wx_live_temp_c")) prefs.getInt("wx_live_temp_c", 20) else null
                 engine.liveLocationName = prefs.getString("wx_live_location", "") ?: ""
+                engine.weatherEngine.liveWindKmh =
+                    if (prefs.contains("wx_live_wind_kmh")) prefs.getFloat("wx_live_wind_kmh", 0f) else null
+                engine.weatherEngine.livePrecipMm =
+                    if (prefs.contains("wx_live_precip_mm")) prefs.getFloat("wx_live_precip_mm", 0f) else null
             } else {
                 engine.liveWeather = null
                 liveWeatherFetchedAtMs = 0L
+                engine.weatherEngine.liveWindKmh = null
+                engine.weatherEngine.livePrecipMm = null
                 if (engine.weatherSource == WeatherSource.LIVE) {
                     engine.weatherSource = WeatherSource.AUTO
                 }
@@ -281,7 +284,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         }
     }
 
-    private fun persistSave(saveMeta: Boolean = true) {
+    internal fun persistSave(saveMeta: Boolean = true) {
         synchronized(engine) {
             val editor = prefs.edit()
                 .putInt("best_score", engine.bestScore)
@@ -315,6 +318,10 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 engine.liveIsDay?.let { editor.putBoolean("wx_live_is_day", it) }
                 engine.liveTemperatureC?.let { editor.putInt("wx_live_temp_c", it) }
                 editor.putString("wx_live_location", engine.liveLocationName)
+                val liveWind = engine.weatherEngine.liveWindKmh
+                if (liveWind != null) editor.putFloat("wx_live_wind_kmh", liveWind) else editor.remove("wx_live_wind_kmh")
+                val livePrecip = engine.weatherEngine.livePrecipMm
+                if (livePrecip != null) editor.putFloat("wx_live_precip_mm", livePrecip) else editor.remove("wx_live_precip_mm")
             } else {
                 editor
                     .remove("wx_live_name")
@@ -323,6 +330,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                     .remove("wx_live_is_day")
                     .remove("wx_live_temp_c")
                     .remove("wx_live_location")
+                    .remove("wx_live_wind_kmh")
+                    .remove("wx_live_precip_mm")
             }
             editor.apply()
             if (saveMeta) {
@@ -332,7 +341,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         PixelStrideWidgets.requestUpdateAll(context)
     }
 
-    private fun vibrateNow(ms: Long, amplitude: Int = 80) {
+    internal fun vibrateNow(ms: Long, amplitude: Int = 80) {
         if (!hapticsEnabled || destroyed) return
         val vib = cachedVibrator ?: return
         runCatching {
@@ -346,7 +355,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         }
     }
 
-    private fun vibrate(ms: Long, amplitude: Int = 80) {
+    internal fun vibrate(ms: Long, amplitude: Int = 80) {
         if (!hapticsEnabled || destroyed) return
         if (Thread.holdsLock(engine)) {
             mainHandler.post { vibrateNow(ms, amplitude) }
@@ -355,7 +364,13 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         }
     }
 
-    private fun syncPhaseTransitionLocked() {
+    internal fun invalidateAccessibilityRoot() {
+        mainHandler.post {
+            if (!destroyed) accessibilityHelper.invalidateRoot()
+        }
+    }
+
+    internal fun syncPhaseTransitionLocked() {
         val current = engine.phase
         if (current != lastObservedPhase) {
             lastObservedPhase = current
@@ -409,7 +424,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         stopLoop()
     }
 
-    private fun resetTouchPointersLocked() {
+    internal fun resetTouchPointersLocked() {
         duckPointerId = MotionEvent.INVALID_POINTER_ID
         jumpPointerId = MotionEvent.INVALID_POINTER_ID
         swipePointerId = MotionEvent.INVALID_POINTER_ID
@@ -453,7 +468,6 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                     true
                 }
                 GamePhase.GAME_OVER -> {
-                    runCardPreview?.recycle()
                     runCardPreview = null
                     engine.returnToTitle()
                     true
@@ -514,7 +528,6 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         mainHandler.removeCallbacksAndMessages(null)
         runCardExecutor.shutdownNow()
         synchronized(engine) {
-            runCardPreview?.recycle()
             runCardPreview = null
             renderer.releaseTransientCaches()
         }
@@ -537,7 +550,6 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         synchronized(engine) {
             renderer.releaseTransientCaches()
             if (action == Android18Compat.MemoryTrimAction.RELEASE_ALL_CACHES && engine.phase != GamePhase.RUN_CARD) {
-                runCardPreview?.recycle()
                 runCardPreview = null
             }
             renderDirty = true
@@ -755,7 +767,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         Choreographer.getInstance().postFrameCallback(frameCallback)
     }
 
-    private fun requestRender() {
+    internal fun requestRender() {
         renderDirty = true
         if (destroyed || !surfaceReady) return
         if (running) {
@@ -811,14 +823,13 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         }
     }
 
-    private fun beginRunLocked() {
+    internal fun beginRunLocked() {
         if (engine.mode == GameMode.ODYSSEY) {
             val stage = if (engine.odysseyStage in 1..OdysseyCampaign.STAGE_COUNT) engine.odysseyStage else 1
             startOdysseyStageLocked(stage)
             return
         }
         resetTouchPointersLocked()
-        runCardPreview?.recycle()
         runCardPreview = null
         engine.activeGhost = null
         val baseLoadout = meta.buildRunLoadout(engine.mode)
@@ -835,7 +846,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         syncMusicForActiveRunLocked()
     }
 
-    private fun startOdysseyStageLocked(stage: Int) {
+    internal fun startOdysseyStageLocked(stage: Int) {
         if (stage !in 1..OdysseyCampaign.STAGE_COUNT) return
         if (!meta.isOdysseyStageUnlocked(stage)) {
             showToastLocked(Strings.stageLocked(lang))
@@ -843,7 +854,6 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             return
         }
         resetTouchPointersLocked()
-        runCardPreview?.recycle()
         runCardPreview = null
         engine.activeGhost = null
         val pbGhost = meta.getGhost(GhostReplayCodec.odysseyGhostKey(stage))
@@ -856,7 +866,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         syncMusicForActiveRunLocked()
     }
 
-    private fun syncMusicForActiveRunLocked() {
+    internal fun syncMusicForActiveRunLocked() {
         synth.setBiome(engine.zoneIndex)
         synth.setChristmasMode(engine.christmasTheme)
         synth.setNeonMode(engine.neonTheme)
@@ -1070,762 +1080,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         return true
     }
 
-    private fun handleButtonPressLocked(hit: HitButton, pointerId: Int) {
-        renderDirty = true
-        when (hit.action) {
-            UiAction.START_RUN, UiAction.RESTART -> {
-                beginRunLocked()
-                vibrate(14, 70)
-            }
-            UiAction.SELECT_HERO_STRIDE -> selectHeroLocked(HeroId.STRIDE)
-            UiAction.SELECT_HERO_LILY -> selectHeroLocked(HeroId.LILY)
-            UiAction.SELECT_HERO_KNIGHT -> selectHeroLocked(HeroId.KNIGHT)
-            UiAction.SELECT_HERO_NINJA -> selectHeroLocked(HeroId.NINJA)
-            UiAction.SELECT_HERO_ASTRO -> selectHeroLocked(HeroId.ASTRO)
-            UiAction.SELECT_HERO_CUSTOM -> {
-                if (engine.hero == HeroId.CUSTOM) {
-                    engine.phase = GamePhase.CREATOR
-                    syncPhaseTransitionLocked()
-                    vibrate(10, 50)
-                } else {
-                    selectHeroLocked(HeroId.CUSTOM)
-                }
-            }
-            UiAction.OPEN_SHOP -> {
-                engine.phase = GamePhase.SHOP
-                syncPhaseTransitionLocked()
-                vibrate(10, 50)
-            }
-            UiAction.OPEN_CREATOR -> {
-                engine.phase = GamePhase.CREATOR
-                syncPhaseTransitionLocked()
-                vibrate(10, 50)
-            }
-            UiAction.OPEN_DAILY -> {
-                meta.ensureDailyState()
-                engine.phase = GamePhase.DAILY
-                syncPhaseTransitionLocked()
-                vibrate(10, 50)
-            }
-            UiAction.OPEN_TROPHY -> {
-                engine.phase = GamePhase.TROPHY
-                syncPhaseTransitionLocked()
-                vibrate(10, 50)
-            }
-            UiAction.OPEN_WEATHER -> {
-                engine.phase = GamePhase.WEATHER
-                syncPhaseTransitionLocked()
-                vibrate(10, 50)
-            }
-            UiAction.CLOSE_MODAL, UiAction.CLOSE_WEATHER -> {
-                engine.phase = GamePhase.TITLE
-                syncPhaseTransitionLocked()
-                vibrate(8, 40)
-            }
-            UiAction.SHOP_TAB -> {
-                runCatching { shopTab = ShopTab.valueOf(hit.payload) }
-                mainHandler.post { if (!destroyed) accessibilityHelper.invalidateRoot() }
-                vibrate(8, 40)
-            }
-            UiAction.SHOP_HAT -> {
-                runCatching {
-                    val hat = HatId.valueOf(hit.payload)
-                    val (coins, msg) = meta.buyOrEquipHat(hat, engine.totalCoins)
-                    engine.totalCoins = coins
-                    engine.hat = meta.equippedHat
-                    persistSave(saveMeta = false)
-                    showToastLocked(msg)
-                    vibrate(12, 60)
-                }
-            }
-            UiAction.SHOP_CAPE -> {
-                runCatching {
-                    val cape = CapeId.valueOf(hit.payload)
-                    val (coins, msg) = meta.buyOrEquipCape(cape, engine.totalCoins)
-                    engine.totalCoins = coins
-                    engine.cape = meta.equippedCape
-                    persistSave(saveMeta = false)
-                    showToastLocked(msg)
-                    vibrate(12, 60)
-                }
-            }
-            UiAction.SHOP_PET -> {
-                runCatching {
-                    val pet = PetId.valueOf(hit.payload)
-                    val (coins, equipped, msg) = meta.buyOrEquipPet(pet, engine.totalCoins)
-                    engine.totalCoins = coins
-                    if (equipped) engine.pet = pet
-                    persistSave(saveMeta = false)
-                    showToastLocked(msg)
-                    vibrate(12, 60)
-                }
-            }
-            UiAction.SHOP_TRAIL -> {
-                runCatching {
-                    val t = TrailId.valueOf(hit.payload)
-                    val msg = meta.buyOrEquipTrail(t, engine)
-                    persistSave(saveMeta = false)
-                    showToastLocked(msg)
-                    vibrate(12, 60)
-                }
-            }
-            UiAction.SHOP_GADGET -> {
-                runCatching {
-                    val g = GadgetId.valueOf(hit.payload)
-                    val (coins, msg) = meta.toggleOrBuyGadget(g, engine.totalCoins)
-                    engine.totalCoins = coins
-                    persistSave(saveMeta = false)
-                    showToastLocked(msg)
-                    vibrate(12, 60)
-                }
-            }
-            UiAction.SHOP_UNLOCK_SLOT3 -> {
-                val (coins, msg) = meta.unlockThirdSlot(engine.totalCoins)
-                engine.totalCoins = coins
-                persistSave(saveMeta = false)
-                showToastLocked(msg)
-                vibrate(15, 80)
-            }
-            UiAction.SHOP_BOOSTER -> {
-                runCatching {
-                    val b = BoosterId.valueOf(hit.payload)
-                    val (coins, msg) = meta.buyBooster(b, engine.totalCoins)
-                    engine.totalCoins = coins
-                    persistSave(saveMeta = false)
-                    showToastLocked(msg)
-                    vibrate(12, 60)
-                }
-            }
-            UiAction.SHOP_UPGRADE -> {
-                runCatching {
-                    val u = UpgradeId.valueOf(hit.payload)
-                    val msg = meta.buyUpgrade(u, engine)
-                    persistSave(saveMeta = false)
-                    showToastLocked(msg)
-                    vibrate(14, 70)
-                }
-            }
-            UiAction.CREATOR_CYCLE -> {
-                val c = meta.customHero
-                val payload = hit.payload
-                meta.customHero = when {
-                    payload == "STYLE" -> c.copy(isFemale = !c.isFemale)
-                    payload == "SKIN" -> c.copy(skinIndex = (c.skinIndex + 1) % CustomHeroConfig.SKIN_COLORS.size)
-                    payload == "HAIR" -> {
-                        val size = CustomHeroConfig.HAIR_COLORS.size
-                        var next = (c.hairIndex + 1).mod(size)
-                        if (!meta.isHairColorUnlocked(next)) {
-                            val hint = meta.hairColorUnlockHint(next)
-                            showToastLocked(if (hint != null) Strings.lockedColorHint(lang, hint) else Strings.lockedColor(lang))
-                            for (step in 1 until size) {
-                                val probe = (next + step).mod(size)
-                                if (meta.isHairColorUnlocked(probe)) {
-                                    next = probe
-                                    break
-                                }
-                            }
-                        }
-                        c.copy(hairIndex = next)
-                    }
-                    payload.startsWith("HAIR:") -> {
-                        val idx = payload.substringAfter(':').toIntOrNull()?.mod(CustomHeroConfig.HAIR_COLORS.size)
-                        if (idx != null) {
-                            if (meta.isHairColorUnlocked(idx)) {
-                                c.copy(hairIndex = idx)
-                            } else {
-                                val hint = meta.hairColorUnlockHint(idx)
-                                showToastLocked(if (hint != null) Strings.lockedColorHint(lang, hint) else Strings.lockedColor(lang))
-                                c
-                            }
-                        } else {
-                            c
-                        }
-                    }
-                    payload == "TUNIC" -> {
-                        val size = CustomHeroConfig.TUNIC_COLORS.size
-                        var next = (c.tunicIndex + 1).mod(size)
-                        if (!meta.isTunicColorUnlocked(next)) {
-                            val hint = meta.tunicColorUnlockHint(next)
-                            showToastLocked(if (hint != null) Strings.lockedColorHint(lang, hint) else Strings.lockedColor(lang))
-                            for (step in 1 until size) {
-                                val probe = (next + step).mod(size)
-                                if (meta.isTunicColorUnlocked(probe)) {
-                                    next = probe
-                                    break
-                                }
-                            }
-                        }
-                        c.copy(tunicIndex = next)
-                    }
-                    payload.startsWith("TUNIC:") -> {
-                        val idx = payload.substringAfter(':').toIntOrNull()?.mod(CustomHeroConfig.TUNIC_COLORS.size)
-                        if (idx != null) {
-                            if (meta.isTunicColorUnlocked(idx)) {
-                                c.copy(tunicIndex = idx)
-                            } else {
-                                val hint = meta.tunicColorUnlockHint(idx)
-                                showToastLocked(if (hint != null) Strings.lockedColorHint(lang, hint) else Strings.lockedColor(lang))
-                                c
-                            }
-                        } else {
-                            c
-                        }
-                    }
-                    payload == "SCARF" -> c.copy(scarfIndex = (c.scarfIndex + 1) % CustomHeroConfig.SCARF_COLORS.size)
-                    payload == "BOOTS" -> c.copy(bootsIndex = (c.bootsIndex + 1) % CustomHeroConfig.BOOTS_COLORS.size)
-                    else -> c
-                }
-                engine.customHero = meta.customHero
-                persistSave(saveMeta = true)
-                vibrate(10, 50)
-            }
-            UiAction.CREATOR_PERK -> {
-                val delta = hit.payload.toIntOrNull()?.let { if (it < 0) -1 else 1 } ?: 1
-                val unlocked = CustomHeroConfig.PERK_HERO_OPTIONS.filter { meta.isHeroOwned(it) }
-                if (unlocked.isNotEmpty()) {
-                    val curIdx = unlocked.indexOf(meta.customHero.perkHeroId).let { if (it < 0) 0 else it }
-                    val nextHero = unlocked[(curIdx + delta).mod(unlocked.size)]
-                    meta.customHero = meta.customHero.copy(perkHeroId = nextHero)
-                    engine.customHero = meta.customHero
-                    persistSave(saveMeta = true)
-                    vibrate(10, 50)
-                }
-            }
-            UiAction.CREATOR_EMOTE -> {
-                val delta = hit.payload.toIntOrNull()?.let { if (it < 0) -1 else 1 } ?: 1
-                val emotes = EmoteId.entries
-                val curIdx = emotes.indexOf(meta.customHero.emote).let { if (it < 0) 0 else it }
-                val nextEmote = emotes[(curIdx + delta).mod(emotes.size)]
-                meta.customHero = meta.customHero.copy(emote = nextEmote)
-                engine.customHero = meta.customHero
-                engine.triggerEmote(nextEmote)
-                persistSave(saveMeta = true)
-                vibrate(10, 50)
-            }
-            UiAction.BUY_HERO -> {
-                runCatching {
-                    val h = HeroId.valueOf(hit.payload)
-                    if (meta.isHeroOwned(h)) {
-                        engine.hero = h
-                        persistSave(saveMeta = false)
-                        showToastLocked("HERO: ${h.displayName}")
-                        vibrate(10, 50)
-                    } else {
-                        val msg = meta.buyOrEquipHero(h, engine)
-                        persistSave(saveMeta = false)
-                        if (meta.isHeroOwned(h)) {
-                            synth.playPowerUp()
-                            showToastLocked(Strings.heroUnlocked(lang, h.displayName))
-                            vibrate(18, 95)
-                        } else {
-                            showToastLocked(msg)
-                            vibrate(12, 60)
-                        }
-                    }
-                }
-            }
-            UiAction.CREATOR_USE -> {
-                engine.hero = HeroId.CUSTOM
-                engine.customHero = meta.customHero
-                engine.phase = GamePhase.TITLE
-                syncPhaseTransitionLocked()
-                persistSave(saveMeta = true)
-                showToastLocked(Strings.customHeroReady(lang))
-                vibrate(12, 60)
-            }
-            UiAction.CLAIM_DAILY -> {
-                val idx = hit.payload.toIntOrNull() ?: return
-                val reward = meta.claimDaily(idx)
-                if (reward > 0) {
-                    engine.totalCoins += reward
-                    persistSave(saveMeta = false)
-                    synth.playPowerUp()
-                    showToastLocked(Strings.claimedReward(lang, reward))
-                    vibrate(14, 70)
-                }
-            }
-            UiAction.CLAIM_TROPHY -> {
-                val reward = meta.claimTrophy(hit.payload)
-                if (reward > 0) {
-                    engine.totalCoins += reward
-                    persistSave(saveMeta = false)
-                    synth.playPowerUp()
-                    showToastLocked(Strings.trophyReward(lang, reward))
-                    vibrate(14, 70)
-                }
-            }
-            UiAction.TROPHY_PAGE -> {
-                trophyPage = hit.payload.toIntOrNull() ?: 0
-                mainHandler.post { if (!destroyed) accessibilityHelper.invalidateRoot() }
-                vibrate(8, 40)
-            }
-            UiAction.SET_TOD_AUTO -> setTimeOfDayLocked(TimeOfDayMode.AUTO)
-            UiAction.SET_TOD_DAY -> setTimeOfDayLocked(TimeOfDayMode.DAY)
-            UiAction.SET_TOD_NIGHT -> setTimeOfDayLocked(TimeOfDayMode.NIGHT)
-            UiAction.SET_WX_AUTO -> {
-                engine.weatherSource = WeatherSource.AUTO
-                engine.weatherEngine.liveWindKmh = null
-                engine.weatherEngine.livePrecipMm = null
-                engine.weatherStatusMsg = Strings.weatherAutoStatus(lang)
-                persistSave(saveMeta = false)
-                vibrate(8, 40)
-            }
-            UiAction.SET_WX_CLEAR -> setManualWeatherLocked(WeatherCondition.CLEAR)
-            UiAction.SET_WX_RAIN -> setManualWeatherLocked(WeatherCondition.RAIN)
-            UiAction.SET_WX_STORM -> setManualWeatherLocked(WeatherCondition.STORM)
-            UiAction.SET_WX_SNOW -> setManualWeatherLocked(WeatherCondition.SNOW)
-            UiAction.SET_WX_FOG -> setManualWeatherLocked(WeatherCondition.FOG)
-            UiAction.DETECT_GPS_WEATHER -> {
-                engine.weatherStatusMsg = Strings.requestingGpsPermission(lang)
-                vibrate(10, 50)
-                mainHandler.post {
-                    if (!destroyed) onRequestGpsLocation?.invoke()
-                }
-            }
-            UiAction.CITY_0 -> syncPresetCityLocked(0)
-            UiAction.CITY_1 -> syncPresetCityLocked(1)
-            UiAction.CITY_2 -> syncPresetCityLocked(2)
-            UiAction.CITY_3 -> syncPresetCityLocked(3)
-            UiAction.CITY_4 -> syncPresetCityLocked(4)
-            UiAction.CITY_5 -> syncPresetCityLocked(5)
-            UiAction.SELECT_MODE_ENDLESS -> selectModeLocked(GameMode.ENDLESS)
-            UiAction.SELECT_MODE_DAILY -> selectModeLocked(GameMode.DAILY)
-            UiAction.SELECT_MODE_HARDCORE -> selectModeLocked(GameMode.HARDCORE)
-            UiAction.SELECT_MODE_BOSS_RUSH -> selectModeLocked(GameMode.BOSS_RUSH)
-            UiAction.TOGGLE_WINTER_THEME -> {
-                setThemeModeLocked(if (engine.winterTheme) ThemeMode.CLASSIC else ThemeMode.WINTER)
-            }
-            UiAction.SET_THEME_CLASSIC -> setThemeModeLocked(ThemeMode.CLASSIC)
-            UiAction.SET_THEME_WINTER -> setThemeModeLocked(ThemeMode.WINTER)
-            UiAction.SET_THEME_CHRISTMAS -> setThemeModeLocked(ThemeMode.CHRISTMAS)
-            UiAction.SET_THEME_NEON -> setThemeModeLocked(ThemeMode.NEON)
-            UiAction.SET_THEME_PLASTIC -> setThemeModeLocked(ThemeMode.PLASTIC)
-            UiAction.TOGGLE_PAUSE -> {
-                resetTouchPointersLocked()
-                engine.togglePause()
-                syncPhaseTransitionLocked()
-                if (engine.phase == GamePhase.PAUSED) synth.stopMusic() else synth.startMusic()
-                vibrate(8, 40)
-            }
-            UiAction.RESUME -> {
-                engine.phase = GamePhase.PLAYING
-                syncPhaseTransitionLocked()
-                synth.startMusic()
-                vibrate(8, 40)
-            }
-            UiAction.TITLE -> {
-                runCardPreview?.recycle()
-                runCardPreview = null
-                synth.stopMusic()
-                val wasPaused = engine.phase == GamePhase.PAUSED
-                engine.returnToTitle()
-                syncPhaseTransitionLocked()
-                if (wasPaused) {
-                    persistSave(saveMeta = false)
-                }
-                vibrate(8, 40)
-            }
-            UiAction.TOGGLE_MUTE -> {
-                synth.muted = !synth.muted
-                if (!synth.muted && engine.phase == GamePhase.PLAYING) {
-                    synth.startMusic()
-                }
-                persistSave(saveMeta = false)
-                vibrate(8, 40)
-            }
-            UiAction.TOGGLE_MUSIC -> {
-                synth.musicMuted = !synth.musicMuted
-                if (!synth.musicMuted && engine.phase == GamePhase.PLAYING) {
-                    synth.startMusic()
-                }
-                persistSave(saveMeta = false)
-                vibrate(10, 50)
-            }
-            UiAction.TOGGLE_SFX -> {
-                synth.sfxMuted = !synth.sfxMuted
-                persistSave(saveMeta = false)
-                vibrate(10, 50)
-            }
-            UiAction.TOGGLE_HAPTICS -> {
-                hapticsEnabled = !hapticsEnabled
-                persistSave(saveMeta = false)
-                if (hapticsEnabled) vibrate(14, 70)
-            }
-            UiAction.TOGGLE_SWIPE -> {
-                swipeEnabled = !swipeEnabled
-                if (!swipeEnabled && !showTouchButtons) {
-                    showTouchButtons = true
-                    showToastLocked(Strings.touchButtonsAutoOn(lang))
-                }
-                persistSave(saveMeta = false)
-                vibrate(10, 50)
-            }
-            UiAction.TOGGLE_LANG -> {
-                lang = if (lang == AppLang.EN) AppLang.RO else AppLang.EN
-                persistSave(saveMeta = false)
-                vibrate(10, 50)
-                showToastLocked(Strings.languageChanged(lang))
-            }
-            UiAction.TOGGLE_LEFT_HAND -> {
-                leftHanded = !leftHanded
-                persistSave(saveMeta = false)
-                vibrate(10, 50)
-                showToastLocked(Strings.controlsHandedness(lang, leftHanded))
-            }
-            UiAction.TOGGLE_TOUCH_BTNS -> {
-                showTouchButtons = !showTouchButtons
-                if (!showTouchButtons && !swipeEnabled) {
-                    swipeEnabled = true
-                    showToastLocked(Strings.swipeAutoOn(lang))
-                } else {
-                    showToastLocked(Strings.touchButtonsState(lang, showTouchButtons))
-                }
-                persistSave(saveMeta = false)
-                vibrate(10, 50)
-            }
-            UiAction.EXPORT_SAVE -> {
-                val code = meta.exportSaveCode(engine)
-                val currentLang = lang
-                mainHandler.post {
-                    if (destroyed) return@post
-                    runCatching {
-                        val cm = context.getSystemService(ClipboardManager::class.java)
-                        if (cm != null) {
-                            cm.setPrimaryClip(ClipData.newPlainText("Pixel Stride Save", code))
-                            showToast(Strings.saveCodeCopied(currentLang))
-                        } else {
-                            showToast(Strings.exportFailed(currentLang))
-                        }
-                    }.onFailure {
-                        showToast(Strings.exportFailed(currentLang))
-                    }
-                }
-                vibrate(12, 65)
-            }
-            UiAction.IMPORT_SAVE -> {
-                mainHandler.post {
-                    if (destroyed) return@post
-                    val currentLang = synchronized(engine) { lang }
-                    runCatching {
-                        val cm = context.getSystemService(ClipboardManager::class.java)
-                        val clip = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() ?: ""
-                        var updated = false
-                        synchronized(engine) {
-                            // Guard against importing if destroyed or gameplay already resumed
-                            if (!destroyed && engine.phase != GamePhase.PLAYING) {
-                                val wasPaused = engine.phase == GamePhase.PAUSED
-                                val msg = meta.importSaveCode(clip, engine)
-                                val restored = msg.startsWith("SAVE RESTORED")
-                                if (restored) {
-                                    synth.jukeboxOverride = meta.selectedMusicTrack
-                                    if (wasPaused) {
-                                        synth.stopMusic()
-                                        engine.returnToTitle()
-                                        syncPhaseTransitionLocked()
-                                    }
-                                }
-                                renderDirty = true
-                                persistSave(saveMeta = true)
-                                showToastLocked(msg)
-                                updated = true
-                            }
-                        }
-                        if (updated) requestRender()
-                    }.onFailure {
-                        showToast(Strings.importFailed(currentLang))
-                    }
-                }
-                vibrate(12, 65)
-            }
-            UiAction.JUMP_BTN -> {
-                if (pointerId != MotionEvent.INVALID_POINTER_ID && jumpPointerId == MotionEvent.INVALID_POINTER_ID) {
-                    jumpPointerId = pointerId
-                }
-                engine.pressJump()
-            }
-            UiAction.DUCK_BTN -> {
-                if (pointerId != MotionEvent.INVALID_POINTER_ID && duckPointerId == MotionEvent.INVALID_POINTER_ID) {
-                    duckPointerId = pointerId
-                }
-                engine.setDuck(true)
-            }
-            UiAction.VIEW_RUN_CARD -> {
-                val snap = engine.lastRun ?: return
-                if (cardExportBusy || destroyed) return
-                cardExportBusy = true
-                vibrate(10, 50)
-                val appCtx = context.applicationContext
-                val font = displayFont
-                try {
-                    runCardExecutor.execute {
-                        if (destroyed) {
-                            cardExportBusy = false
-                            return@execute
-                        }
-                        val bmp = runCatching { RunCardExporter.renderCardBitmap(appCtx, snap, font) }.getOrNull()
-                        if (destroyed) {
-                            bmp?.recycle()
-                            cardExportBusy = false
-                            return@execute
-                        }
-                        val posted = mainHandler.post {
-                            if (destroyed) {
-                                bmp?.recycle()
-                                cardExportBusy = false
-                                return@post
-                            }
-                            synchronized(engine) {
-                                cardExportBusy = false
-                                if (bmp != null && engine.phase == GamePhase.GAME_OVER && engine.lastRun === snap) {
-                                    runCardPreview?.recycle()
-                                    runCardPreview = bmp
-                                    engine.phase = GamePhase.RUN_CARD
-                                    syncPhaseTransitionLocked()
-                                    renderDirty = true
-                                } else {
-                                    bmp?.recycle()
-                                    if (bmp == null && engine.phase == GamePhase.GAME_OVER && engine.lastRun === snap) {
-                                        showToastLocked(Strings.cardRenderFailed(lang))
-                                    }
-                                }
-                            }
-                            requestRender()
-                        }
-                        if (!posted) {
-                            bmp?.recycle()
-                            cardExportBusy = false
-                        }
-                    }
-                } catch (_: RejectedExecutionException) {
-                    cardExportBusy = false
-                }
-            }
-            UiAction.CLOSE_RUN_CARD -> {
-                engine.phase = GamePhase.GAME_OVER
-                syncPhaseTransitionLocked()
-                renderDirty = true
-                vibrate(8, 40)
-            }
-            UiAction.SHARE_CARD -> {
-                val snap = engine.lastRun ?: return
-                if (cardExportBusy || destroyed) return
-                cardExportBusy = true
-                showToastLocked(Strings.preparingPng(lang))
-                val appCtx = context.applicationContext
-                val font = displayFont
-                try {
-                    runCardExecutor.execute {
-                        val chooser = if (!destroyed) {
-                            RunCardExporter.prepareShareIntent(appCtx, snap, font)
-                        } else {
-                            null
-                        }
-                        cardExportBusy = false
-                        if (destroyed) return@execute
-                        mainHandler.post {
-                            if (destroyed) return@post
-                            val currentLang = synchronized(engine) { lang }
-                            if (chooser != null) {
-                                val ok = runCatching { context.startActivity(chooser) }.isSuccess
-                                showToast(
-                                    if (ok) Strings.openingShareSheet(currentLang) else Strings.shareFailed(currentLang),
-                                )
-                            } else {
-                                showToast(Strings.shareFailed(currentLang))
-                            }
-                        }
-                    }
-                } catch (_: RejectedExecutionException) {
-                    cardExportBusy = false
-                }
-            }
-            UiAction.SAVE_CARD -> {
-                val snap = engine.lastRun ?: return
-                if (cardExportBusy || destroyed) return
-                cardExportBusy = true
-                showToastLocked(Strings.savingPng(lang))
-                val appCtx = context.applicationContext
-                val font = displayFont
-                try {
-                    runCardExecutor.execute {
-                        val ok = if (!destroyed) {
-                            RunCardExporter.saveCardToGallery(appCtx, snap, font)
-                        } else {
-                            false
-                        }
-                        cardExportBusy = false
-                        if (destroyed) return@execute
-                        mainHandler.post {
-                            if (destroyed) return@post
-                            val currentLang = synchronized(engine) { lang }
-                            showToast(
-                                if (ok) Strings.savedToGallery(currentLang) else Strings.saveFailed(currentLang),
-                            )
-                        }
-                    }
-                } catch (_: RejectedExecutionException) {
-                    cardExportBusy = false
-                }
-            }
-            UiAction.DASH_BTN -> {
-                engine.tryAirDash()
-            }
-            UiAction.PICK_RELIC -> {
-                val idx = hit.payload.toIntOrNull() ?: return
-                pickRelicLocked(idx)
-            }
-            UiAction.COPY_CHALLENGE -> {
-                val spec = buildShareChallengeSpecLocked()
-                val code = ChallengeCodec.encode(spec)
-                val currentLang = lang
-                mainHandler.post {
-                    if (destroyed) return@post
-                    runCatching {
-                        val cm = context.getSystemService(ClipboardManager::class.java)
-                        if (cm != null) {
-                            cm.setPrimaryClip(ClipData.newPlainText("Pixel Stride Challenge", code))
-                            showToast(Strings.challengeCodeCopied(currentLang))
-                        } else {
-                            showToast(Strings.exportFailed(currentLang))
-                        }
-                    }.onFailure {
-                        showToast(Strings.exportFailed(currentLang))
-                    }
-                }
-                vibrate(12, 65)
-            }
-            UiAction.IMPORT_CHALLENGE -> {
-                mainHandler.post {
-                    if (destroyed) return@post
-                    val currentLang = synchronized(engine) { lang }
-                    val clip = runCatching {
-                        val cm = context.getSystemService(ClipboardManager::class.java)
-                        cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() ?: ""
-                    }.getOrDefault("")
-                    val decodedGhost = GhostReplayCodec.decode(clip)
-                    val spec = if (decodedGhost == null) ChallengeCodec.decode(clip) else null
-                    if (decodedGhost == null && spec == null) {
-                        showToast(Strings.invalidCode(currentLang))
-                        return@post
-                    }
-                    var started = false
-                    synchronized(engine) {
-                        if (!destroyed && engine.phase != GamePhase.PLAYING) {
-                            resetTouchPointersLocked()
-                            runCardPreview?.recycle()
-                            runCardPreview = null
-                            engine.activeGhost = null
-                            if (decodedGhost != null) {
-                                val loadout = meta.buildRunLoadout(decodedGhost.mode).copy(ghost = decodedGhost)
-                                when (decodedGhost.mode) {
-                                    GameMode.ODYSSEY -> {
-                                        val stageSpec = OdysseyCampaign.getStage(decodedGhost.stageOrLevel)
-                                        val isRemixSeed = decodedGhost.seed == stageSpec.seed + 10000
-                                        engine.startOdysseyStage(stageSpec.stage, loadout, remix = isRemixSeed)
-                                    }
-                                    GameMode.DAILY -> {
-                                        engine.mode = GameMode.DAILY
-                                        engine.startNewRun(loadout)
-                                    }
-                                    else -> {
-                                        if (decodedGhost.seed != 0) {
-                                            val ghostSpec = ChallengeSpec(
-                                                seed = decodedGhost.seed,
-                                                mode = decodedGhost.mode,
-                                                startLevel = decodedGhost.stageOrLevel.coerceIn(1, 8),
-                                                hero = engine.hero,
-                                                targetScore = 500,
-                                            )
-                                            engine.startChallengeRun(ghostSpec, loadout)
-                                        } else {
-                                            engine.mode = decodedGhost.mode
-                                            engine.startNewRun(loadout)
-                                        }
-                                    }
-                                }
-                                syncPhaseTransitionLocked()
-                                renderDirty = true
-                                persistSave(saveMeta = false)
-                                syncMusicForActiveRunLocked()
-                                showToastLocked(Strings.ghostRaceStarted(lang))
-                                started = true
-                            } else if (spec != null) {
-                                val loadout = meta.buildRunLoadout(spec.mode)
-                                engine.startChallengeRun(spec, loadout)
-                                syncPhaseTransitionLocked()
-                                renderDirty = true
-                                persistSave(saveMeta = false)
-                                syncMusicForActiveRunLocked()
-                                showToastLocked(Strings.challengeStarted(lang))
-                                started = true
-                            }
-                        }
-                    }
-                    if (started) {
-                        vibrateNow(16, 80)
-                        requestRender()
-                    }
-                }
-                vibrate(10, 50)
-            }
-            UiAction.OPEN_WORLD_MAP -> {
-                engine.phase = GamePhase.WORLD_MAP
-                syncPhaseTransitionLocked()
-                vibrate(10, 50)
-            }
-            UiAction.TOGGLE_ODYSSEY_REMIX -> {
-                if (meta.odysseyPlusUnlocked) {
-                    renderer.odysseyRemixEnabled = !renderer.odysseyRemixEnabled
-                    showToastLocked(Strings.odysseyRemixState(lang, renderer.odysseyRemixEnabled))
-                    vibrate(12, 65)
-                } else {
-                    showToastLocked(Strings.stageLocked(lang))
-                    vibrate(10, 50)
-                }
-            }
-            UiAction.START_ODYSSEY_STAGE, UiAction.NEXT_ODYSSEY_STAGE -> {
-                val stage = hit.payload.toIntOrNull() ?: return
-                startOdysseyStageLocked(stage)
-                if (engine.phase == GamePhase.PLAYING) {
-                    vibrate(14, 70)
-                }
-            }
-            UiAction.CYCLE_JUKEBOX -> {
-                val delta = hit.payload.toIntOrNull()?.let { if (it < 0) -1 else 1 } ?: 1
-                val tracks = MusicTrack.entries
-                val curIdx = tracks.indexOf(meta.selectedMusicTrack).let { if (it < 0) 0 else it }
-                val nextTrack = tracks[(curIdx + delta).mod(tracks.size)]
-                meta.setMusicTrack(nextTrack)
-                synth.jukeboxOverride = nextTrack
-                showToastLocked(Strings.jukeboxTrack(lang, nextTrack.label))
-                persistSave(saveMeta = false)
-                vibrate(10, 50)
-            }
-            UiAction.COPY_GHOST -> {
-                val code = lastGhostCode
-                    ?: engine.lastRun?.ghostCode
-                    ?: GhostReplayCodec.encode(engine.buildRecordedGhost())
-                val currentLang = lang
-                mainHandler.post {
-                    if (destroyed) return@post
-                    runCatching {
-                        val cm = context.getSystemService(ClipboardManager::class.java)
-                        if (cm != null) {
-                            cm.setPrimaryClip(ClipData.newPlainText("Pixel Stride Ghost", code))
-                            showToast(Strings.ghostCodeCopied(currentLang))
-                        } else {
-                            showToast(Strings.exportFailed(currentLang))
-                        }
-                    }.onFailure {
-                        showToast(Strings.exportFailed(currentLang))
-                    }
-                }
-                vibrate(12, 65)
-            }
-        }
-    }
-
-    private fun pickRelicLocked(index: Int): Boolean {
+    internal fun pickRelicLocked(index: Int): Boolean {
         if (engine.phase != GamePhase.PERK_DRAFT || engine.pendingRelicChoices.isEmpty()) return false
         val clamped = index.coerceIn(0, engine.pendingRelicChoices.lastIndex)
         if (engine.selectRelic(clamped) != null) {
@@ -1836,7 +1091,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         return false
     }
 
-    private fun buildShareChallengeSpecLocked(): ChallengeSpec {
+    internal fun buildShareChallengeSpecLocked(): ChallengeSpec {
         val snap = if (engine.phase == GamePhase.GAME_OVER || engine.phase == GamePhase.RUN_CARD) {
             engine.lastRun
         } else {
@@ -1870,25 +1125,25 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         return (h and 0x7FFFFFFFL).toInt().coerceAtLeast(1)
     }
 
-    private fun selectHeroLocked(hero: HeroId) {
+    internal fun selectHeroLocked(hero: HeroId) {
         engine.hero = hero
         persistSave(saveMeta = false)
         vibrate(10, 50)
     }
 
-    private fun selectModeLocked(mode: GameMode) {
+    internal fun selectModeLocked(mode: GameMode) {
         engine.mode = mode
         persistSave(saveMeta = false)
         vibrate(10, 50)
     }
 
-    private fun setTimeOfDayLocked(tod: TimeOfDayMode) {
+    internal fun setTimeOfDayLocked(tod: TimeOfDayMode) {
         engine.timeOfDayMode = tod
         persistSave(saveMeta = false)
         vibrate(8, 40)
     }
 
-    private fun setThemeModeLocked(mode: ThemeMode) {
+    internal fun setThemeModeLocked(mode: ThemeMode) {
         engine.themeMode = mode
         engine.weatherStatusMsg = Strings.themeStatus(lang, mode)
         synth.setChristmasMode(engine.christmasTheme)
@@ -1898,7 +1153,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         vibrate(12, 60)
     }
 
-    private fun setManualWeatherLocked(cond: WeatherCondition) {
+    internal fun setManualWeatherLocked(cond: WeatherCondition) {
         engine.weatherSource = WeatherSource.MANUAL
         engine.weatherEngine.liveWindKmh = null
         engine.weatherEngine.livePrecipMm = null
@@ -1908,13 +1163,13 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         vibrate(8, 40)
     }
 
-    private fun syncPresetCityLocked(index: Int) {
+    internal fun syncPresetCityLocked(index: Int) {
         val city = WeatherService.PRESET_CITIES.getOrNull(index) ?: return
         vibrate(8, 40)
         syncWeatherForCoords(city.lat, city.lon, city.label)
     }
 
-    private fun showToastLocked(msg: String) {
+    internal fun showToastLocked(msg: String) {
         val wasEmpty = renderer.toastMessage == null
         renderer.toastMessage = msg
         renderer.toastTimer = 2.4f
@@ -1930,7 +1185,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         }
     }
 
-    private fun showToast(msg: String) {
+    internal fun showToast(msg: String) {
         synchronized(engine) {
             showToastLocked(msg)
         }
@@ -2293,7 +1548,6 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             UiAction.SELECT_HERO_ASTRO -> "Hero ${HeroId.ASTRO.displayName}"
             UiAction.SELECT_HERO_CUSTOM -> "Hero ${HeroId.CUSTOM.displayName}"
             UiAction.OPEN_SHOP -> Strings.shopTitle(lang)
-            UiAction.OPEN_CREATOR -> Strings.creatorTitle(lang)
             UiAction.OPEN_DAILY -> Strings.dailyTitle(lang)
             UiAction.OPEN_TROPHY -> Strings.trophyTitle(lang)
             UiAction.OPEN_WEATHER -> Strings.weatherTitle(lang)
@@ -2335,7 +1589,6 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             UiAction.SELECT_MODE_DAILY -> "Mode ${GameMode.DAILY.label}"
             UiAction.SELECT_MODE_HARDCORE -> "Mode ${GameMode.HARDCORE.label}"
             UiAction.SELECT_MODE_BOSS_RUSH -> "Mode ${GameMode.BOSS_RUSH.label}"
-            UiAction.TOGGLE_WINTER_THEME -> "Toggle winter theme"
             UiAction.SET_THEME_CLASSIC -> "Classic theme"
             UiAction.SET_THEME_WINTER -> "Winter theme"
             UiAction.SET_THEME_CHRISTMAS -> "Christmas theme"

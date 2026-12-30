@@ -17,7 +17,7 @@ REPO_SLUG="${GITHUB_REPOSITORY:-gabigtr123/Pixel-Pride-Runner-}"
 REPO_URL="${FDROID_REPO_URL:-https://gabigtr123.github.io/Pixel-Pride-Runner-/fdroid/repo}"
 MAX_RELEASES="${FDROID_MAX_RELEASES:-3}"
 MIN_VERSION="${FDROID_MIN_VERSION:-4.3.0}"
-ROOT_DIR="$(pwd)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 WORK_DIR="$(mktemp -d)"
 cleanup() {

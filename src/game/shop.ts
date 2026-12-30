@@ -1,3 +1,4 @@
+import { safeStorageInt } from './codec';
 import type {
   BoosterId,
   CapeId,
@@ -10,6 +11,7 @@ import type {
   PetId,
   PlayableHeroId,
   TrailId,
+  VisualTheme,
 } from './types';
 
 export interface ShopState {
@@ -58,6 +60,7 @@ export interface RunModifiers {
   petId?: PetId;
   gadgets?: GadgetId[];
   gameMode?: GameMode;
+  visualTheme?: VisualTheme;
   christmasTheme?: boolean;
   activeChallenge?: ChallengeSpec | null;
   startLevel?: number;
@@ -248,7 +251,7 @@ export function createDefaultShopState(): ShopState {
 }
 
 export function addCoinsToBank(shop: ShopState, coins: number): ShopState {
-  if (coins <= 0) return shop;
+  if (!Number.isFinite(coins) || coins <= 0) return shop;
   return { ...shop, coinsBank: shop.coinsBank + Math.round(coins) };
 }
 
@@ -256,7 +259,7 @@ export function recordLeaderboardRun(
   shop: ShopState,
   entry: LeaderboardEntry,
 ): ShopState {
-  if (entry.score <= 0) return shop;
+  if (!Number.isFinite(entry.score) || entry.score <= 0) return shop;
   const next = [...shop.leaderboard, entry]
     .sort((a, b) => b.score - a.score)
     .slice(0, 5);
@@ -290,60 +293,45 @@ export function buyKnightCharacter(shop: ShopState): ShopState {
   return buyHeroCharacter(shop, 'knight');
 }
 
-export function buyOrEquipTrail(shop: ShopState, trailId: TrailId): ShopState {
-  if (shop.unlockedTrails.includes(trailId)) {
-    return { ...shop, activeTrail: trailId };
+function buyOrEquipCosmetic<
+  TId extends string,
+  TUnlockedKey extends 'unlockedTrails' | 'unlockedHats' | 'unlockedCapes' | 'unlockedPets',
+  TActiveKey extends 'activeTrail' | 'activeHat' | 'activeCape' | 'activePet',
+>(
+  shop: ShopState,
+  id: TId,
+  catalog: readonly { id: TId; price: number }[],
+  unlockedKey: TUnlockedKey,
+  activeKey: TActiveKey,
+): ShopState {
+  const unlocked = shop[unlockedKey] as TId[];
+  if (unlocked.includes(id)) {
+    return { ...shop, [activeKey]: id };
   }
-  const item = TRAIL_CATALOG.find((t) => t.id === trailId);
+  const item = catalog.find((entry) => entry.id === id);
   if (!item || shop.coinsBank < item.price) return shop;
   return {
     ...shop,
     coinsBank: shop.coinsBank - item.price,
-    unlockedTrails: [...shop.unlockedTrails, trailId],
-    activeTrail: trailId,
+    [unlockedKey]: [...unlocked, id],
+    [activeKey]: id,
   };
+}
+
+export function buyOrEquipTrail(shop: ShopState, trailId: TrailId): ShopState {
+  return buyOrEquipCosmetic(shop, trailId, TRAIL_CATALOG, 'unlockedTrails', 'activeTrail');
 }
 
 export function buyOrEquipHat(shop: ShopState, hatId: HatId): ShopState {
-  if (shop.unlockedHats.includes(hatId)) {
-    return { ...shop, activeHat: hatId };
-  }
-  const item = HAT_CATALOG.find((h) => h.id === hatId);
-  if (!item || shop.coinsBank < item.price) return shop;
-  return {
-    ...shop,
-    coinsBank: shop.coinsBank - item.price,
-    unlockedHats: [...shop.unlockedHats, hatId],
-    activeHat: hatId,
-  };
+  return buyOrEquipCosmetic(shop, hatId, HAT_CATALOG, 'unlockedHats', 'activeHat');
 }
 
 export function buyOrEquipCape(shop: ShopState, capeId: CapeId): ShopState {
-  if (shop.unlockedCapes.includes(capeId)) {
-    return { ...shop, activeCape: capeId };
-  }
-  const item = CAPE_CATALOG.find((c) => c.id === capeId);
-  if (!item || shop.coinsBank < item.price) return shop;
-  return {
-    ...shop,
-    coinsBank: shop.coinsBank - item.price,
-    unlockedCapes: [...shop.unlockedCapes, capeId],
-    activeCape: capeId,
-  };
+  return buyOrEquipCosmetic(shop, capeId, CAPE_CATALOG, 'unlockedCapes', 'activeCape');
 }
 
 export function buyOrEquipPet(shop: ShopState, petId: PetId): ShopState {
-  if (shop.unlockedPets.includes(petId)) {
-    return { ...shop, activePet: petId };
-  }
-  const item = PET_CATALOG.find((p) => p.id === petId);
-  if (!item || shop.coinsBank < item.price) return shop;
-  return {
-    ...shop,
-    coinsBank: shop.coinsBank - item.price,
-    unlockedPets: [...shop.unlockedPets, petId],
-    activePet: petId,
-  };
+  return buyOrEquipCosmetic(shop, petId, PET_CATALOG, 'unlockedPets', 'activePet');
 }
 
 export function buyExtraGadgetSlot(shop: ShopState): ShopState {
@@ -410,17 +398,6 @@ export function buyBooster(shop: ShopState, boosterId: BoosterId): ShopState {
   };
 }
 
-export function toggleArmBooster(shop: ShopState, boosterId: BoosterId): ShopState {
-  if ((shop.boosters[boosterId] ?? 0) <= 0) return shop;
-  const isArmed = shop.armedBoosters.includes(boosterId);
-  return {
-    ...shop,
-    armedBoosters: isArmed
-      ? shop.armedBoosters.filter((b) => b !== boosterId)
-      : [...shop.armedBoosters, boosterId],
-  };
-}
-
 export function consumeArmedBoosters(shop: ShopState): {
   nextShop: ShopState;
   consumed: BoosterId[];
@@ -484,9 +461,19 @@ function normalizeCharacterId(id: string): CharacterId {
   return 'stride';
 }
 
-function safeShopInt(value: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return min;
-  return Math.min(max, Math.max(min, Math.round(value)));
+function sanitizeUnlockedIds<TId extends string>(
+  raw: unknown,
+  validIds: ReadonlySet<TId>,
+  required: readonly TId[],
+  fallback: readonly TId[],
+): TId[] {
+  if (!Array.isArray(raw)) return [...fallback];
+  return Array.from(
+    new Set<TId>([
+      ...required,
+      ...raw.filter((id): id is TId => typeof id === 'string' && validIds.has(id as TId)),
+    ]),
+  );
 }
 
 export function loadShopState(): ShopState {
@@ -504,31 +491,11 @@ export function loadShopState(): ShopState {
     const validGadgetIds = new Set(GADGET_CATALOG.map((g) => g.id));
     const validBoosterIds = new Set(BOOSTER_CATALOG.map((b) => b.id));
 
-    const unlockedTrails = Array.isArray(parsed.unlockedTrails)
-      ? Array.from(
-          new Set<TrailId>(['classic', ...parsed.unlockedTrails.filter((t): t is TrailId => validTrailIds.has(t))]),
-        )
-      : def.unlockedTrails;
-    const unlockedHats = Array.isArray(parsed.unlockedHats)
-      ? Array.from(
-          new Set<HatId>(['none', ...parsed.unlockedHats.filter((h): h is HatId => validHatIds.has(h))]),
-        )
-      : def.unlockedHats;
-    const unlockedCapes = Array.isArray(parsed.unlockedCapes)
-      ? Array.from(
-          new Set<CapeId>(['none', ...parsed.unlockedCapes.filter((c): c is CapeId => validCapeIds.has(c))]),
-        )
-      : def.unlockedCapes;
-    const unlockedPets = Array.isArray(parsed.unlockedPets)
-      ? Array.from(
-          new Set<PetId>(['none', ...parsed.unlockedPets.filter((p): p is PetId => validPetIds.has(p))]),
-        )
-      : def.unlockedPets;
-    const unlockedGadgets = Array.isArray(parsed.unlockedGadgets)
-      ? Array.from(
-          new Set<GadgetId>(parsed.unlockedGadgets.filter((g): g is GadgetId => validGadgetIds.has(g))),
-        )
-      : [];
+    const unlockedTrails = sanitizeUnlockedIds(parsed.unlockedTrails, validTrailIds, ['classic'], def.unlockedTrails);
+    const unlockedHats = sanitizeUnlockedIds(parsed.unlockedHats, validHatIds, ['none'], def.unlockedHats);
+    const unlockedCapes = sanitizeUnlockedIds(parsed.unlockedCapes, validCapeIds, ['none'], def.unlockedCapes);
+    const unlockedPets = sanitizeUnlockedIds(parsed.unlockedPets, validPetIds, ['none'], def.unlockedPets);
+    const unlockedGadgets = sanitizeUnlockedIds(parsed.unlockedGadgets, validGadgetIds, [], []);
     const equippedGadgets = Array.isArray(parsed.equippedGadgets)
       ? Array.from(
           new Set<GadgetId>(
@@ -539,9 +506,9 @@ export function loadShopState(): ShopState {
         ).slice(0, maxSlots)
       : [];
     const boosters: Record<BoosterId, number> = {
-      headStart: safeShopInt(parsed.boosters?.headStart, 0),
-      shieldPack: safeShopInt(parsed.boosters?.shieldPack, 0),
-      doublePotion: safeShopInt(parsed.boosters?.doublePotion, 0),
+      headStart: safeStorageInt(parsed.boosters?.headStart, 0, Number.MAX_SAFE_INTEGER),
+      shieldPack: safeStorageInt(parsed.boosters?.shieldPack, 0, Number.MAX_SAFE_INTEGER),
+      doublePotion: safeStorageInt(parsed.boosters?.doublePotion, 0, Number.MAX_SAFE_INTEGER),
     };
     const armedBoosters = Array.isArray(parsed.armedBoosters)
       ? Array.from(
@@ -566,7 +533,7 @@ export function loadShopState(): ShopState {
     ];
 
     return {
-      coinsBank: safeShopInt(parsed.coinsBank, 0),
+      coinsBank: safeStorageInt(parsed.coinsBank, 0, Number.MAX_SAFE_INTEGER),
       unlockedCharacters: Array.from(new Set<CharacterId>(migratedCharacters)),
       unlockedTrails,
       activeTrail:
@@ -588,19 +555,19 @@ export function loadShopState(): ShopState {
       boosters,
       armedBoosters,
       upgrades: {
-        magnetLevel: safeShopInt(parsed.upgrades?.magnetLevel, 0, 3),
-        coinValueLevel: safeShopInt(parsed.upgrades?.coinValueLevel, 0, 3),
-        powerupFreqLevel: safeShopInt(parsed.upgrades?.powerupFreqLevel, 0, 3),
+        magnetLevel: safeStorageInt(parsed.upgrades?.magnetLevel, 0, 3),
+        coinValueLevel: safeStorageInt(parsed.upgrades?.coinValueLevel, 0, 3),
+        powerupFreqLevel: safeStorageInt(parsed.upgrades?.powerupFreqLevel, 0, 3),
       },
       leaderboard: Array.isArray(parsed.leaderboard)
         ? parsed.leaderboard
             .filter((entry) => entry && typeof entry === 'object' && Number.isFinite(entry.score))
             .slice(0, 5)
             .map((entry) => ({
-              ...entry,
-              score: safeShopInt(entry.score, 0),
-              distance: safeShopInt(entry.distance, 0),
+              score: safeStorageInt(entry.score, 0, Number.MAX_SAFE_INTEGER),
+              distance: safeStorageInt(entry.distance, 0, Number.MAX_SAFE_INTEGER),
               characterId: normalizeCharacterId(String(entry.characterId)),
+              dateKey: typeof entry.dateKey === 'string' ? entry.dateKey : '',
             }))
         : [],
     };

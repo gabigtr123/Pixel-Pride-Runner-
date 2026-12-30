@@ -62,7 +62,7 @@ export function buildReleaseNotes({
   prerelease = isPrereleaseTag(tag),
   previousTag = null,
   commits = [],
-  apkSizeLabel = '~811 KB',
+  apkSizeLabel = '~960 KB',
   repo = DEFAULT_REPO,
 }) {
   const apkName = `pixel-stride-${tag}-android.apk`;
@@ -82,7 +82,7 @@ export function buildReleaseNotes({
   lines.push(
     '',
     '### Downloads',
-    `- **Android APK (${apkSizeLabel}):** \`${apkName}\` (install directly on Android 8–17)`,
+    `- **Android APK (${apkSizeLabel}):** \`${apkName}\` (install directly on Android 15–18)`,
     `- **Google Play Bundle (AAB):** \`${aabName}\``,
     `- **Web Bundle (ZIP):** \`${zipName}\``,
     `- **Play Online:** ${PLAY_ONLINE_URL}`,
@@ -176,7 +176,7 @@ export function readCommitsSince(cwd, previousTag, currentTag) {
 
 function formatApkSize(apkPath) {
   if (!apkPath || !fs.existsSync(apkPath)) {
-    return '~811 KB';
+    return '~960 KB';
   }
   const bytes = fs.statSync(apkPath).size;
   if (bytes >= 1024 * 1024) {

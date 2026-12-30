@@ -112,6 +112,20 @@ export function TitleOverlay({
     setSpotlightId(characterId);
   }, [characterId]);
 
+  useEffect(() => {
+    if (!modeMenuOpen && !challengeOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setModeMenuOpen(false);
+        setChallengeOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [modeMenuOpen, challengeOpen]);
+
   const isPortrait = orientation === 'portrait';
   const customSprite = buildCustomSpriteSet(customCharacter);
   const spotlightIdx = Math.max(0, CHARACTER_IDS.indexOf(spotlightId));
@@ -279,7 +293,7 @@ export function TitleOverlay({
           </div>
           <div className="flex items-center gap-2 text-[10px] px-2.5 py-0.5 rounded-full bg-slate-950/35 backdrop-blur-sm border border-white/10">
             <span className="font-pixel-display text-[8px] text-[#FFE05C] tracking-widest pixel-text-shadow">
-              APEX v8.5
+              APEX v8.6
             </span>
             <span className="text-white/35" aria-hidden="true">
               •

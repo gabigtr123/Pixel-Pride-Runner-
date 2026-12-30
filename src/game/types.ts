@@ -470,8 +470,6 @@ export interface RunSnapshot {
   ghostSplitMeters?: number | null;
 }
 
-export type FinalRunSummary = RunSnapshot;
-
 export interface HudPhysicsSnapshot {
   speedMs: number;
   vxMs: number;

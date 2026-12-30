@@ -189,7 +189,12 @@ class WeatherEngine {
         val windSpeedMult = getWindSpeedMult(worldWindActive)
 
         if (!isPlaying) {
-            return StepResult(1f, false, false, false, null)
+            stepResultScratch.windSpeedMult = 1f
+            stepResultScratch.inThermalUpdraft = false
+            stepResultScratch.triggeredHydroplane = false
+            stepResultScratch.lightningHitPlayer = false
+            stepResultScratch.lightningStrikeX = null
+            return stepResultScratch
         }
 
         // Surface patches (Puddles / Ice / Snowdrifts)

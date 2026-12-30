@@ -33,34 +33,8 @@ import {
  *   - Seamless support for 'plastic' (LEGO-like Toy Brick Diorama) with zero pop on toggle!
  */
 
-export function hexToRgba(hex: string, alpha: number): string {
-  const clean = hex.replace('#', '');
-  if (clean.length !== 6) return `rgba(255,255,255,${Math.max(0, Math.min(1, alpha)).toFixed(3)})`;
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  return `rgba(${r},${g},${b},${Math.max(0, Math.min(1, alpha)).toFixed(3)})`;
-}
-
-function parseHexRgb(hex: string): [number, number, number] {
-  const clean = hex.replace('#', '');
-  if (clean.length !== 6) return [128, 128, 128];
-  return [
-    parseInt(clean.slice(0, 2), 16),
-    parseInt(clean.slice(2, 4), 16),
-    parseInt(clean.slice(4, 6), 16),
-  ];
-}
-
-function mixHex(hexA: string, hexB: string, t: number): string {
-  const clamped = Math.max(0, Math.min(1, t));
-  const [ar, ag, ab] = parseHexRgb(hexA);
-  const [br, bg, bb] = parseHexRgb(hexB);
-  const r = Math.round(ar + (br - ar) * clamped);
-  const g = Math.round(ag + (bg - ag) * clamped);
-  const b = Math.round(ab + (bb - ab) * clamped);
-  return `rgb(${r},${g},${b})`;
-}
+import { hexToRgba, mixHex } from './colorUtils';
+export { hexToRgba };
 
 const PARALLAX_UPSCALE = 3;
 
@@ -70,7 +44,10 @@ interface SmoothLayerCacheEntry {
   natH: number;
 }
 
-const smoothLayerCache = new WeakMap<HTMLImageElement, SmoothLayerCacheEntry>();
+const smoothLayerCache = new WeakMap<
+  CanvasRenderingContext2D,
+  WeakMap<HTMLImageElement, SmoothLayerCacheEntry>
+>();
 
 /**
  * Returns sub-step extrapolated visual scroll so 60Hz/75Hz/90Hz/120Hz/144Hz monitors
@@ -105,7 +82,12 @@ function getSmoothLayerEntry(
   img: HTMLImageElement,
 ): SmoothLayerCacheEntry | null {
   if (img.naturalWidth <= 0 || img.naturalHeight <= 0) return null;
-  const cached = smoothLayerCache.get(img);
+  let ctxCache = smoothLayerCache.get(ctx);
+  if (!ctxCache) {
+    ctxCache = new WeakMap<HTMLImageElement, SmoothLayerCacheEntry>();
+    smoothLayerCache.set(ctx, ctxCache);
+  }
+  const cached = ctxCache.get(img);
   if (cached) return cached;
 
   const natW = img.naturalWidth;
@@ -127,7 +109,7 @@ function getSmoothLayerEntry(
 
   const pattern = ctx.createPattern(off, 'repeat-x');
   const entry: SmoothLayerCacheEntry = { pattern, natW, natH };
-  smoothLayerCache.set(img, entry);
+  ctxCache.set(img, entry);
   return entry;
 }
 
@@ -174,6 +156,32 @@ function drawSmoothPixelLayer(
 
 let cachedGradCtx: CanvasRenderingContext2D | null = null;
 const cachedGradients = new Map<string, CanvasGradient>();
+let cachedSkyGradCtx: CanvasRenderingContext2D | null = null;
+let cachedSkyGradKey = '';
+let cachedSkyGrad: CanvasGradient | null = null;
+
+function getCachedSkyGradient(
+  ctx: CanvasRenderingContext2D,
+  qTop: number,
+  skyTopCol: string,
+  skyMidCol: string,
+  skyHorCol: string,
+  skyBotCol: string,
+): CanvasGradient {
+  const key = `${qTop}|${skyTopCol}|${skyMidCol}|${skyHorCol}|${skyBotCol}`;
+  if (cachedSkyGrad && cachedSkyGradCtx === ctx && cachedSkyGradKey === key) {
+    return cachedSkyGrad;
+  }
+  const grad = ctx.createLinearGradient(0, qTop, 0, GROUND_Y);
+  grad.addColorStop(0, skyTopCol);
+  grad.addColorStop(0.52, skyMidCol);
+  grad.addColorStop(0.88, skyHorCol);
+  grad.addColorStop(1, skyBotCol);
+  cachedSkyGradCtx = ctx;
+  cachedSkyGradKey = key;
+  cachedSkyGrad = grad;
+  return grad;
+}
 
 function getCachedLinearGradient(
   ctx: CanvasRenderingContext2D,
@@ -429,19 +437,13 @@ export function drawIllustratedBackdrop(
   const skyBotCol = mixHex(skyHorCol, '#FFF4DC', effectiveNight > 0.45 ? 0.04 : 0.16);
   const qTop = Math.round(top);
 
-  ctx.fillStyle = getCachedLinearGradient(
+  ctx.fillStyle = getCachedSkyGradient(
     ctx,
-    `sky|${qTop}|${skyTopCol}|${skyMidCol}|${skyHorCol}|${skyBotCol}`,
-    0,
     qTop,
-    0,
-    GROUND_Y,
-    [
-      [0, skyTopCol],
-      [0.52, skyMidCol],
-      [0.88, skyHorCol],
-      [1, skyBotCol],
-    ],
+    skyTopCol,
+    skyMidCol,
+    skyHorCol,
+    skyBotCol,
   );
   ctx.fillRect(left, top, width, spanH);
 

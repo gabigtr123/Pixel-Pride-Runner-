@@ -288,36 +288,31 @@ export function loadCreatorState(): CreatorStorageState {
     if (!raw) return createDefaultCreatorState();
     const parsed = JSON.parse(raw) as Partial<CreatorStorageState>;
     const def = createDefaultCreatorState();
-    const gender: CharacterGender = parsed.config?.gender === 'female' ? 'female' : 'male';
+    const cfg = parsed.config;
+    const gender: CharacterGender = cfg?.gender === 'female' ? 'female' : 'male';
     const rawName =
-      typeof parsed.config?.name === 'string' && parsed.config.name.trim().length > 0
-        ? parsed.config.name.trim().slice(0, 12).toUpperCase()
+      typeof cfg?.name === 'string' && cfg.name.trim().length > 0
+        ? cfg.name.trim().slice(0, 12).toUpperCase()
         : PRESET_NAMES[gender][0];
     const migratedName = LEGACY_ROMANIAN_NAMES.has(rawName)
       ? PRESET_NAMES[gender][0]
       : rawName;
-    const parsedPerk = parsed.config?.perkHeroId;
+    const parsedPerk = cfg?.perkHeroId;
     const perkHeroId: PlayableHeroId =
       parsedPerk && VALID_PERK_HERO_IDS.has(parsedPerk) ? parsedPerk : 'stride';
-    const parsedEmote = parsed.config?.emote;
+    const parsedEmote = cfg?.emote;
     const emote: EmoteId =
       parsedEmote && VALID_EMOTE_IDS.has(parsedEmote) ? parsedEmote : 'salute';
+    const pickOptionId = (options: readonly { id: string }[], value: unknown, fallback: string) =>
+      typeof value === 'string' && options.some((o) => o.id === value) ? value : fallback;
     return {
       config: {
         name: migratedName,
         gender,
-        skinId: SKIN_OPTIONS.some((o) => o.id === parsed.config?.skinId)
-          ? (parsed.config!.skinId as string)
-          : def.config.skinId,
-        hairId: HAIR_OPTIONS.some((o) => o.id === parsed.config?.hairId)
-          ? (parsed.config!.hairId as string)
-          : def.config.hairId,
-        scarfId: SCARF_OPTIONS.some((o) => o.id === parsed.config?.scarfId)
-          ? (parsed.config!.scarfId as string)
-          : def.config.scarfId,
-        outfitId: OUTFIT_OPTIONS.some((o) => o.id === parsed.config?.outfitId)
-          ? (parsed.config!.outfitId as string)
-          : def.config.outfitId,
+        skinId: pickOptionId(SKIN_OPTIONS, cfg?.skinId, def.config.skinId),
+        hairId: pickOptionId(HAIR_OPTIONS, cfg?.hairId, def.config.hairId),
+        scarfId: pickOptionId(SCARF_OPTIONS, cfg?.scarfId, def.config.scarfId),
+        outfitId: pickOptionId(OUTFIT_OPTIONS, cfg?.outfitId, def.config.outfitId),
         perkHeroId,
         emote,
       },

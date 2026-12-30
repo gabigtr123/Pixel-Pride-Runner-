@@ -26,18 +26,43 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.includes('/fdroid/')) return;
 
-  // Immutable content-hashed Vite bundles and art layers: cache-first with background fill
-  if (url.pathname.includes('/assets/') || url.pathname.includes('/art/')) {
+  // Immutable content-hashed Vite bundles: cache-first with safe offline fallback
+  if (url.pathname.includes('/assets/')) {
     event.respondWith(
       caches.match(event.request).then((cached) => {
         if (cached) return cached;
-        return fetch(event.request).then((response) => {
-          if (response && response.status === 200 && response.type === 'basic') {
-            const clone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          }
-          return response;
-        });
+        return fetch(event.request)
+          .then((response) => {
+            if (response && response.status === 200 && response.type === 'basic') {
+              const clone = response.clone();
+              event.waitUntil(
+                caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone)),
+              );
+            }
+            return response;
+          })
+          .catch(() => Response.error());
+      }),
+    );
+    return;
+  }
+
+  // Unhashed art layers: stale-while-revalidate with safe offline fallback
+  if (url.pathname.includes('/art/')) {
+    event.respondWith(
+      caches.match(event.request).then((cached) => {
+        const networkPromise = fetch(event.request)
+          .then((response) => {
+            if (response && response.status === 200 && response.type === 'basic') {
+              const clone = response.clone();
+              event.waitUntil(
+                caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone)),
+              );
+            }
+            return response;
+          })
+          .catch(() => cached ?? Response.error());
+        return cached ?? networkPromise;
       }),
     );
     return;
@@ -49,7 +74,9 @@ self.addEventListener('fetch', (event) => {
       .then((response) => {
         if (response && response.status === 200 && response.type === 'basic') {
           const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          event.waitUntil(
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone)),
+          );
         }
         return response;
       })
@@ -57,7 +84,7 @@ self.addEventListener('fetch', (event) => {
         caches.match(event.request).then((cached) => {
           if (cached) return cached;
           if (event.request.mode === 'navigate') {
-            return caches.match('./index.html');
+            return caches.match('./index.html').then((fallback) => fallback ?? Response.error());
           }
           return Response.error();
         }),

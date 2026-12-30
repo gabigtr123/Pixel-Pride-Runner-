@@ -342,7 +342,6 @@ export const GameHud = memo(function GameHud({
             <div className="flex items-center gap-1 pointer-events-auto shrink-0">
               <button
                 type="button"
-                tabIndex={-1}
                 data-testid="hud-physics-lab-btn"
                 onClick={(e) => {
                   e.currentTarget.blur();
@@ -360,7 +359,6 @@ export const GameHud = memo(function GameHud({
               </button>
               <button
                 type="button"
-                tabIndex={-1}
                 onClick={(e) => {
                   e.currentTarget.blur();
                   onToggleMute();
@@ -373,7 +371,6 @@ export const GameHud = memo(function GameHud({
               </button>
               <button
                 type="button"
-                tabIndex={-1}
                 onClick={(e) => {
                   e.currentTarget.blur();
                   onTogglePause();
@@ -386,7 +383,6 @@ export const GameHud = memo(function GameHud({
               </button>
               <button
                 type="button"
-                tabIndex={-1}
                 onClick={(e) => {
                   e.currentTarget.blur();
                   onRestart();

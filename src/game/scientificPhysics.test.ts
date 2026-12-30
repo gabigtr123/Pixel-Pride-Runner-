@@ -10,14 +10,22 @@ import {
 import {
   createInitialState,
   extractHudSnapshot,
+  resolveZoneDisplayName,
   startNewRun,
   stepSimulation,
 } from './engine';
+import { getPreviousDateKey } from './daily';
 import {
   getOdysseyGhostKey,
   sampleGhostPlayback,
   type GhostData,
 } from './ghost';
+import { getOdysseyStage } from './odyssey';
+import {
+  addCoinsToBank,
+  createDefaultShopState,
+  recordLeaderboardRun,
+} from './shop';
 import {
   consumePhysicsSubsteps,
   resolvePlayerSurface,
@@ -499,5 +507,85 @@ test('Audit Regression: Odyssey+ Remix ghost key & cached O(1) ghost playback sa
   const sample = sampleGhostPlayback(ghost, 0.25);
   assert.ok(Math.abs(sample.distanceMeters - 2.75) < 1e-6, `Expected 2.75m, got ${sample.distanceMeters}`);
   assert.equal(sample.finished, false);
+
+  // Past end of ghost recording: uses cached total distance in O(1)
+  const finishedSample = sampleGhostPlayback(ghost, 10.0);
+  assert.equal(finishedSample.finished, true);
+  assert.equal(finishedSample.distanceMeters, 30);
 });
+
+test('Code Review Regression: NaN guards on shop bank, leaderboard, odyssey stage, daily date & biome atmosphere', () => {
+  const shop = createDefaultShopState();
+  const afterNaNCoins = addCoinsToBank(shop, Number.NaN);
+  assert.equal(afterNaNCoins.coinsBank, shop.coinsBank);
+
+  const afterNaNRun = recordLeaderboardRun(shop, {
+    score: Number.NaN,
+    distance: 100,
+    characterId: 'stride',
+    dateKey: '2026-12-29',
+  });
+  assert.equal(afterNaNRun.leaderboard.length, 0);
+
+  const stage = getOdysseyStage(Number.NaN);
+  assert.equal(stage.stage, 1);
+
+  assert.ok(!getPreviousDateKey('not-a-date').includes('NaN'));
+  assert.equal(getBiomeAtmosphere(Number.NaN).label, BIOME_ATMOSPHERES[0].label);
+  assert.equal(resolveZoneDisplayName({ zoneIndex: Number.NaN, christmasTheme: false, visualTheme: 'classic' }), 'SUNLIT HIGHLANDS');
+});
+
+test('Code Review Regression: startNewRun propagates christmasTheme to visualTheme, resets windVx, and sets dragon pet cooldown', () => {
+  const prev = createInitialState(0, 'playing', 'stride');
+  prev.weather.windVx = -75;
+  prev.weather.targetWindVx = -75;
+
+  const next = startNewRun(prev, {
+    christmasTheme: true,
+    petId: 'dragon',
+  });
+  assert.equal(next.visualTheme, 'christmas');
+  assert.equal(resolveZoneDisplayName(next), "SANTA'S VILLAGE");
+  assert.equal(next.weather.windVx, 0);
+  assert.equal(next.weather.targetWindVx, 0);
+  assert.equal(next.petActionTimer, 20);
+});
+
+test('Code Review Regression: Omega Eclipse Phase 2 stomp clamps projTimer and queues telegraph SFX', () => {
+  const rng = makeSeededRng(777);
+  const state = createInitialState(0, 'playing', 'stride');
+  const bossY = GROUND_Y - 36;
+  state.boss = {
+    id: 99,
+    kind: 'omega',
+    name: 'OMEGA ECLIPSE',
+    x: state.player.x,
+    y: bossY,
+    baseY: bossY,
+    targetX: 280,
+    width: 34,
+    height: 30,
+    hp: 6,
+    maxHp: 8,
+    phaseTimer: 2.5,
+    attackTimer: 5,
+    projTimer: 2.2,
+    hitFlash: 0,
+    stompCooldown: 0,
+    pendingLevel: 9,
+  };
+  state.omegaPhase = 1;
+  state.player.y = bossY + 4;
+  state.player.vy = 180;
+  state.player.onGround = false;
+
+  stepSimulation(state, 1 / 120, IDLE, rng);
+  assert.equal(state.omegaPhase, 2);
+  assert.ok((state.boss?.projTimer ?? 99) <= 0.55, `Expected projTimer <= 0.55, got ${state.boss?.projTimer}`);
+  assert.ok(
+    state.audioQueue.some((e) => e.type === 'telegraph'),
+    'Expected Omega Phase 2 stomp transition to queue telegraph audio event',
+  );
+});
+
 
