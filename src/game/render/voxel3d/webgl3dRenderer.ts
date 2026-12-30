@@ -742,8 +742,8 @@ vec3 toLinear(vec3 srgb) {
   return pow(max(srgb, vec3(0.0)), vec3(2.2));
 }
 
-// AgX Punchy Filmic Tone Mapping (preserves vibrant neons, golds & sunsets without ACES yellow hue-shift)
-vec3 agxToneMap(vec3 val) {
+// AgX Punchy Filmic Tone Mapping (outputs sRGB directly — do NOT apply a second gamma pow!)
+vec3 agxPunchyToSrgb(vec3 val) {
   const mat3 agxMat = mat3(
     0.842479062253094, 0.0423282422610123, 0.0423756549057051,
     0.0784335999999992, 0.878468636469772, 0.0784336,
@@ -760,6 +760,10 @@ vec3 agxToneMap(vec3 val) {
   vec3 v2 = v * v;
   vec3 v4 = v2 * v2;
   vec3 poly = 15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232;
+  // Punchy look in sRGB-encoded AgX log space before outset matrix
+  poly = pow(max(poly, vec3(0.0)), vec3(1.24));
+  float luma = dot(poly, vec3(0.2126, 0.7152, 0.0722));
+  poly = luma + (poly - luma) * 1.26;
   return clamp(agxOut * poly, 0.0, 1.0);
 }
 
@@ -964,18 +968,18 @@ void main() {
   vec3 emissiveCol = toLinear(vColor) * (1.48 + vEmissive * 1.18) + vec3(0.035);
   vec3 finalCol = mix(lit, emissiveCol, clamp(vEmissive, 0.0, 1.0));
 
-  // Atmospheric distance fog with warm Mie sun in-scattering & ordered depth mist
+  // Atmospheric distance fog with subtle warm Mie sun in-scattering & ordered depth mist
   float dist = length(uCamPos - vWorldPos);
-  float fogDist = max(0.0, dist - 235.0);
+  float fogDist = max(0.0, dist - 245.0);
   float fogFactor = 1.0 - exp(-fogDist * uFogDensity);
-  float depthMist = (1.0 - smoothstep(-175.0, -32.0, vWorldPos.z)) * 0.38;
-  float totalFog = clamp(max(fogFactor, depthMist * (1.0 - vEmissive * 0.72)), 0.0, 0.84);
-  float sunScatter = pow(max(dot(-V, L), 0.0), 5.0) * 0.28;
-  vec3 atmFogCol = mix(fogColLin, sunColLin * 1.15, sunScatter);
+  float depthMist = (1.0 - smoothstep(-185.0, -36.0, vWorldPos.z)) * 0.25;
+  float totalFog = clamp(max(fogFactor, depthMist * (1.0 - vEmissive * 0.72)), 0.0, 0.78);
+  float sunScatter = pow(max(dot(-V, L), 0.0), 5.0) * 0.18;
+  vec3 atmFogCol = mix(fogColLin, sunColLin * 1.1, sunScatter);
   finalCol = mix(finalCol, atmFogCol, totalFog);
 
   if (uDirectToScreen > 0.5) {
-    finalCol = pow(agxToneMap(finalCol * 1.08), vec3(1.0 / 2.2));
+    finalCol = agxPunchyToSrgb(finalCol * 1.38);
   }
   outColor = vec4(max(finalCol, vec3(0.0)), 1.0);
 }
@@ -1051,8 +1055,8 @@ vec3 toLinear(vec3 srgb) {
   return pow(max(srgb, vec3(0.0)), vec3(2.2));
 }
 
-// AgX Punchy Filmic Tone Mapping (preserves vibrant neons, golds & sunsets without ACES yellow hue-shift)
-vec3 agxToneMap(vec3 val) {
+// AgX Punchy Filmic Tone Mapping (outputs sRGB directly — do NOT apply a second gamma pow!)
+vec3 agxPunchyToSrgb(vec3 val) {
   const mat3 agxMat = mat3(
     0.842479062253094, 0.0423282422610123, 0.0423756549057051,
     0.0784335999999992, 0.878468636469772, 0.0784336,
@@ -1069,6 +1073,10 @@ vec3 agxToneMap(vec3 val) {
   vec3 v2 = v * v;
   vec3 v4 = v2 * v2;
   vec3 poly = 15.5 * v4 * v2 - 40.14 * v4 * v + 31.96 * v4 - 6.868 * v2 * v + 0.4298 * v2 + 0.1191 * v - 0.00232;
+  // Punchy look in sRGB-encoded AgX log space before outset matrix
+  poly = pow(max(poly, vec3(0.0)), vec3(1.24));
+  float luma = dot(poly, vec3(0.2126, 0.7152, 0.0722));
+  poly = luma + (poly - luma) * 1.26;
   return clamp(agxOut * poly, 0.0, 1.0);
 }
 
@@ -1267,9 +1275,9 @@ void main() {
         shaftAccum += s * decay;
         decay *= 0.84;
       }
-      vec3 sunTint = mix(vec3(1.0), toLinear(uSunColor), 0.55);
-      // Soft atmospheric corona + occluded bloom light shafts
-      vec3 shafts = (shaftAccum * 0.068 + sunTint * radialFalloff * 0.105) * sunTint * uSunShaftStrength * radialFalloff;
+      vec3 sunTint = mix(vec3(1.0), toLinear(uSunColor), 0.60);
+      // Soft atmospheric corona + occluded bloom light shafts (kept subtle so skies never wash out)
+      vec3 shafts = (shaftAccum * 0.052 + sunTint * radialFalloff * 0.048) * sunTint * uSunShaftStrength * radialFalloff;
       col += shafts;
     }
   }
@@ -1283,15 +1291,12 @@ void main() {
   float vig = 1.0 - dot(vigUv, vigUv) * 0.22;
   col *= clamp(vig, 0.80, 1.0);
 
-  // AgX Punchy Filmic Tone Mapping + subtle cinematic split-tone harmony + Linear -> sRGB gamma encode
-  vec3 mapped = agxToneMap(col * 1.08);
-  float luma = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
-  // Subtle split-tone: lush cool-indigo lift in deep shadows, gentle warm sunlit bloom in highlights
-  vec3 splitShadow = vec3(0.95, 0.98, 1.07);
+  // AgX Punchy Filmic Tone Mapping (already outputs sRGB!) + subtle split-tone shadow/highlight harmony
+  vec3 srgb = agxPunchyToSrgb(col * 1.38);
+  float luma = dot(srgb, vec3(0.2126, 0.7152, 0.0722));
+  vec3 splitShadow = vec3(0.95, 0.98, 1.06);
   vec3 splitHigh = vec3(1.03, 1.01, 0.97);
-  mapped *= mix(splitShadow, splitHigh, smoothstep(0.16, 0.78, luma));
-  mapped = clamp(mix(vec3(luma), mapped, 1.07), 0.0, 1.0);
-  vec3 srgb = pow(mapped, vec3(1.0 / 2.2));
+  srgb = clamp(srgb * mix(splitShadow, splitHigh, smoothstep(0.18, 0.78, luma)), 0.0, 1.0);
 
   outColor = vec4(srgb, 1.0);
 }
