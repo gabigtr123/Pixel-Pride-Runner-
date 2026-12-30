@@ -2,6 +2,15 @@
 
 All notable milestones and updates for **Pixel Stride** are documented here.
 
+## [v8.7.0-beta.4] — Pre-Release Beta (Plain Lateral 3D Side-View & Codebase Architecture Sync)
+- **Plain Lateral 3D Side-View on Web & Native Android (`math3d.ts`, `webgl3dRenderer.ts`, `World3DRenderer.kt`):**
+  - Switched both Web (WebGL2) and Native Android 3D renderers to a **straight-on lateral side-scrolling camera** matching 2D normal mode (`yaw = 0°`, `eye.x == target.x`, level ground horizon with subtle ~3.5° elevation to showcase 3D top depth and parallax, aspect-adaptive framing across portrait phones, tablets, and widescreen).
+  - Recalibrated the WebGL2 procedural sky dome gradient, aurora curtains, and sun/moon elevation to sit cleanly above the level lateral horizon.
+  - Removed **Chase mode** and all 3D camera-angle switcher controls/shortcuts (`Camera3DMode`, `DIORAMA`/`CHASE` buttons on Title/HUD/Command Hub/Weather modal, `C` / `KEYCODE_C` keybind), leaving a single clean **2D / 3D** toggle (`3` / `KEYCODE_3` or 1-tap button).
+  - Updated Web (`voxel3d.test.ts`) and Native Android (`Mode3DTest.kt`) unit tests to verify zero-yaw lateral alignment and safe hero framing across all aspect ratios.
+- **Synced All `main` Code Review & Modular Architecture Improvements (#20):**
+  - Merged every bug fix, accessibility upgrade (`useDialogFocus` modal focus-trapping & `aria-modal`), performance pass (pooled HUD `HitButton`s, `BiomeTransitionFrame` reuse, shared `colorUtils` / `storage` / `codec` modules), and modular refactor (`engineSpawners.ts`, `worldTerrainRenderer.ts`, `worldEntityRenderer.ts`, `worldHeroRenderer.ts`, `CommandHubPlayTab/HeroesTab/WeatherTab`, Android `GameViewActionHandler.kt` & `ShareCodeCodec.kt`) into the 3D beta (`95/95` Web unit tests + full Android CI passing).
+
 ## [v8.7.0-beta.3] — Pre-Release Beta (True Articulated 3D Voxel Heroes, Enemies, Bosses, Pets & Power-Ups)
 - **Zero 2D Sprite-Stacking — Genuine Articulated 3D Models on Web & Native Android (`models3d.ts`, `scene3dBuilder.ts`, `World3DRenderer.kt`):**
   - Replaced all 2D sprite-extrusion and layered sprite-copying in 3D mode (removing `emitVoxelSprite` on Web and deleting `drawExtrudedSprite3D` on Android) with handcrafted, multi-part articulated 3D voxel figurines built natively out of 3D primitives.

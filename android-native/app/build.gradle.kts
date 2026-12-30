@@ -19,8 +19,8 @@ android {
         } else {
             targetSdk = 37
         }
-        versionCode = 80702
-        versionName = "8.7.0-beta.3"
+        versionCode = 80703
+        versionName = "8.7.0-beta.4"
     }
 
     androidResources {
