@@ -62,11 +62,15 @@ export class Minimalist2DRenderer {
 
     const shakeX = cam.shake > 0 ? Math.sin(state.time * 58) * cam.shake * 7 : 0;
     const shakeY = cam.shake > 0 ? Math.cos(state.time * 67) * cam.shake * 5 : 0;
-    ctx.translate(shakeX, shakeY);
+    ctx.translate(w * 0.5 + shakeX, h * 0.5 + shakeY);
+    if (Math.abs(cam.roll) > 0.0004) {
+      ctx.rotate(cam.roll);
+    }
+    ctx.translate(-w * 0.5, -h * 0.5);
 
     const metrics = getViewportMetrics(cam, w, h);
 
-    // 1. Sky Gradient, Stars, Shooting Stars, Aurora, Volumetric Sunbeams & Celestial Disc
+    // 1. Sky Gradient, Stars, Shooting Stars, Ringed Planet, Aurora, Volumetric Sunbeams & Painterly Clouds
     this.drawSky(ctx, w, h, state, palette);
 
     // 2. Deep Horizon Ridges, Temple Domes, Waterfalls & Origami Birds
@@ -101,10 +105,10 @@ export class Minimalist2DRenderer {
       }
     }
 
-    // 4. Sculpted Foreground Terrain Spans with Cliff Strata & Embedded Temple Lanterns
+    // 4. Sculpted Foreground Terrain Spans with Cliff Strata, Reeds & Embedded Temple Lanterns
     this.drawTerrain(ctx, state, palette, metrics);
 
-    // 5. Foreground Interactive Structures (Gates, Rings, Bounce Pads, Barriers, Hazards)
+    // 5. Foreground Interactive Structures (Gates, Rings, Bounce Pads, Barriers, Hazards, Rolling Boulders)
     for (let i = 0; i < state.structures.length; i++) {
       const s = state.structures[i];
       if (s.shattered) continue;
@@ -114,7 +118,8 @@ export class Minimalist2DRenderer {
         s.kind === 'barrier' ||
         s.kind === 'hazard' ||
         s.kind === 'bounce' ||
-        s.kind === 'ring'
+        s.kind === 'ring' ||
+        s.kind === 'boulder'
       ) {
         this.drawStructure(ctx, s, state, palette, metrics);
       }
@@ -123,10 +128,11 @@ export class Minimalist2DRenderer {
     // 6. Faceted Light Shards
     this.drawShards(ctx, state, palette, metrics);
 
-    // 7. Luminous Ghost Companion
+    // 7. Luminous Ghost Companion & Hero Afterimage Silhouettes
     this.drawGhostCompanion(ctx, state, palette, metrics);
+    this.drawAfterimages(ctx, state, palette, metrics);
 
-    // 8. Hero Aura Glow, Flowing Verlet Scarf & Traveler Silhouette
+    // 8. Hero Aura Glow, Flowing Verlet Scarf, Aegis Flow Shield & Articulated Traveler
     this.drawHeroAura(ctx, state, palette, metrics);
     this.drawScarf(ctx, state, palette, metrics);
     this.drawHero(ctx, state, palette, metrics);
@@ -137,17 +143,20 @@ export class Minimalist2DRenderer {
     // 10. Foreground Parallax Silhouette Framing (1.35x speed!)
     this.drawLandmarks(ctx, state, palette, metrics, 'fore');
 
-    // 11. Subtle Gallery Vignette & Luminous Pulse
+    // 11. Subtle Radial Speed-Lines at High Velocity / Overdrive / Dash
+    this.drawSpeedLines(ctx, w, h, state, palette);
+
+    // 12. Subtle Gallery Vignette & Luminous Pulse
     const vig = ctx.createRadialGradient(w * 0.5, h * 0.5, h * 0.35, w * 0.5, h * 0.5, w * 0.72);
     vig.addColorStop(0, 'rgba(0,0,0,0)');
     vig.addColorStop(1, 'rgba(8,6,18,0.28)');
     ctx.fillStyle = vig;
-    ctx.fillRect(-16, -16, w + 32, h + 32);
+    ctx.fillRect(-32, -32, w + 64, h + 64);
 
     if (state.lightPulse > 0.01) {
       ctx.fillStyle = palette.accentGlow;
       ctx.globalAlpha = state.lightPulse * 0.16;
-      ctx.fillRect(-16, -16, w + 32, h + 32);
+      ctx.fillRect(-32, -32, w + 64, h + 64);
       ctx.globalAlpha = 1;
     }
 
@@ -203,11 +212,52 @@ export class Minimalist2DRenderer {
       }
 
       if (p.starAlpha > 0.45) {
+        // Colossal mythic ringed planet in Twilight Observatory
+        const px = w * 0.28;
+        const py = h * 0.26;
+        const pr = Math.min(w, h) * 0.088;
+        ctx.save();
+        ctx.globalAlpha = p.starAlpha * 0.85;
+        // Back half of planetary ring
+        ctx.strokeStyle = p.accentGlow;
+        ctx.lineWidth = Math.max(4, pr * 0.14);
+        ctx.globalAlpha = p.starAlpha * 0.28;
+        ctx.beginPath();
+        ctx.ellipse(px, py, pr * 2.15, pr * 0.46, -0.26, Math.PI, Math.PI * 2);
+        ctx.stroke();
+
+        // Planet body shaded by twilight crescent light
+        const pGrad = ctx.createRadialGradient(
+          px + pr * 0.45,
+          py - pr * 0.35,
+          pr * 0.15,
+          px,
+          py,
+          pr * 1.15
+        );
+        pGrad.addColorStop(0, p.celestialGlow);
+        pGrad.addColorStop(0.42, p.skyMid);
+        pGrad.addColorStop(1, p.skyTop);
+        ctx.globalAlpha = p.starAlpha * 0.88;
+        ctx.fillStyle = pGrad;
+        ctx.beginPath();
+        ctx.arc(px, py, pr, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Front half of planetary ring
+        ctx.strokeStyle = p.celestialGlow;
+        ctx.lineWidth = Math.max(5, pr * 0.16);
+        ctx.globalAlpha = p.starAlpha * 0.56;
+        ctx.beginPath();
+        ctx.ellipse(px, py, pr * 2.15, pr * 0.46, -0.26, 0, Math.PI);
+        ctx.stroke();
+        ctx.restore();
+
         const auroraY = h * 0.22;
         const aGrad = ctx.createLinearGradient(0, auroraY - 80, 0, auroraY + 120);
         aGrad.addColorStop(0, 'rgba(127, 234, 224, 0)');
-        aGrad.addColorStop(0.42, 'rgba(127, 234, 224, 0.18)');
-        aGrad.addColorStop(0.75, 'rgba(196, 140, 248, 0.10)');
+        aGrad.addColorStop(0.42, 'rgba(127, 234, 224, 0.22)');
+        aGrad.addColorStop(0.75, 'rgba(196, 140, 248, 0.12)');
         aGrad.addColorStop(1, 'rgba(127, 234, 224, 0)');
         ctx.fillStyle = aGrad;
         ctx.globalAlpha = p.starAlpha;
@@ -281,19 +331,28 @@ export class Minimalist2DRenderer {
     ctx.fill();
     ctx.restore();
 
+    // Painterly backlit cumulus cloud banks with warm silver-lining rims
     ctx.save();
-    ctx.fillStyle = p.skyHorizon;
-    ctx.globalAlpha = 0.16;
-    for (let i = 0; i < 4; i++) {
-      const spanW = w * (0.24 + (i % 3) * 0.09);
-      const speed = 6 + i * 3;
+    for (let i = 0; i < 6; i++) {
+      const spanW = w * (0.20 + (i % 3) * 0.08);
+      const speed = 5 + i * 2.4;
       const cx =
-        ((w + spanW * 2) - ((state.time * speed + i * 340 + state.camera.x * 1.4) % (w + spanW * 2))) -
+        ((w + spanW * 2) - ((state.time * speed + i * 290 + state.camera.x * 1.8) % (w + spanW * 2))) -
         spanW;
-      const cy = h * (0.16 + i * 0.085);
-      const ch = 10 + (i % 2) * 8;
+      const cy = h * (0.14 + (i % 4) * 0.075);
+      const ch = 16 + (i % 3) * 11;
+
+      const cGrad = ctx.createLinearGradient(cx, cy - ch, cx, cy + ch * 0.7);
+      cGrad.addColorStop(0, p.celestialGlow);
+      cGrad.addColorStop(0.38, p.skyHorizon);
+      cGrad.addColorStop(1, p.skyMid);
+      ctx.fillStyle = cGrad;
+      ctx.globalAlpha = p.starAlpha > 0.45 ? 0.14 : 0.28;
+
       ctx.beginPath();
-      ctx.roundRect(cx, cy, spanW, ch, ch * 0.5);
+      ctx.ellipse(cx + spanW * 0.5, cy, spanW * 0.5, ch * 0.55, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + spanW * 0.3, cy - ch * 0.22, spanW * 0.26, ch * 0.62, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + spanW * 0.66, cy - ch * 0.18, spanW * 0.28, ch * 0.58, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -653,6 +712,28 @@ export class Minimalist2DRenderer {
         ctx.fillStyle = p.accentGlow;
         ctx.fillRect(sx - 3, sy - 7, 6, 14);
       }
+      ctx.restore();
+
+      // Wind-swaying meadow reeds / desert grasses along crest
+      const firstReed = Math.ceil(x0 / 1.8) * 1.8;
+      ctx.save();
+      ctx.strokeStyle = p.terrainCrest;
+      ctx.lineWidth = Math.max(1.3, m.ppm * 0.045);
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = 0.68;
+      ctx.beginPath();
+      for (let rx = firstReed; rx <= x1 - 0.5; rx += 1.8) {
+        const hash = Math.abs(Math.sin(rx * 12.9898) * 43758.5453) % 1;
+        if (hash < 0.42) continue;
+        const ry = sampleSpan(span, rx).y;
+        const sx = worldToScreenX(rx, state.camera, m);
+        const sy = worldToScreenY(ry, state.camera, m);
+        const hPx = (0.34 + (hash - 0.42) * 0.68) * m.ppm;
+        const sway = (Math.sin(state.time * 3.8 + rx * 0.9) * 0.16 + 0.14) * m.ppm;
+        ctx.moveTo(sx, sy + 1);
+        ctx.quadraticCurveTo(sx + sway * 0.4, sy - hPx * 0.55, sx + sway, sy - hPx);
+      }
+      ctx.stroke();
       ctx.restore();
 
       // Sunlit top crest stroke
@@ -1021,6 +1102,55 @@ export class Minimalist2DRenderer {
       return;
     }
 
+    if (s.kind === 'boulder') {
+      const cx = (x0 + x1) * 0.5;
+      const rad = Math.max(8, sw * 0.5);
+      const cy = baseY - rad;
+      const rot = s.rot ?? 0;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      // Warm menacing danger aura
+      const aura = ctx.createRadialGradient(0, 0, rad * 0.4, 0, 0, rad * 1.65);
+      aura.addColorStop(0, `${p.hazardGlow}66`);
+      aura.addColorStop(1, `${p.hazardGlow}00`);
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, rad * 1.65, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.rotate(rot);
+      // Faceted octagon stone boulder
+      ctx.beginPath();
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        const jitter = k % 2 === 0 ? 1.0 : 0.91;
+        const px = Math.cos(a) * rad * jitter;
+        const py = Math.sin(a) * rad * jitter;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = p.hazard;
+      ctx.fill();
+      ctx.strokeStyle = p.hazardGlow;
+      ctx.lineWidth = Math.max(1.8, rad * 0.09);
+      ctx.stroke();
+
+      // Carved glowing energy rune cross inside rolling boulder
+      ctx.strokeStyle = p.accentGlow;
+      ctx.lineWidth = Math.max(1.5, rad * 0.08);
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(-rad * 0.48, 0);
+      ctx.lineTo(rad * 0.48, 0);
+      ctx.moveTo(0, -rad * 0.48);
+      ctx.lineTo(0, rad * 0.48);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
     if (s.kind === 'hazard') {
       ctx.save();
       const spikes = [
@@ -1167,6 +1297,54 @@ export class Minimalist2DRenderer {
     ctx.restore();
   }
 
+  private drawAfterimages(
+    ctx: CanvasRenderingContext2D,
+    state: RunState,
+    p: WorldPalette,
+    m: ViewportMetrics
+  ): void {
+    const u = m.ppm;
+    ctx.save();
+    for (let i = 0; i < state.afterimages.length; i++) {
+      const a = state.afterimages[i];
+      if (!a.active || a.life <= 0) continue;
+      const t = a.life / a.maxLife;
+      const sx = worldToScreenX(a.x, state.camera, m);
+      const sy = worldToScreenY(a.y, state.camera, m);
+      ctx.save();
+      ctx.translate(sx, sy);
+      if (a.spinAngle > 0.01) {
+        ctx.translate(0, -u * 0.85);
+        ctx.rotate(-a.spinAngle);
+        ctx.translate(0, u * 0.85);
+      }
+      ctx.rotate(-a.leanAngle);
+      ctx.globalAlpha = t * 0.42;
+      ctx.fillStyle = state.overdrive ? p.accentGlow : p.accent;
+      if (a.sliding) {
+        ctx.beginPath();
+        ctx.moveTo(-u * 0.48, -u * 0.05);
+        ctx.lineTo(-u * 0.1, -u * 0.7);
+        ctx.lineTo(u * 0.36, -u * 0.5);
+        ctx.lineTo(u * 0.5, -u * 0.05);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(-u * 0.34, -u * 0.32);
+        ctx.quadraticCurveTo(-u * 0.2, -u * 1.15, 0, -u * 1.32);
+        ctx.quadraticCurveTo(u * 0.22, -u * 1.15, u * 0.3, -u * 0.38);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(u * 0.03, -u * 1.42, u * 0.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
   private drawHeroAura(
     ctx: CanvasRenderingContext2D,
     state: RunState,
@@ -1244,6 +1422,29 @@ export class Minimalist2DRenderer {
     const sy = worldToScreenY(r.y, state.camera, m);
     const u = m.ppm;
 
+    // Orbiting Aegis Flow Shield Ring (world-aligned around hero center)
+    if (r.hasShield && !state.isTitleDemo) {
+      ctx.save();
+      ctx.translate(sx, sy - u * 0.88);
+      const pulse = 1 + 0.05 * Math.sin(state.time * 4.5);
+      ctx.rotate(Math.sin(state.time * 2.2) * 0.22);
+      ctx.strokeStyle = p.accentGlow;
+      ctx.lineWidth = Math.max(1.8, u * 0.06);
+      ctx.globalAlpha = 0.68;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, u * 0.92 * pulse, u * 0.96 * pulse, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      // Orbiting shield crest diamond
+      const ox = Math.cos(state.time * 3.4) * u * 0.92 * pulse;
+      const oy = Math.sin(state.time * 3.4) * u * 0.96 * pulse;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.globalAlpha = 0.95;
+      ctx.beginPath();
+      ctx.arc(ox, oy, Math.max(2.5, u * 0.09), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     ctx.save();
     ctx.translate(sx, sy);
 
@@ -1257,7 +1458,7 @@ export class Minimalist2DRenderer {
     ctx.scale(r.squashX, r.squashY);
 
     if (r.dashing || state.overdrive) {
-      const len = r.dashing ? 2.4 : 1.6;
+      const len = r.dashing ? 2.6 : 1.7;
       const streak = ctx.createLinearGradient(-u * len, -u * 0.8, 0, -u * 0.8);
       streak.addColorStop(0, `${p.accentGlow}00`);
       streak.addColorStop(1, r.dashing ? `${p.accentGlow}CC` : `${p.accentGlow}66`);
@@ -1275,17 +1476,17 @@ export class Minimalist2DRenderer {
       ctx.fillStyle = p.heroBody;
       ctx.beginPath();
       ctx.moveTo(u * 0.28, -u * 1.25);
-      ctx.quadraticCurveTo(-u * 0.55, -u * 1.38, -u * 1.18, -u * 0.82);
+      ctx.quadraticCurveTo(-u * 0.55, -u * 1.38, -u * 1.22, -u * 0.82);
       ctx.quadraticCurveTo(-u * 0.45, -u * 0.58, u * 0.16, -u * 0.56);
       ctx.closePath();
       ctx.fill();
 
       ctx.strokeStyle = p.accentGlow;
       ctx.lineWidth = Math.max(1.8, u * 0.08);
-      ctx.globalAlpha = 0.9;
+      ctx.globalAlpha = 0.92;
       ctx.beginPath();
       ctx.moveTo(u * 0.26, -u * 1.24);
-      ctx.quadraticCurveTo(-u * 0.52, -u * 1.36, -u * 1.16, -u * 0.82);
+      ctx.quadraticCurveTo(-u * 0.52, -u * 1.36, -u * 1.2, -u * 0.82);
       ctx.stroke();
       ctx.restore();
     }
@@ -1293,58 +1494,129 @@ export class Minimalist2DRenderer {
     if (r.sliding) {
       ctx.fillStyle = p.heroBody;
       ctx.beginPath();
-      ctx.moveTo(-u * 0.52, -u * 0.04);
-      ctx.lineTo(-u * 0.12, -u * 0.72);
-      ctx.lineTo(u * 0.38, -u * 0.52);
-      ctx.lineTo(u * 0.54, -u * 0.04);
+      ctx.moveTo(-u * 0.54, -u * 0.04);
+      ctx.lineTo(-u * 0.12, -u * 0.74);
+      ctx.lineTo(u * 0.4, -u * 0.52);
+      ctx.lineTo(u * 0.56, -u * 0.04);
       ctx.closePath();
       ctx.fill();
 
       ctx.beginPath();
-      ctx.arc(u * 0.06, -u * 0.68, u * 0.2, 0, Math.PI * 2);
+      ctx.arc(u * 0.08, -u * 0.68, u * 0.21, 0, Math.PI * 2);
+      ctx.fill();
+      // Glowing visor eye
+      ctx.fillStyle = p.accentGlow;
+      ctx.beginPath();
+      ctx.arc(u * 0.19, -u * 0.7, Math.max(2, u * 0.055), 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
       return;
     }
 
-    const stride = r.grounded ? Math.sin(r.runPhase) : 0.45;
+    // 2-Segment Articulated Running Legs (thigh + knee + shin!)
     ctx.strokeStyle = p.heroBody;
-    ctx.lineWidth = Math.max(2.4, u * 0.13);
+    ctx.lineWidth = Math.max(2.6, u * 0.125);
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let leg = 0; leg < 2; leg++) {
+      const phase = r.grounded ? r.runPhase + leg * Math.PI : leg === 0 ? 0.55 : 3.5;
+      const hipX = 0;
+      const hipY = -u * 0.58;
+      const thighAngle = Math.sin(phase) * 0.68;
+      const kneeBend = Math.max(0, -Math.cos(phase)) * 0.95 + (r.grounded ? 0.12 : 0.42);
+      const kneeX = hipX + Math.sin(thighAngle) * u * 0.31;
+      const kneeY = hipY + Math.cos(thighAngle) * u * 0.31;
+      const footX = kneeX + Math.sin(thighAngle - kneeBend) * u * 0.29;
+      const footY = Math.min(-u * 0.02, kneeY + Math.cos(thighAngle - kneeBend) * u * 0.29);
 
-    ctx.beginPath();
-    ctx.moveTo(0, -u * 0.55);
-    ctx.lineTo(stride * u * 0.34, -u * 0.04);
-    ctx.moveTo(0, -u * 0.55);
-    ctx.lineTo(-stride * u * 0.34, -u * 0.04);
-    ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(hipX, hipY);
+      ctx.lineTo(kneeX, kneeY);
+      ctx.lineTo(footX, footY);
+      ctx.stroke();
+    }
 
+    // Layered Traveler Cloak with embroidered luminous hem
+    const hemWave = Math.sin(state.time * 12) * u * 0.04;
     ctx.fillStyle = p.heroBody;
     ctx.beginPath();
-    ctx.moveTo(-u * 0.36, -u * 0.36);
-    ctx.quadraticCurveTo(-u * 0.22, -u * 1.18, 0, -u * 1.32);
-    ctx.quadraticCurveTo(u * 0.24, -u * 1.18, u * 0.32, -u * 0.42);
-    ctx.quadraticCurveTo(0, -u * 0.32, -u * 0.36, -u * 0.36);
+    ctx.moveTo(-u * 0.38, -u * 0.34 + hemWave);
+    ctx.quadraticCurveTo(-u * 0.24, -u * 1.18, 0, -u * 1.34);
+    ctx.quadraticCurveTo(u * 0.26, -u * 1.18, u * 0.34, -u * 0.40 - hemWave);
+    ctx.quadraticCurveTo(0, -u * 0.30, -u * 0.38, -u * 0.34 + hemWave);
     ctx.closePath();
     ctx.fill();
 
+    // Embroidered luminous cloak hem
+    const trimColor = lerpHex(p.scarfBase, p.accentGlow, state.overdrive ? 1.0 : state.flow);
+    ctx.strokeStyle = trimColor;
+    ctx.lineWidth = Math.max(1.6, u * 0.065);
     ctx.beginPath();
-    ctx.arc(u * 0.03, -u * 1.42, u * 0.21, 0, Math.PI * 2);
+    ctx.moveTo(-u * 0.36, -u * 0.36 + hemWave);
+    ctx.quadraticCurveTo(0, -u * 0.32, u * 0.32, -u * 0.42 - hemWave);
+    ctx.stroke();
+
+    // Hooded head + trailing hood crest
+    ctx.fillStyle = p.heroBody;
+    ctx.beginPath();
+    ctx.arc(u * 0.03, -u * 1.44, u * 0.22, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
-    ctx.moveTo(-u * 0.06, -u * 1.56);
-    ctx.lineTo(-u * 0.26, -u * 1.44);
+    ctx.moveTo(-u * 0.06, -u * 1.60);
+    ctx.lineTo(-u * 0.30, -u * 1.45);
     ctx.lineTo(u * 0.04, -u * 1.28);
     ctx.closePath();
     ctx.fill();
 
-    ctx.strokeStyle = lerpHex(p.scarfBase, p.accentGlow, state.overdrive ? 1.0 : state.flow);
-    ctx.lineWidth = Math.max(1.5, u * 0.075);
+    // Expressive glowing forward visor eye
+    ctx.fillStyle = p.accentGlow;
     ctx.beginPath();
-    ctx.moveTo(-u * 0.16, -u * 1.18);
-    ctx.quadraticCurveTo(u * 0.04, -u * 1.1, u * 0.22, -u * 1.18);
+    ctx.ellipse(u * 0.16, -u * 1.45, Math.max(2.2, u * 0.065), Math.max(1.5, u * 0.042), -0.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Luminous scarf collar band
+    ctx.strokeStyle = trimColor;
+    ctx.lineWidth = Math.max(1.8, u * 0.08);
+    ctx.beginPath();
+    ctx.moveTo(-u * 0.17, -u * 1.19);
+    ctx.quadraticCurveTo(u * 0.04, -u * 1.11, u * 0.23, -u * 1.19);
     ctx.stroke();
 
+    ctx.restore();
+  }
+
+  private drawSpeedLines(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    state: RunState,
+    p: WorldPalette
+  ): void {
+    const intensity = Math.max(
+      state.overdrive ? 0.55 : 0,
+      state.runner.dashing ? 0.72 : 0,
+      Math.max(0, (state.runner.vx - 19.5) / 14) * 0.48
+    );
+    if (intensity <= 0.04) return;
+
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const maxR = Math.hypot(cx, cy);
+    ctx.save();
+    ctx.strokeStyle = p.accentGlow;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2 + Math.sin(state.time * 16 + i) * 0.04;
+      const pulse = 0.5 + 0.5 * Math.sin(state.time * 24 + i * 2.3);
+      const r0 = maxR * (0.70 + pulse * 0.12);
+      const r1 = maxR * 1.08;
+      ctx.globalAlpha = intensity * (0.14 + pulse * 0.22);
+      ctx.lineWidth = 1.4 + pulse * 1.4;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+      ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 

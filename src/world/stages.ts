@@ -201,6 +201,21 @@ class StageBuilder {
     return this;
   }
 
+  boulder(x: number, vx = -5.4): this {
+    const y = this.groundY(x + 0.9);
+    this.structures.push({
+      id: this.alloc(),
+      kind: 'boulder',
+      x,
+      y,
+      width: 1.85,
+      height: 1.85,
+      vx,
+      rot: 0,
+    });
+    return this;
+  }
+
   ringChain(x0: number, y0: number, count = 3, spacing = 7.5, arcPeak = 2.0): this {
     for (let i = 0; i < count; i++) {
       const t = count === 1 ? 0.5 : i / (count - 1);
@@ -384,32 +399,37 @@ function buildDunes1(): StageDefinition {
       [58, 0],
     ]);
 
-  // Rhythmic placements teaching Jump, Lotus Vault, Harmonic Rings, Slide, Light Dash & Light Gate
-  b.shardArc(22, 34, 1.1, 1.1, 0.4, 4)
-    .bounce(36)
-    .ringChain(44, 3.8, 3, 7.2, 2.0)
+  // Rhythmic placements teaching Jump, Lotus Vault, Harmonic Rings, Slide, Rolling Boulders & Light Dash
+  b.shardArc(18, 28, 1.1, 1.1, 0.5, 4)
+    .bounce(30)
+    .ringChain(38, 4.6, 3, 7.2, 2.0)
     .arch(74, 8.5)
     .shardArc(75, 81.5, 0.55, 0.55, 0, 4)
-    .hazard(104, 1.8)
-    .shardArc(101, 109, 1.0, 1.0, 2.3, 5)
+    .boulder(102, -5.2)
+    .hazard(116, 1.8)
+    .shardArc(100, 114, 1.2, 1.2, 2.4, 5)
     // First chasm leap + Light Gate welcome
     .gate(138.5, 0, -2.2)
     .shardArcAbs(134, 146, -2.4, -2.2, 2.4, 5)
-    // Second span: downhill dive + crystal barrier
+    // Second span: downhill dive + crystal barrier + lotus launch + boulder
     .barrier(164)
+    .bounce(174)
     .platform(182, 2.9, 14)
     .shardArcAbs(184, 194, b.groundY(189) + 4.4, b.groundY(189) + 4.4, 0.5, 5)
     .hazard(188, 2.0)
     .arch(216, 9.0)
     .shardArc(217, 224, 3.3, 3.3, 0.5, 4)
+    .boulder(244, -5.6)
     // Second chasm with Light Gate
     .gate(266.5, 0, -5.2)
     .shardArcAbs(261, 274, -5.6, -5.0, 2.3, 5)
-    // Third span: sweeping downhill + dual arches
-    .barrier(308)
+    // Third span: sweeping downhill + rings + boulder + dual arches
+    .barrier(304)
+    .bounce(318)
+    .ringChain(326, b.groundY(332) + 4.2, 3, 7.5, 1.8)
     .shardArc(332, 356, 1.0, 1.0, 0.5, 5)
     .arch(366, 8.5)
-    .hazard(394, 2.0)
+    .boulder(392, -5.4)
     // Final chasm + Sanctum ascent
     .gate(424.5, 0, -7.8)
     .shardArcAbs(419, 432, -8.4, -7.8, 2.4, 5)
@@ -453,7 +473,7 @@ function buildDunes2(): StageDefinition {
     .barrier(62)
     .arch(82, 9.0)
     .shardArc(83, 90, 0.55, 0.55, 0, 4)
-    .hazard(112, 2.0)
+    .boulder(110, -5.8)
     .bridge(131.5, 9.5, -8.8)
     .gate(135.5, 0, -6.2)
     .shardArcAbs(130, 143, -6.8, -6.4, 2.6, 5)
@@ -464,15 +484,18 @@ function buildDunes2(): StageDefinition {
     .hazard(186, 2.2)
     .shardArc(182, 193, 4.4, 4.4, 0.6, 5)
     .arch(216, 9.5)
-    .barrier(244)
+    .boulder(236, -5.6)
+    .barrier(248)
     // Chasm 2
     .gate(267.5, 0, -13.0)
     .shardArcAbs(262, 275, -13.8, -12.6, 2.5, 5)
-    // Span 3: fast desert descent
-    .hazard(298, 2.0)
+    // Span 3: fast desert descent with Lotus Vault + Ring Chain
+    .bounce(292)
+    .ringChain(300, b.groundY(306) + 4.4, 3, 7.2, 1.8)
     .arch(320, 8.8)
     .barrier(344)
     .platform(358, 2.9, 14)
+    .boulder(378, -5.8)
     .shardArc(360, 370, 4.4, 4.4, 0.5, 5)
     // Final chasm & sprint to Sanctum
     .gate(405.5, 0, -17.6)
@@ -514,9 +537,11 @@ function buildDunes3(): StageDefinition {
       [64, 0],
     ]);
 
-  b.barrier(44)
+  b.bounce(28)
+    .ringChain(36, 3.6, 2, 7.0, 1.6)
+    .barrier(52)
     .arch(68, 9.0)
-    .hazard(92, 2.0)
+    .boulder(92, -6.0)
     .gate(106, 0, -2.6)
     .shardArcAbs(100, 113, -3.4, -2.2, 2.5, 5)
     // Sky-bridge island
@@ -532,13 +557,13 @@ function buildDunes3(): StageDefinition {
     .arch(216, 9.0)
     .arch(234, 9.0)
     .shardArc(218, 241, 3.4, 3.4, 0.5, 6)
-    .hazard(262, 2.0)
+    .boulder(260, -6.0)
     .gate(280, 0, -7.8)
     .shardArcAbs(274, 287, -8.4, -7.0, 2.5, 5)
     // Fourth span
     .platform(304, 2.9, 15)
     .barrier(328)
-    .hazard(346, 2.0)
+    .boulder(346, -6.2)
     .arch(362, 8.5)
     .gate(390, 0, -9.8)
     .shardArcAbs(384, 397, -10.4, -9.8, 2.6, 5)
@@ -586,7 +611,7 @@ function buildSanctum1(): StageDefinition {
     .ribbon(69.5, 2.2, 19.0, 2.4, true)
     // Span 2: Marble arches & viaduct
     .arch(106, 8.8)
-    .hazard(128, 2.0)
+    .boulder(128, -5.6)
     .platform(142, 2.9, 14)
     .shardArc(144, 154, 4.4, 4.4, 0.4, 4)
     // Ribbon 2 across grand chasm + mid-air Light Gate
@@ -595,11 +620,13 @@ function buildSanctum1(): StageDefinition {
     // Span 3: dual-route viaduct
     .barrier(218)
     .arch(236, 9.0)
+    .bounce(254)
     .platform(262, 3.0, 15)
     .hazard(269, 2.0)
     // Ribbon 3 soaring into final terrace
     .ribbon(291.5, 2.8, 20.5, 3.5, true)
     .barrier(332)
+    .boulder(348, -5.6)
     .arch(354, 9.0)
     .shardArc(376, 396, 1.3, 1.3, 1.6, 5);
 
@@ -639,7 +666,7 @@ function buildSanctum2(): StageDefinition {
     .barrier(58)
     .ribbon(71.0, 2.2, 21.0, 3.2, true)
     .platform(102, 2.9, 14)
-    .hazard(108, 2.0)
+    .boulder(116, -5.8)
     .gate(132, 0, 2.6)
     .bridge(146.0, 10.5, -0.6)
     .ribbon(143.0, 1.8, 22.0, 1.2, true)
@@ -649,7 +676,7 @@ function buildSanctum2(): StageDefinition {
     .platform(206, 3.0, 16)
     .barrier(214)
     .shardArc(208, 220, 4.5, 4.5, 0.5, 5)
-    .hazard(236, 2.0)
+    .boulder(236, -6.0)
     // Elevated Ribbon ascent
     .ribbon(253.5, 3.6, 21.5, 4.8, true)
     .gate(264, 0, 4.6)
@@ -694,7 +721,7 @@ function buildSanctum3(): StageDefinition {
     .platform(46, 2.8, 12)
     .ribbon(63.0, 2.4, 22.0, 3.6, true)
     .gate(74, 0, 3.4)
-    .hazard(94, 2.0)
+    .boulder(94, -6.2)
     // Chained double ribbon over twin marble sky-chasms
     .ribbon(105.5, 4.4, 23.0, 3.4, true)
     .arch(144, 9.0)
@@ -704,7 +731,7 @@ function buildSanctum3(): StageDefinition {
     .ribbon(190.5, 4.2, 21.0, 5.4, true)
     .gate(201, 0, 5.0)
     .arch(228, 8.8)
-    .hazard(250, 2.0)
+    .boulder(250, -6.4)
     .ribbon(266.0, 3.8, 22.5, 4.4, true)
     .barrier(308)
     .platform(322, 2.9, 14)
@@ -747,6 +774,7 @@ function buildObservatory1(): StageDefinition {
     .platform(63, 4.4, 16)
     .shardArc(65, 77, 5.8, 5.8, 0.5, 5)
     .hazard(70, 2.0)
+    .boulder(92, -5.8)
     .updraft(108, 6.0, 14.5, -1.0)
     .gate(112, 0, 3.6)
     .shardArcAbs(106, 120, 2.6, 4.2, 2.4, 5)
@@ -760,7 +788,7 @@ function buildObservatory1(): StageDefinition {
     // Chasm 2 + Ribbon assist
     .ribbon(216.0, 4.6, 17.5, 3.8, true)
     // Span 3: Starlit ascent
-    .hazard(256, 2.0)
+    .boulder(256, -6.0)
     .monolith(276, 5.0)
     .platform(286, 4.6, 16)
     .shardArc(288, 300, 6.0, 6.0, 0.5, 5)
@@ -813,7 +841,7 @@ function buildObservatory2(): StageDefinition {
     .ribbon(147.0, 5.0, 21.0, 4.2, true)
     .barrier(186)
     .platform(198, 3.0, 14)
-    .hazard(204, 2.0)
+    .boulder(204, -6.2)
     .monolith(220, 5.2)
     .gate(232, 0, 7.2)
     .shardArcAbs(224, 242, 6.4, 6.6, 2.2, 6)
@@ -854,13 +882,13 @@ function buildObservatory3(): StageDefinition {
       [66, 0],
     ]);
 
-  // Grand culmination weaving every verb: Dive, Dash, Arch, Ribbon, Monolith, Light Gate!
+  // Grand culmination weaving every verb: Dive, Dash, Arch, Ribbon, Monolith, Rolling Boulder, Light Gate!
   b.barrier(42)
     .arch(60, 8.8)
     .monolith(72, 5.0)
     .ribbon(73.5, 2.2, 21.0, 3.8, true)
     .gate(84, 0, 3.8)
-    .hazard(108, 2.0)
+    .boulder(108, -6.5)
     .platform(120, 3.0, 14)
     .barrier(138)
     .ribbon(149.0, 3.6, 22.0, 4.4, true)
@@ -872,6 +900,7 @@ function buildObservatory3(): StageDefinition {
     .ribbon(233.5, 5.2, 22.5, 6.2, true)
     .gate(245, 0, 6.4)
     .barrier(274)
+    .boulder(286, -6.6)
     .arch(292, 9.0)
     .monolith(314, 5.2)
     .ribbon(318.0, 8.0, 21.0, 9.0, true)

@@ -70,7 +70,18 @@ export const RunSummary: React.FC<RunSummaryProps> = ({
 
         {/* Quiet Metrics Row */}
         {!isPaused && (
-          <div className="mb-7 flex items-center justify-center gap-8 text-xs">
+          <div className="mb-7 flex items-center justify-center gap-6 text-xs">
+            <div className="flex flex-col items-center">
+              <span className="text-[10px] uppercase tracking-[0.22em] text-[#FBF7F0]/55">
+                Score
+              </span>
+              <span className="mt-1 text-lg font-light tracking-[0.08em] text-[#FFE08A] tabular-nums">
+                {hud.score.toLocaleString()}
+              </span>
+            </div>
+
+            <div className="h-7 w-px bg-white/15" />
+
             <div className="flex flex-col items-center">
               <span className="text-[10px] uppercase tracking-[0.22em] text-[#FBF7F0]/55">
                 {hud.mode === 'endless' ? 'Distance' : 'Progress'}

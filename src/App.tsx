@@ -292,8 +292,9 @@ export function App(): React.ReactElement {
         acc -= FIXED_DT;
       }
 
-      // Process soundscape events & subtle flow/overdrive orchestra
+      // Process soundscape events & 124 BPM dynamic groove
       if (soundRef.current) {
+        soundRef.current.setPlaying(state.phase === 'playing' && !state.isTitleDemo);
         soundRef.current.setFlow(state.flow, state.overdrive);
         soundRef.current.processEvents(state.events);
       } else {
@@ -337,19 +338,36 @@ export function App(): React.ReactElement {
           const vw = window.innerWidth || 1280;
           const vh = window.innerHeight || 720;
           const metrics = getViewportMetrics(state.camera, vw, vh);
-          const nextWhispers: ProjectedWhisper[] = [];
+          const rawWhispers: Array<ProjectedWhisper & { age: number }> = [];
           for (let i = 0; i < state.whispers.length; i++) {
             const w = state.whispers[i];
             if (!w.active) continue;
             const t = w.life / w.maxLife;
             const sx = worldToScreenX(w.x, state.camera, metrics);
             const sy = worldToScreenY(w.y, state.camera, metrics);
-            nextWhispers.push({
+            rawWhispers.push({
               id: i,
               text: w.text,
-              xPct: Math.max(12, Math.min(88, (sx / vw) * 100)),
-              yPct: Math.max(14, Math.min(82, (sy / vh) * 100)),
+              xPct: Math.max(22, Math.min(82, (sx / vw) * 100)),
+              yPct: Math.max(22, Math.min(72, (sy / vh) * 100)),
               alpha: Math.min(1, t * 2.2) * Math.min(1, (1 - t) * 6 + 0.2),
+              age: w.maxLife - w.life,
+            });
+          }
+          // Keep at most the 2 freshest whispers and stagger vertically so callouts never overlap
+          rawWhispers.sort((a, b) => a.age - b.age);
+          const nextWhispers: ProjectedWhisper[] = [];
+          for (let i = 0; i < Math.min(2, rawWhispers.length); i++) {
+            const cur = rawWhispers[i];
+            if (i === 1 && Math.abs(cur.yPct - nextWhispers[0].yPct) < 7.5) {
+              cur.yPct = Math.max(20, nextWhispers[0].yPct - 8.5);
+            }
+            nextWhispers.push({
+              id: cur.id,
+              text: cur.text,
+              xPct: cur.xPct,
+              yPct: cur.yPct,
+              alpha: cur.alpha,
             });
           }
           setWhispers(nextWhispers);

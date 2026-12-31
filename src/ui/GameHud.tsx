@@ -61,7 +61,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* Whisper-Quiet Top Bar */}
       <div className="flex items-start justify-between gap-4">
-        {/* Top-Left: Stage Progress / Endless Distance + Luminous Flow Thread */}
+        {/* Top-Left: Stage Progress / Endless Distance + Luminous Flow Thread + Active Combo */}
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center gap-2.5">
             <span
@@ -74,6 +74,12 @@ export const GameHud: React.FC<GameHudProps> = ({
               }`}
               title={hud.overdrive ? 'Solar Overdrive active' : 'Light Dash ready'}
             />
+            {hud.hasShield && (
+              <span
+                className="inline-block h-2.5 w-2.5 rounded-full border border-[#FFE08A] bg-[#FFE08A]/25 shadow-[0_0_10px_rgba(255,224,138,0.85)]"
+                title="Aegis Flow Shield active"
+              />
+            )}
             <span className="text-[11px] font-medium uppercase tracking-[0.24em] text-[#FBF7F0]/90 drop-shadow-sm">
               {hud.stageName}
             </span>
@@ -113,10 +119,25 @@ export const GameHud: React.FC<GameHudProps> = ({
               style={{ width: `${flowPct}%` }}
             />
           </div>
+
+          {/* Live Trick Combo Chain */}
+          {hud.comboPoints > 0 && (
+            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium tracking-[0.16em] text-[#FFE08A] drop-shadow-[0_1px_10px_rgba(255,224,138,0.75)] tabular-nums">
+              <span>+{hud.comboPoints.toLocaleString()}</span>
+              <span className="rounded-full bg-[#FFE08A]/20 px-1.5 py-0.5 text-[10px] font-semibold">
+                ×{hud.comboMultiplier}
+              </span>
+            </div>
+          )}
         </div>
 
-        {/* Top-Right: Shards + Live 2D/3D Toggle + Mute + Pause */}
+        {/* Top-Right: Score + Shards + Live 2D/3D Toggle + Mute + Pause */}
         <div className="pointer-events-auto flex items-center gap-2">
+          <div className="glass-pill hidden items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium text-[#FBF7F0] tabular-nums sm:flex">
+            <span className="text-[9px] uppercase tracking-[0.2em] text-[#FBF7F0]/55">Score</span>
+            <span>{hud.score.toLocaleString()}</span>
+          </div>
+
           <div className="glass-pill flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-medium text-[#FBF7F0] tabular-nums">
             <span className="inline-block h-2 w-2 rotate-45 bg-[#FFE08A]" />
             <span>{hud.shardsCollected}</span>

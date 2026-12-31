@@ -140,35 +140,47 @@ export function appendEndlessChunk(state: RunState, calmDemo: boolean): void {
     return;
   }
 
-  // Choose from 7 exhilarating sculptural set-pieces for Endless Horizon
-  const pattern = Math.abs(chunkIndex) % 7;
+  // Choose from 8 exhilarating sculptural set-pieces for Endless Horizon
+  const pattern = Math.abs(chunkIndex) % 8;
 
   if (pattern === 0) {
-    // 1. Downhill Dune Dive + Crystal Barrier + Light Gate
+    // 1. Downhill Dune Dive + Rolling Boulder + Crystal Barrier + Light Gate
     const len = 68;
     const knots: TerrainKnot[] = [
       { x: startX, y: startY },
-      { x: startX + 14, y: startY + 1.8 },
-      { x: startX + 36, y: startY - 4.2 },
-      { x: startX + 52, y: startY - 3.6 },
+      { x: startX + 14, y: startY + 2.2 },
+      { x: startX + 36, y: startY - 4.8 },
+      { x: startX + 52, y: startY - 3.8 },
       { x: startX + len, y: startY - 2.0 },
     ];
     const span = createTerrainSpan(allocId(), knots);
     state.spans.push(span);
 
-    const bX = startX + 26;
+    const bX = startX + 24;
     const bY = sampleSpan(span, bX).y;
     newStructures.push({
       id: allocId(),
       kind: 'barrier',
       x: bX,
       y: bY,
-      width: 1.1,
+      width: 1.15,
       height: 2.4,
     });
 
-    const gX = startX + 46;
-    const gY = sampleSpan(span, gX).y + 2.6;
+    const boulderX = startX + 46;
+    newStructures.push({
+      id: allocId(),
+      kind: 'boulder',
+      x: boulderX,
+      y: sampleSpan(span, boulderX).y,
+      width: 1.85,
+      height: 1.85,
+      vx: -5.4,
+      rot: 0,
+    });
+
+    const gX = startX + 44;
+    const gY = sampleSpan(span, gX).y + 2.8;
     newStructures.push({
       id: allocId(),
       kind: 'gate',
@@ -177,7 +189,7 @@ export function appendEndlessChunk(state: RunState, calmDemo: boolean): void {
       width: 1.4,
       height: 3.4,
     });
-    addShardArc(newShards, allocId, startX + 16, startX + 34, startY + 2.8, startY - 2.8, 1.2, 6);
+    addShardArc(newShards, allocId, startX + 15, startX + 34, startY + 3.0, startY - 2.8, 1.4, 6);
 
     state.endlessCursorX = startX + len;
     state.endlessCursorY = knots[knots.length - 1].y;
@@ -399,7 +411,7 @@ export function appendEndlessChunk(state: RunState, calmDemo: boolean): void {
 
     state.endlessCursorX = landX + 28;
     state.endlessCursorY = landY - 1.4;
-  } else {
+  } else if (pattern === 6) {
     // 7. Resonance Lotus Sky-Vault + 3-Ring Harmonic Aerial Chain!
     const spanA = createTerrainSpan(allocId(), [
       { x: startX, y: startY },
@@ -449,6 +461,69 @@ export function appendEndlessChunk(state: RunState, calmDemo: boolean): void {
 
     state.endlessCursorX = landX + 26;
     state.endlessCursorY = landY - 0.8;
+  } else {
+    // 8. Rolling Canyon Boulder Avalanche + Lotus Sky-Launch + Ribbon Grind!
+    const len = 72;
+    const knots: TerrainKnot[] = [
+      { x: startX, y: startY },
+      { x: startX + 22, y: startY - 3.6 },
+      { x: startX + 44, y: startY - 5.2 },
+      { x: startX + len, y: startY - 2.6 },
+    ];
+    const span = createTerrainSpan(allocId(), knots);
+    state.spans.push(span);
+
+    const b1X = startX + 24;
+    newStructures.push({
+      id: allocId(),
+      kind: 'boulder',
+      x: b1X,
+      y: sampleSpan(span, b1X).y,
+      width: 1.85,
+      height: 1.85,
+      vx: -5.8,
+      rot: 0,
+    });
+
+    const padX = startX + 34;
+    const padY = sampleSpan(span, padX + 1.2).y;
+    newStructures.push({
+      id: allocId(),
+      kind: 'bounce',
+      x: padX,
+      y: padY,
+      width: 2.6,
+      height: 0.55,
+    });
+
+    const b2X = startX + 52;
+    newStructures.push({
+      id: allocId(),
+      kind: 'boulder',
+      x: b2X,
+      y: sampleSpan(span, b2X).y,
+      width: 1.85,
+      height: 1.85,
+      vx: -6.2,
+      rot: 0,
+    });
+
+    for (let k = 0; k < 2; k++) {
+      const rx = startX + 44 + k * 9.5;
+      newStructures.push({
+        id: allocId(),
+        kind: 'ring',
+        x: rx,
+        y: padY + 4.4 + k * 0.6,
+        width: 1.5,
+        height: 2.8,
+      });
+    }
+    addShardArc(newShards, allocId, startX + 14, startX + 32, startY - 0.8, padY + 2.4, 2.0, 5);
+    addShardArc(newShards, allocId, startX + 42, startX + 64, padY + 5.2, startY - 0.8, 1.8, 6);
+
+    state.endlessCursorX = startX + len;
+    state.endlessCursorY = knots[knots.length - 1].y;
   }
 
   state.structures.push(...newStructures);

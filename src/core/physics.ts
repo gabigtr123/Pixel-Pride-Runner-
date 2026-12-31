@@ -4,6 +4,7 @@ import type {
   CalligraphicWhisper,
   GameMode,
   GhostSample,
+  HeroAfterimage,
   HudSnapshot,
   InputState,
   RunState,
@@ -22,20 +23,21 @@ export const RUNNER_HALF_W = 0.28;
 export const RUNNER_STAND_H = 1.62;
 export const RUNNER_SLIDE_H = 0.78;
 
-const GRAVITY = -38.0;
-const APEX_GRAVITY = -22.5;
-const GLIDE_MAX_FALL = -2.65;
-const JUMP_VY = 15.0;
-const DOUBLE_JUMP_VY = 13.6;
-const DIVE_VY = -25.0;
-const DASH_DURATION = 0.21;
-const DASH_COOLDOWN = 0.88;
-const DASH_SPEED_BONUS = 13.5;
-const COYOTE_TIME = 0.12;
-const JUMP_BUFFER_TIME = 0.13;
-const DASH_BUFFER_TIME = 0.11;
+const GRAVITY = -41.0;
+const APEX_GRAVITY = -23.0;
+const GLIDE_MAX_FALL = -2.6;
+const JUMP_VY = 16.0;
+const DOUBLE_JUMP_VY = 14.5;
+const DIVE_VY = -28.0;
+const DASH_DURATION = 0.22;
+const DASH_COOLDOWN = 0.80;
+const DASH_SPEED_BONUS = 15.5;
+const COYOTE_TIME = 0.13;
+const JUMP_BUFFER_TIME = 0.14;
+const DASH_BUFFER_TIME = 0.12;
 const BRIDGE_GRACE_TIME = 0.44;
-const PARTICLE_POOL_SIZE = 220;
+const PARTICLE_POOL_SIZE = 260;
+const AFTERIMAGE_POOL_SIZE = 10;
 const BIRD_POOL_SIZE = 18;
 const WHISPER_POOL_SIZE = 6;
 const SHOOTING_STAR_POOL_SIZE = 4;
@@ -59,16 +61,34 @@ function createParticlePool(): AmbientParticle[] {
   return pool;
 }
 
+function createAfterimagePool(): HeroAfterimage[] {
+  const pool: HeroAfterimage[] = [];
+  for (let i = 0; i < AFTERIMAGE_POOL_SIZE; i++) {
+    pool.push({
+      active: false,
+      x: 0,
+      y: 0,
+      leanAngle: 0,
+      spinAngle: 0,
+      sliding: false,
+      gliding: false,
+      life: 0,
+      maxLife: 0.28,
+    });
+  }
+  return pool;
+}
+
 function createBirdPool(startX: number, startY: number): AmbientBird[] {
   const pool: AmbientBird[] = [];
   for (let i = 0; i < BIRD_POOL_SIZE; i++) {
     const initial = i < 7;
     pool.push({
       active: initial,
-      x: startX + 10 + i * 6.8,
-      y: startY + 5.8 + (i % 4) * 1.35,
+      x: startX + 10 + i * 6.4,
+      y: startY + 4.8 + (i % 4) * 1.15,
       z: -4.8 - (i % 5) * 1.8,
-      vx: 4.5 + (i % 3) * 1.3,
+      vx: 4.8 + (i % 3) * 1.3,
       vy: 0.15,
       wingPhase: i * 1.1,
       scale: 0.28 + (i % 3) * 0.06,
@@ -80,7 +100,7 @@ function createBirdPool(startX: number, startY: number): AmbientBird[] {
 function createWhisperPool(): CalligraphicWhisper[] {
   const pool: CalligraphicWhisper[] = [];
   for (let i = 0; i < WHISPER_POOL_SIZE; i++) {
-    pool.push({ active: false, text: '', x: 0, y: 0, life: 0, maxLife: 1.1 });
+    pool.push({ active: false, text: '', x: 0, y: 0, life: 0, maxLife: 1.15 });
   }
   return pool;
 }
@@ -93,6 +113,21 @@ function createShootingStarPool(): ShootingStar[] {
   return pool;
 }
 
+export function spawnAfterimage(state: RunState): void {
+  const r = state.runner;
+  const g = state.afterimages[state.afterimageCursor];
+  state.afterimageCursor = (state.afterimageCursor + 1) % state.afterimages.length;
+  g.active = true;
+  g.x = r.x;
+  g.y = r.y;
+  g.leanAngle = r.leanAngle;
+  g.spinAngle = r.spinAngle;
+  g.sliding = r.sliding;
+  g.gliding = r.gliding;
+  g.life = 0.26;
+  g.maxLife = 0.26;
+}
+
 export function spawnWhisper(state: RunState, text: string, x: number, y: number): void {
   if (state.isTitleDemo) return;
   const w = state.whispers[state.whisperCursor];
@@ -101,8 +136,8 @@ export function spawnWhisper(state: RunState, text: string, x: number, y: number
   w.text = text;
   w.x = x;
   w.y = y;
-  w.life = 1.15;
-  w.maxLife = 1.15;
+  w.life = 1.2;
+  w.maxLife = 1.2;
 }
 
 export function spawnBirdFlock(state: RunState, originX: number, originY: number, count = 5): void {
@@ -113,7 +148,7 @@ export function spawnBirdFlock(state: RunState, originX: number, originY: number
     b.x = originX + (i - count * 0.5) * 1.1;
     b.y = originY + 1.4 + (i % 3) * 0.7;
     b.z = -3.4 - (i % 4) * 1.4;
-    b.vx = state.runner.vx * 0.62 + 3.8 + i * 0.85;
+    b.vx = state.runner.vx * 0.62 + 4.2 + i * 0.85;
     b.vy = 2.8 + (i % 2) * 1.2;
     b.wingPhase = i * 0.9;
     b.scale = 0.27 + (i % 3) * 0.06;
@@ -202,12 +237,16 @@ export function createStageRun(
     collapsed: false,
     fallOffset: 0,
     ripple: 0,
+    vx: s.kind === 'boulder' ? -(s.vx ?? 5.5) : 0,
+    rot: 0,
   }));
   const shards = stage.shards.map((s) => ({
     ...s,
     collected: false,
     collectAnim: 0,
   }));
+
+  const fasterBase = stage.baseSpeed + 2.6;
 
   return {
     mode: 'stage',
@@ -217,10 +256,14 @@ export function createStageRun(
     stageName: stage.name,
     stageSubtitle: stage.subtitle,
     stageLength: stage.length,
-    baseSpeed: stage.baseSpeed,
+    baseSpeed: fasterBase,
     zenMode: false,
     time: 0,
     distance: 0,
+    score: 0,
+    comboPoints: 0,
+    comboMultiplier: 0,
+    comboTimer: 0,
     shardsCollected: 0,
     totalShards: shards.length,
     shardGoal: stage.shardGoal,
@@ -231,8 +274,8 @@ export function createStageRun(
     trickCombo: 0,
     trickComboTimer: 0,
     somersaultsLanded: 0,
-    flow: 0.16,
-    peakFlow: 0.16,
+    flow: 0.22,
+    peakFlow: 0.22,
     overdrive: false,
     overdriveTimer: 0,
     skyCycle: WORLD_PALETTES[stage.worldId].defaultSkyCycle,
@@ -241,7 +284,7 @@ export function createStageRun(
     runner: {
       x: startX,
       y: startY,
-      vx: stage.baseSpeed,
+      vx: fasterBase,
       vy: 0,
       grounded: true,
       groundSlope: startTerrain.slope,
@@ -269,6 +312,8 @@ export function createStageRun(
       invulnTimer: 0,
       wallKickTimer: 0,
       zenRescueTimer: 0,
+      hasShield: true, // Start every stage with a gleaming Aegis Flow Shield!
+      afterimageTimer: 0,
     },
     scarf: createScarf(startX, startY + 1.18),
     camera: createCamera(startX, startY),
@@ -278,6 +323,8 @@ export function createStageRun(
     landmarks: stage.landmarks,
     particles: createParticlePool(),
     particleCursor: 0,
+    afterimages: createAfterimagePool(),
+    afterimageCursor: 0,
     birds: createBirdPool(startX, startY),
     birdCursor: 7,
     shootingStars: createShootingStarPool(),
@@ -305,8 +352,10 @@ export function createEndlessRun(
   const introSpan = createTerrainSpan(1, [
     { x: -24, y: 0 },
     { x: 18, y: 0 },
-    { x: 42, y: -1.4 },
+    { x: 42, y: -1.6 },
   ]);
+
+  const speed = isTitleDemo ? 15.2 : 18.0;
 
   const state: RunState = {
     mode: 'endless' as GameMode,
@@ -324,10 +373,14 @@ export function createEndlessRun(
         ? 'Infinite serene glide'
         : 'Dawn to Starlight',
     stageLength: 0,
-    baseSpeed: isTitleDemo ? 13.8 : 15.2,
+    baseSpeed: speed,
     zenMode: !isTitleDemo && zenMode,
     time: 0,
     distance: 0,
+    score: 0,
+    comboPoints: 0,
+    comboMultiplier: 0,
+    comboTimer: 0,
     shardsCollected: 0,
     totalShards: 0,
     shardGoal: 0,
@@ -338,8 +391,8 @@ export function createEndlessRun(
     trickCombo: 0,
     trickComboTimer: 0,
     somersaultsLanded: 0,
-    flow: isTitleDemo ? 0.45 : 0.18,
-    peakFlow: 0.18,
+    flow: isTitleDemo ? 0.55 : 0.24,
+    peakFlow: 0.24,
     overdrive: false,
     overdriveTimer: 0,
     skyCycle: WORLD_PALETTES[worldId].defaultSkyCycle,
@@ -348,7 +401,7 @@ export function createEndlessRun(
     runner: {
       x: startX,
       y: startY,
-      vx: isTitleDemo ? 13.8 : 15.2,
+      vx: speed,
       vy: 0,
       grounded: true,
       groundSlope: 0,
@@ -376,24 +429,28 @@ export function createEndlessRun(
       invulnTimer: 0,
       wallKickTimer: 0,
       zenRescueTimer: 0,
+      hasShield: !isTitleDemo,
+      afterimageTimer: 0,
     },
     scarf: createScarf(startX, startY + 1.18),
     camera: createCamera(startX, startY),
     spans: [introSpan],
     structures: [
-      { id: 2, kind: 'banner', x: 16, y: 0, width: 0.8, height: 3.4, ripple: 0 },
-      { id: 3, kind: 'banner', x: 26, y: -0.35, width: 0.8, height: 3.4, ripple: 0 },
+      { id: 2, kind: 'banner', x: 15, y: 0, width: 0.8, height: 3.4, ripple: 0 },
+      { id: 3, kind: 'banner', x: 25, y: -0.4, width: 0.8, height: 3.4, ripple: 0 },
     ],
     shards: [],
     landmarks: [
-      { x: 28, y: -1.2, kind: 'astrolabe', scale: 1.25, layer: 'mid' },
-      { x: 42, y: -2.0, kind: 'templeDome', scale: 1.35, layer: 'far' },
-      { x: 20, y: -0.8, kind: 'cypress', scale: 1.0, layer: 'mid' },
-      { x: 54, y: -1.5, kind: 'waterfall', scale: 1.2, layer: 'mid' },
-      { x: 35, y: -3.5, kind: 'spire', scale: 0.9, layer: 'fore' },
+      { x: 29, y: -1.1, kind: 'astrolabe', scale: 1.28, layer: 'mid' },
+      { x: 42, y: -1.8, kind: 'templeDome', scale: 1.45, layer: 'far' },
+      { x: 18, y: -0.6, kind: 'cypress', scale: 1.05, layer: 'mid' },
+      { x: 52, y: -1.5, kind: 'waterfall', scale: 1.25, layer: 'mid' },
+      { x: 35, y: -3.2, kind: 'spire', scale: 0.9, layer: 'fore' },
     ],
     particles: createParticlePool(),
     particleCursor: 0,
+    afterimages: createAfterimagePool(),
+    afterimageCursor: 0,
     birds: createBirdPool(startX, startY),
     birdCursor: 7,
     shootingStars: createShootingStarPool(),
@@ -404,7 +461,7 @@ export function createEndlessRun(
     ghostRecordTimer: 0,
     events: [],
     endlessCursorX: 42,
-    endlessCursorY: -1.4,
+    endlessCursorY: -1.6,
     endlessNextId: 100,
     isTitleDemo,
     completeGlideTimer: 0,
@@ -434,12 +491,28 @@ function computeDemoInput(state: RunState): InputState {
   };
 }
 
-function registerTrick(state: RunState, label: string, flowGain: number): void {
+function registerTrick(state: RunState, label: string, flowGain: number, basePts = 150): void {
   addFlow(state, flowGain);
   state.trickCombo++;
-  state.trickComboTimer = 3.8;
-  const suffix = state.trickCombo >= 2 ? ` · ×${state.trickCombo}` : '';
+  state.trickComboTimer = 4.2;
+  state.comboMultiplier = Math.min(12, state.comboMultiplier + 1);
+  state.comboPoints += basePts;
+  state.comboTimer = 4.2;
+  const suffix = state.comboMultiplier >= 2 ? ` · ×${state.comboMultiplier}` : '';
   spawnWhisper(state, `${label}${suffix}`, state.runner.x, state.runner.y + 2.35);
+}
+
+function bankCombo(state: RunState): void {
+  if (state.comboPoints > 0 && state.comboMultiplier > 0) {
+    const banked = state.comboPoints * state.comboMultiplier;
+    state.score += banked;
+    if (state.comboMultiplier >= 2) {
+      state.events.push({ type: 'comboBank', points: banked });
+    }
+  }
+  state.comboPoints = 0;
+  state.comboMultiplier = 0;
+  state.comboTimer = 0;
 }
 
 function addFlow(state: RunState, delta: number): void {
@@ -448,12 +521,18 @@ function addFlow(state: RunState, delta: number): void {
   if (state.flow > state.peakFlow) {
     state.peakFlow = state.flow;
   }
-  // Ignite Radiant Overdrive when Flow crosses 0.85!
+  // Recharging Flow above 0.55 automatically restores Aegis Flow Shield!
+  if (!state.isTitleDemo && !state.runner.hasShield && prev < 0.55 && state.flow >= 0.55) {
+    state.runner.hasShield = true;
+    spawnWhisper(state, 'AEGIS RESTORED', state.runner.x, state.runner.y + 2.5);
+  }
+  // Ignite Radiant Solar Overdrive when Flow crosses 0.85!
   if (!state.isTitleDemo && !state.overdrive && prev < 0.85 && state.flow >= 0.85) {
     state.overdrive = true;
-    state.overdriveTimer = 7.0;
-    state.lightPulse = 0.85;
-    state.camera.warp = Math.max(state.camera.warp, 0.9);
+    state.overdriveTimer = 7.5;
+    state.runner.hasShield = true;
+    state.lightPulse = 0.88;
+    state.camera.warp = Math.max(state.camera.warp, 0.95);
     state.events.push({ type: 'overdrive' });
     spawnWhisper(state, 'SOLAR OVERDRIVE', state.runner.x, state.runner.y + 2.8);
     spawnBirdFlock(state, state.runner.x + 4, state.runner.y + 3, 6);
@@ -469,6 +548,7 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     state.hitstopTimer = Math.max(0, state.hitstopTimer - dt);
     state.camera.shake = Math.max(0, state.camera.shake - dt * 2.0);
     updateParticles(state, dt * 0.45);
+    updateAfterimages(state, dt * 0.45);
     updateBirds(state, dt * 0.45);
     return;
   }
@@ -491,27 +571,32 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     state.trickComboTimer = Math.max(0, state.trickComboTimer - dt);
     if (state.trickComboTimer === 0) state.trickCombo = 0;
   }
+  if (state.comboTimer > 0) {
+    state.comboTimer = Math.max(0, state.comboTimer - dt);
+    if (state.comboTimer === 0) {
+      bankCombo(state);
+    }
+  }
 
-  // Radiant Overdrive countdown
   if (state.overdrive) {
     state.overdriveTimer -= dt;
-    state.flow = Math.max(state.flow, 0.86);
-    if (Math.random() < dt * 28) {
+    state.flow = Math.max(state.flow, 0.88);
+    if (Math.random() < dt * 34) {
       spawnParticle(
         state,
         r.x - 0.3,
-        r.y + 0.5 + Math.random() * 1.1,
-        -r.vx * 0.35 - Math.random() * 4,
-        (Math.random() - 0.5) * 1.8,
-        0.16,
-        0.42,
+        r.y + 0.4 + Math.random() * 1.2,
+        -r.vx * 0.38 - Math.random() * 5,
+        (Math.random() - 0.5) * 2.0,
+        0.17,
+        0.44,
         palette.accentGlow,
         'ember'
       );
     }
     if (state.overdriveTimer <= 0) {
       state.overdrive = false;
-      state.flow = 0.58;
+      state.flow = 0.62;
     }
   }
 
@@ -520,32 +605,32 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
   }
 
   if (state.mode === 'endless') {
-    while (state.endlessCursorX < r.x + 140) {
+    while (state.endlessCursorX < r.x + 145) {
       appendEndlessChunk(state, state.isTitleDemo);
     }
   }
 
-  // Ambient living world particles: drifting wind filaments, petals (Sanctum), golden embers (Dunes), shooting stars (Observatory)
-  if (Math.random() < dt * (3.2 + state.flow * 5.0 + (state.overdrive ? 6.0 : 0))) {
+  // Living sky particles: wind speed filaments, petals, embers, shooting stars
+  if (Math.random() < dt * (4.0 + state.flow * 6.5 + (state.overdrive ? 8.0 : 0))) {
     spawnParticle(
       state,
       state.camera.x + state.camera.viewHeight * 0.95,
       state.camera.y + (Math.random() - 0.35) * state.camera.viewHeight * 0.72,
-      -(11 + Math.random() * 9 + state.flow * 8),
+      -(13 + Math.random() * 10 + state.flow * 9),
       (Math.random() - 0.5) * 0.8,
-      1.0 + Math.random() * 1.6,
-      1.5,
+      1.1 + Math.random() * 1.8,
+      1.4,
       state.overdrive ? palette.accentGlow : palette.skyHorizon,
       'wind'
     );
   }
-  if (Math.random() < dt * 5.0) {
+  if (Math.random() < dt * 6.0) {
     const pKind = state.worldId === 'sanctum' ? 'petal' : 'ember';
     spawnParticle(
       state,
       state.camera.x + state.camera.viewHeight * (0.4 + Math.random() * 0.6),
       state.camera.y + (Math.random() - 0.2) * state.camera.viewHeight * 0.6,
-      -(2.5 + Math.random() * 3.5),
+      -(2.8 + Math.random() * 3.8),
       state.worldId === 'sanctum' ? -(0.8 + Math.random() * 1.2) : 0.6 + Math.random() * 1.4,
       0.14 + Math.random() * 0.08,
       2.6,
@@ -555,8 +640,8 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
   }
   updateShootingStars(state, dt, palette.starAlpha);
   updateWhispers(state, dt);
+  updateAfterimages(state, dt);
 
-  // Serene Sanctum completion glide
   if (state.phase === 'complete') {
     state.completeGlideTimer += dt;
     const prevX = r.x;
@@ -578,7 +663,7 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     r.dashing = false;
     r.gliding = false;
     r.spinAngle = 0;
-    r.runPhase += (r.x - prevX) * 1.15;
+    r.runPhase += (r.x - prevX) * 1.25;
     r.squashX += (1 - r.squashX) * Math.min(1, dt * 14);
     r.squashY += (1 - r.squashY) * Math.min(1, dt * 14);
     updateScarf(state.scarf, r, state.flow, state.time, dt);
@@ -589,10 +674,20 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
   }
 
   // --- Timers & Input Buffers ---
-  r.dashCooldown = Math.max(0, r.dashCooldown - dt * (state.overdrive ? 1.8 : 1.0));
+  r.dashCooldown = Math.max(0, r.dashCooldown - dt * (state.overdrive ? 1.9 : 1.0));
   r.invulnTimer = Math.max(0, r.invulnTimer - dt);
   r.wallKickTimer = Math.max(0, r.wallKickTimer - dt);
   r.zenRescueTimer = Math.max(0, r.zenRescueTimer - dt);
+
+  // Emit silky Hero Afterimage Ghosts during Dash, Overdrive, Somersault, or Lotus Launch!
+  const emitAfterimages = r.dashing || state.overdrive || r.spinAngle > 0.1 || r.vx > state.baseSpeed + 7.0;
+  if (emitAfterimages) {
+    r.afterimageTimer -= dt;
+    if (r.afterimageTimer <= 0) {
+      spawnAfterimage(state);
+      r.afterimageTimer = r.dashing ? 0.028 : 0.055;
+    }
+  }
 
   if (input.jumpPressed) {
     r.jumpBufferTimer = JUMP_BUFFER_TIME;
@@ -613,9 +708,10 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     r.coyoteTimer = Math.max(0, r.coyoteTimer - dt);
   }
 
-  // --- Update Dynamic Structures (Crumble Bridges & Banner Ripples) ---
+  // --- Update Dynamic Structures (Crumble Bridges, Banner Ripples & Rolling Boulders) ---
   for (let i = 0; i < state.structures.length; i++) {
     const s = state.structures[i];
+    if (s.shattered) continue;
     if (s.kind === 'bridge') {
       if (s.triggered && !s.collapsed) {
         s.collapseTimer = (s.collapseTimer ?? 0) + dt;
@@ -628,6 +724,19 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
       }
     } else if (s.kind === 'banner' && (s.ripple ?? 0) > 0) {
       s.ripple = Math.max(0, (s.ripple ?? 0) - dt * 0.9);
+    } else if (s.kind === 'boulder') {
+      // Activate rolling boulder once within sightline (~32m ahead)
+      if (s.x < r.x + 32 && s.x > r.x - 16) {
+        const bvx = s.vx ?? -5.5;
+        s.x += bvx * dt;
+        const bt = sampleTerrain(state.spans, s.x + s.width * 0.5);
+        if (bt.solid) {
+          s.y = bt.y;
+        } else {
+          s.y -= 18 * dt;
+        }
+        s.rot = (s.rot ?? 0) - (bvx / Math.max(0.4, s.width * 0.5)) * dt;
+      }
     }
   }
 
@@ -643,20 +752,21 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     r.grindStructureId = null;
     r.vy = Math.max(0, r.vy * 0.15);
     r.vx = Math.max(r.vx, state.baseSpeed + DASH_SPEED_BONUS);
-    r.squashX = 1.3;
-    r.squashY = 0.76;
-    state.camera.warp = Math.max(state.camera.warp, 0.45);
+    r.squashX = 1.32;
+    r.squashY = 0.74;
+    state.camera.warp = Math.max(state.camera.warp, 0.55);
     state.events.push({ type: 'dash' });
-    spawnParticle(state, r.x, r.y + 0.85, 0, 0, 0.3, 0.3, palette.accentGlow, 'ring');
-    for (let i = 0; i < 10; i++) {
+    spawnAfterimage(state);
+    spawnParticle(state, r.x, r.y + 0.85, 0, 0, 0.35, 0.32, palette.accentGlow, 'ring');
+    for (let i = 0; i < 12; i++) {
       spawnParticle(
         state,
         r.x - 0.2,
         r.y + 0.8 + (Math.random() - 0.5) * 0.7,
-        -4 - Math.random() * 6,
-        (Math.random() - 0.5) * 2.2,
-        0.16 + Math.random() * 0.12,
-        0.36,
+        -5 - Math.random() * 7,
+        (Math.random() - 0.5) * 2.4,
+        0.17 + Math.random() * 0.12,
+        0.38,
         palette.accentGlow,
         'spark'
       );
@@ -682,19 +792,19 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
       if (isSecond) {
         r.spinArmed = true;
       }
-      r.squashX = 0.82;
-      r.squashY = 1.24;
+      r.squashX = 0.8;
+      r.squashY = 1.26;
       state.events.push({ type: 'jump', second: isSecond });
 
-      const burstCount = isSecond ? 8 : 5;
+      const burstCount = isSecond ? 9 : 6;
       for (let i = 0; i < burstCount; i++) {
         spawnParticle(
           state,
           r.x + (Math.random() - 0.5) * 0.5,
           r.y + 0.08,
-          (Math.random() - 0.5) * 3.2 - r.vx * 0.12,
-          0.6 + Math.random() * 2.2,
-          isSecond ? 0.15 : 0.18,
+          (Math.random() - 0.5) * 3.4 - r.vx * 0.12,
+          0.6 + Math.random() * 2.4,
+          isSecond ? 0.16 : 0.18,
           0.38,
           isSecond ? palette.accentGlow : palette.terrainCrest,
           isSecond ? 'spark' : 'dust'
@@ -726,12 +836,12 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
       if (r.gliding) {
         r.vy = Math.max(r.vy, GLIDE_MAX_FALL);
         addFlow(state, dt * 0.065);
-        if (Math.random() < dt * 24) {
+        if (Math.random() < dt * 26) {
           spawnParticle(
             state,
             r.x - 0.35,
             r.y + 1.05,
-            -r.vx * 0.22,
+            -r.vx * 0.24,
             (Math.random() - 0.5) * 0.6,
             0.13,
             0.38,
@@ -743,12 +853,12 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     }
 
     if (r.spinArmed && input.jumpHeld) {
-      r.spinAngle += dt * 12.2;
+      r.spinAngle += dt * 12.6;
       if (r.spinAngle >= Math.PI * 2) {
         r.spinAngle -= Math.PI * 2;
         r.spinCount++;
         r.spinCompleted = true;
-        spawnParticle(state, r.x, r.y + 0.9, 0, 0, 0.38, 0.36, palette.accentGlow, 'ring');
+        spawnParticle(state, r.x, r.y + 0.9, 0, 0, 0.42, 0.36, palette.accentGlow, 'ring');
       }
     } else if (r.spinAngle > 0 && !input.jumpHeld) {
       r.spinAngle = Math.max(0, r.spinAngle - dt * 14);
@@ -758,9 +868,9 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
   // --- Horizontal Speed & Slope Momentum ---
   const endlessPaceBonus =
     state.mode === 'endless' && !state.isTitleDemo
-      ? Math.min(6.5, state.distance * 0.0045)
+      ? Math.min(7.5, state.distance * 0.005)
       : 0;
-  const flowBonus = state.flow * 4.2 + (state.overdrive ? 3.2 : 0);
+  const flowBonus = state.flow * 4.8 + (state.overdrive ? 3.8 : 0);
   const targetCruise = state.baseSpeed + endlessPaceBonus + flowBonus;
 
   if (r.dashing) {
@@ -771,26 +881,26 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     }
   } else {
     if (r.grounded && r.groundSlope < -0.05) {
-      const slopeBoost = -r.groundSlope * (r.sliding ? 28.0 : 15.0);
+      const slopeBoost = -r.groundSlope * (r.sliding ? 32.0 : 17.0);
       r.vx += slopeBoost * dt;
       if (r.sliding) {
         addFlow(state, dt * 0.18);
       }
     }
-    if (r.gliding && r.vx < targetCruise + 2.8) {
-      r.vx += 4.6 * dt;
+    if (r.gliding && r.vx < targetCruise + 3.0) {
+      r.vx += 5.0 * dt;
     }
-    const maxAllowed = targetCruise + 12.5;
+    const maxAllowed = targetCruise + 14.0;
     if (r.vx < targetCruise) {
-      r.vx += (targetCruise - r.vx) * Math.min(1, dt * 4.5);
+      r.vx += (targetCruise - r.vx) * Math.min(1, dt * 4.8);
     } else if (r.vx > targetCruise) {
-      r.vx -= (r.vx - targetCruise) * Math.min(1, dt * 1.4);
+      r.vx -= (r.vx - targetCruise) * Math.min(1, dt * 1.35);
     }
     r.vx = Math.min(r.vx, maxAllowed);
   }
 
   if (!state.isTitleDemo && !state.overdrive) {
-    state.flow = Math.max(0.08, state.flow - dt * 0.022);
+    state.flow = Math.max(0.08, state.flow - dt * 0.02);
   }
 
   // --- Ascending Wind Draft Lift ---
@@ -809,15 +919,15 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
       r.diving = false;
       r.dashCooldown = 0;
       r.spinArmed = true;
-      const liftAccel = r.gliding ? 74.0 : 56.0;
-      const maxLiftVy = r.gliding ? 14.8 : 11.2;
+      const liftAccel = r.gliding ? 78.0 : 58.0;
+      const maxLiftVy = r.gliding ? 15.5 : 11.8;
       r.vy = Math.min(maxLiftVy, r.vy + liftAccel * dt);
       addFlow(state, dt * 0.18);
       if (!s.triggered) {
         s.triggered = true;
         state.events.push({ type: 'updraft' });
         spawnBirdFlock(state, s.x + s.width * 0.5, r.y + 1.5, 5);
-        spawnWhisper(state, 'SKY DRAFT', r.x, r.y + 2.4);
+        registerTrick(state, 'SKY DRAFT', 0.12, 120);
       }
       if (Math.random() < dt * 28) {
         spawnParticle(
@@ -825,8 +935,8 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
           s.x + Math.random() * s.width,
           r.y - 0.3 + Math.random() * 1.2,
           (Math.random() - 0.5) * 1.4,
-          8.0 + Math.random() * 5.0,
-          0.13,
+          8.5 + Math.random() * 5.0,
+          0.14,
           0.45,
           palette.accentGlow,
           'spark'
@@ -848,16 +958,17 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
       r.y = sample.y;
       r.vy = 0;
       r.groundSlope = sample.slope;
-      addFlow(state, dt * 0.25);
-      if (Math.random() < 0.5) {
+      addFlow(state, dt * 0.26);
+      state.comboPoints += Math.round(dt * 120);
+      if (Math.random() < 0.65) {
         spawnParticle(
           state,
           r.x - 0.15,
           r.y + 0.06,
-          -r.vx * 0.25,
-          1.2 + Math.random() * 1.5,
-          0.12,
-          0.28,
+          -r.vx * 0.28,
+          1.4 + Math.random() * 2.0,
+          0.13,
+          0.3,
           palette.accentGlow,
           'spark'
         );
@@ -865,7 +976,7 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     } else {
       r.grinding = false;
       r.grindStructureId = null;
-      r.vy = 7.2;
+      r.vy = 7.6;
       r.dashCooldown = 0;
       r.spinArmed = true;
     }
@@ -893,8 +1004,8 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
       !r.grounded &&
       r.vy <= 4 &&
       prevY < terrain.y &&
-      terrain.y - r.y <= 0.75 &&
-      r.x - terrain.span!.startX < 1.9;
+      terrain.y - r.y <= 0.85 &&
+      r.x - terrain.span!.startX < 2.2;
     if (wasOnGround || crossedDown || ledgeMantle) {
       landedY = terrain.y;
       landedSlope = terrain.slope;
@@ -927,7 +1038,7 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
         r.gliding = false;
         r.dashCooldown = 0;
         state.events.push({ type: 'grindStart' });
-        registerTrick(state, 'RIBBON GLIDE', 0.14);
+        registerTrick(state, 'RIBBON GLIDE', 0.14, 180);
       }
     }
   }
@@ -948,7 +1059,7 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
         landedBridge.triggered = true;
         landedBridge.collapseTimer = 0;
         state.events.push({ type: 'bridgeCrumble' });
-        for (let k = 0; k < 7; k++) {
+        for (let k = 0; k < 8; k++) {
           spawnParticle(
             state,
             landedBridge.x + Math.random() * landedBridge.width,
@@ -967,14 +1078,14 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
         if (r.spinCompleted) {
           const flips = Math.max(1, r.spinCount);
           state.somersaultsLanded += flips;
-          r.vx = Math.min(r.vx + 4.8 + flips * 1.4, targetCruise + 10.5);
-          state.lightPulse = Math.max(state.lightPulse, 0.48);
-          state.camera.warp = Math.max(state.camera.warp, 0.55);
+          r.vx = Math.min(r.vx + 5.2 + flips * 1.5, targetCruise + 11.5);
+          state.lightPulse = Math.max(state.lightPulse, 0.52);
+          state.camera.warp = Math.max(state.camera.warp, 0.62);
           state.events.push({ type: 'somersault', flips });
           const flipName =
             flips >= 3 ? 'TRIPLE FLIP' : flips === 2 ? 'DOUBLE FLIP' : 'SKY FLIP';
-          registerTrick(state, flipName, 0.22 + flips * 0.06);
-          spawnParticle(state, r.x, r.y + 0.15, 0, 0, 0.48, 0.44, palette.accentGlow, 'ring');
+          registerTrick(state, flipName, 0.24 + flips * 0.06, 250 * flips);
+          spawnParticle(state, r.x, r.y + 0.15, 0, 0, 0.52, 0.44, palette.accentGlow, 'ring');
         }
         r.spinAngle = 0;
         r.spinCount = 0;
@@ -983,26 +1094,27 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
 
         if (impactSpeed > 3.0) {
           if (r.diving) {
-            r.vx = Math.min(r.vx + 6.8, targetCruise + 10.2);
+            r.vx = Math.min(r.vx + 7.5, targetCruise + 11.2);
             r.sliding = input.diveHeld;
-            state.camera.shake = Math.max(state.camera.shake, 0.24);
-            state.camera.warp = Math.max(state.camera.warp, 0.4);
-            registerTrick(state, 'DIVE SURGE', 0.18);
+            state.camera.shake = Math.max(state.camera.shake, 0.28);
+            state.camera.warp = Math.max(state.camera.warp, 0.48);
+            registerTrick(state, 'DIVE SURGE', 0.20, 200);
+            spawnParticle(state, r.x, r.y + 0.1, 0, 0, 0.45, 0.36, palette.accentGlow, 'ring');
           }
           r.diving = false;
-          r.squashX = Math.min(1.32, 1.08 + impactSpeed * 0.01);
-          r.squashY = Math.max(0.72, 0.92 - impactSpeed * 0.008);
+          r.squashX = Math.min(1.34, 1.08 + impactSpeed * 0.01);
+          r.squashY = Math.max(0.7, 0.92 - impactSpeed * 0.008);
           state.events.push({ type: 'land', impact: Math.min(1, impactSpeed / 22) });
 
-          for (let i = 0; i < 6; i++) {
+          for (let i = 0; i < 8; i++) {
             spawnParticle(
               state,
-              r.x + (Math.random() - 0.5) * 0.6,
+              r.x + (Math.random() - 0.5) * 0.7,
               r.y + 0.05,
-              (Math.random() - 0.5) * 4.0,
-              0.5 + Math.random() * 1.6,
-              0.16,
-              0.34,
+              (Math.random() - 0.5) * 4.5,
+              0.5 + Math.random() * 1.8,
+              0.17,
+              0.36,
               palette.terrainCrest,
               'dust'
             );
@@ -1030,19 +1142,20 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     }
 
     if (s.kind === 'banner') {
-      if (!s.triggered && Math.abs(r.x - s.x) < 1.35 && r.y <= s.y + s.height + 1.0) {
+      if (!s.triggered && Math.abs(r.x - s.x) < 1.4 && r.y <= s.y + s.height + 1.2) {
         s.triggered = true;
         s.ripple = 1.0;
         addFlow(state, 0.045);
+        state.score += 50;
         state.events.push({ type: 'banner' });
-        for (let k = 0; k < 5; k++) {
+        for (let k = 0; k < 6; k++) {
           spawnParticle(
             state,
             s.x,
             s.y + s.height * 0.72,
-            r.vx * 0.28 + Math.random() * 2,
-            1.0 + Math.random() * 2.2,
-            0.13,
+            r.vx * 0.28 + Math.random() * 2.5,
+            1.0 + Math.random() * 2.4,
+            0.14,
             0.55,
             palette.accentGlow,
             'ember'
@@ -1055,15 +1168,15 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     if (s.kind === 'bounce') {
       if (
         !s.triggered &&
-        heroRight >= s.x - 0.25 &&
-        heroLeft <= s.x + s.width + 0.25 &&
-        heroBottom <= s.y + s.height + 0.5 &&
+        heroRight >= s.x - 0.3 &&
+        heroLeft <= s.x + s.width + 0.3 &&
+        heroBottom <= s.y + s.height + 0.55 &&
         heroTop >= s.y - 0.2
       ) {
         s.triggered = true;
         const fromDive = r.diving;
-        r.vy = fromDive ? 22.8 : 20.4;
-        r.vx = Math.max(r.vx + 3.8, targetCruise + 4.5);
+        r.vy = fromDive ? 23.6 : 21.2;
+        r.vx = Math.max(r.vx + 4.4, targetCruise + 5.2);
         r.grounded = false;
         r.diving = false;
         r.gliding = false;
@@ -1071,25 +1184,25 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
         r.dashCooldown = 0;
         r.wallKickTimer = 0.28;
         r.spinArmed = true;
-        r.squashX = 0.74;
-        r.squashY = 1.34;
-        state.camera.warp = Math.max(state.camera.warp, 0.75);
-        state.camera.shake = Math.max(state.camera.shake, 0.2);
-        state.lightPulse = 0.45;
+        r.squashX = 0.72;
+        r.squashY = 1.36;
+        state.camera.warp = Math.max(state.camera.warp, 0.85);
+        state.camera.shake = Math.max(state.camera.shake, 0.22);
+        state.lightPulse = 0.48;
         state.events.push({ type: 'bounce' });
-        registerTrick(state, fromDive ? 'SUPER LOTUS VAULT' : 'LOTUS VAULT', 0.22);
-        spawnBirdFlock(state, s.x + 2, s.y + 3.5, 5);
-        spawnParticle(state, s.x + s.width * 0.5, s.y + 0.4, 0, 0, 0.65, 0.48, palette.accentGlow, 'ring');
-        for (let k = 0; k < 12; k++) {
-          const ang = (k / 12) * Math.PI * 2;
+        registerTrick(state, fromDive ? 'SUPER LOTUS VAULT' : 'LOTUS VAULT', 0.22, 220);
+        spawnBirdFlock(state, s.x + 2, s.y + 3.5, 6);
+        spawnParticle(state, s.x + s.width * 0.5, s.y + 0.4, 0, 0, 0.7, 0.48, palette.accentGlow, 'ring');
+        for (let k = 0; k < 14; k++) {
+          const ang = (k / 14) * Math.PI * 2;
           spawnParticle(
             state,
             s.x + s.width * 0.5,
             s.y + 0.4,
-            Math.cos(ang) * 4.8,
-            Math.abs(Math.sin(ang)) * 6.0 + 2.0,
-            0.15,
-            0.5,
+            Math.cos(ang) * 5.2,
+            Math.abs(Math.sin(ang)) * 6.5 + 2.2,
+            0.16,
+            0.52,
             palette.accentGlow,
             'spark'
           );
@@ -1103,34 +1216,35 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
       const cy = s.y + s.height * 0.5;
       const dx = r.x - cx;
       const dy = r.y + heroH * 0.5 - cy;
-      if (dx * dx + dy * dy <= 2.2 * 2.2) {
+      if (dx * dx + dy * dy <= 2.35 * 2.35) {
         s.triggered = true;
         state.ringChain++;
-        state.ringChainTimer = 2.6;
-        r.vx = Math.max(r.vx + 4.2, targetCruise + 6.5);
-        r.vy = Math.max(r.vy, 6.2);
+        state.ringChainTimer = 2.8;
+        r.vx = Math.max(r.vx + 4.8, targetCruise + 7.2);
+        r.vy = Math.max(r.vy, 6.8);
         r.dashCooldown = 0;
         r.jumpsUsed = Math.min(r.jumpsUsed, 1);
         r.spinArmed = true;
-        state.camera.warp = Math.max(state.camera.warp, 0.68);
-        state.lightPulse = 0.42;
+        state.camera.warp = Math.max(state.camera.warp, 0.75);
+        state.lightPulse = 0.46;
         state.events.push({ type: 'ring', chain: state.ringChain });
         registerTrick(
           state,
           state.ringChain >= 2 ? `HARMONIC RING ×${state.ringChain}` : 'HARMONIC RING',
-          0.18
+          0.18,
+          180 * state.ringChain
         );
-        spawnParticle(state, cx, cy, 0, 0, 0.7, 0.44, palette.accentGlow, 'ring');
-        for (let k = 0; k < 10; k++) {
-          const ang = (k / 10) * Math.PI * 2;
+        spawnParticle(state, cx, cy, 0, 0, 0.75, 0.46, palette.accentGlow, 'ring');
+        for (let k = 0; k < 12; k++) {
+          const ang = (k / 12) * Math.PI * 2;
           spawnParticle(
             state,
             cx,
             cy,
-            Math.cos(ang) * 5.2 + r.vx * 0.2,
-            Math.sin(ang) * 5.2,
-            0.14,
-            0.42,
+            Math.cos(ang) * 5.6 + r.vx * 0.2,
+            Math.sin(ang) * 5.6,
+            0.15,
+            0.44,
             palette.accentGlow,
             'spark'
           );
@@ -1150,26 +1264,26 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
         r.dashCooldown = 0;
         r.jumpsUsed = Math.min(r.jumpsUsed, 1);
         r.spinArmed = true;
-        r.vx = Math.max(r.vx + 5.0, targetCruise + 6.2);
+        r.vx = Math.max(r.vx + 5.6, targetCruise + 7.0);
         if (!r.grounded) {
-          r.vy = Math.max(r.vy, 6.0);
+          r.vy = Math.max(r.vy, 6.5);
         }
-        state.camera.warp = Math.max(state.camera.warp, 0.65);
-        state.lightPulse = 0.65;
+        state.camera.warp = Math.max(state.camera.warp, 0.72);
+        state.lightPulse = 0.68;
         state.events.push({ type: 'gate', flow: state.flow });
-        registerTrick(state, 'LIGHT GATE', 0.24);
-        spawnBirdFlock(state, s.x + 2.5, s.y + s.height, 5);
-        spawnParticle(state, s.x + s.width * 0.5, s.y + s.height * 0.5, 0, 0, 0.65, 0.48, palette.accentGlow, 'ring');
-        for (let k = 0; k < 12; k++) {
-          const ang = (k / 12) * Math.PI * 2;
+        registerTrick(state, 'LIGHT GATE', 0.24, 240);
+        spawnBirdFlock(state, s.x + 2.5, s.y + s.height, 6);
+        spawnParticle(state, s.x + s.width * 0.5, s.y + s.height * 0.5, 0, 0, 0.7, 0.48, palette.accentGlow, 'ring');
+        for (let k = 0; k < 14; k++) {
+          const ang = (k / 14) * Math.PI * 2;
           spawnParticle(
             state,
             s.x + s.width * 0.5,
             s.y + s.height * 0.5,
-            Math.cos(ang) * 5.8 + r.vx * 0.25,
-            Math.sin(ang) * 5.8,
-            0.15,
-            0.44,
+            Math.cos(ang) * 6.0 + r.vx * 0.25,
+            Math.sin(ang) * 6.0,
+            0.16,
+            0.46,
             palette.accentGlow,
             'spark'
           );
@@ -1186,30 +1300,30 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
         heroBottom <= s.y + s.height - 0.15
       ) {
         if (r.dashing || state.overdrive || r.invulnTimer > 0) {
-          s.shattered = true;
-          s.shatterTime = 0;
-          state.hitstopTimer = 0.026;
-          state.camera.shake = Math.max(state.camera.shake, 0.3);
-          state.camera.warp = Math.max(state.camera.warp, 0.55);
-          state.events.push({ type: 'shatter' });
-          registerTrick(state, 'CRYSTAL SHATTER', 0.22);
-          spawnParticle(state, s.x + s.width * 0.5, s.y + s.height * 0.5, 0, 0, 0.5, 0.4, palette.accentGlow, 'ring');
-          for (let k = 0; k < 18; k++) {
-            spawnParticle(
-              state,
-              s.x + s.width * 0.5,
-              s.y + Math.random() * s.height,
-              r.vx * 0.55 + 3 + Math.random() * 8,
-              (Math.random() - 0.3) * 9,
-              0.22 + Math.random() * 0.14,
-              0.58,
-              palette.accent,
-              'shard'
-            );
-          }
+          shatterStructure(state, s, 'CRYSTAL SHATTER', palette.accent, 22, 0.038);
         } else if (!state.isTitleDemo) {
-          if (handleHazardOrFall(state)) return;
+          if (handleHazardOrFall(state, false, s)) return;
         }
+      }
+      continue;
+    }
+
+    if (s.kind === 'boulder' && !state.isTitleDemo) {
+      const bCx = s.x + s.width * 0.5;
+      const bCy = s.y + s.height * 0.5;
+      const dx = r.x - bCx;
+      const dy = r.y + heroH * 0.5 - bCy;
+      const hitR = s.width * 0.44 + RUNNER_HALF_W;
+      if (dx * dx + dy * dy <= hitR * hitR) {
+        if (r.dashing || state.overdrive || r.invulnTimer > 0) {
+          shatterStructure(state, s, 'BOULDER SMASH', palette.archFace, 20, 0.036);
+        } else {
+          if (handleHazardOrFall(state, false, s)) return;
+        }
+      } else if (!s.grazed && !r.grounded && Math.abs(dx) < 1.1 && r.y > s.y + s.height * 0.7 && r.y < s.y + s.height + 1.8) {
+        s.grazed = true;
+        state.events.push({ type: 'graze' });
+        registerTrick(state, 'BOULDER VAULT', 0.16, 200);
       }
       continue;
     }
@@ -1223,31 +1337,31 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
         heroBottom <= s.y + s.height + 0.2
       ) {
         s.triggered = true;
-        r.vy = 16.8;
-        r.vx = Math.max(r.vx, targetCruise + 4.4);
+        r.vy = 17.6;
+        r.vx = Math.max(r.vx, targetCruise + 4.8);
         r.grounded = false;
         r.diving = false;
         r.gliding = false;
         r.dashing = false;
         r.jumpsUsed = 1;
         r.dashCooldown = 0;
-        r.wallKickTimer = 0.18;
+        r.wallKickTimer = 0.22;
         r.spinArmed = true;
-        r.squashX = 0.78;
-        r.squashY = 1.28;
-        state.camera.shake = Math.max(state.camera.shake, 0.18);
-        state.camera.warp = Math.max(state.camera.warp, 0.45);
+        r.squashX = 0.76;
+        r.squashY = 1.3;
+        state.camera.shake = Math.max(state.camera.shake, 0.2);
+        state.camera.warp = Math.max(state.camera.warp, 0.52);
         state.events.push({ type: 'wallKick' });
-        registerTrick(state, 'MONOLITH VAULT', 0.20);
-        for (let k = 0; k < 10; k++) {
+        registerTrick(state, 'MONOLITH VAULT', 0.22, 220);
+        for (let k = 0; k < 12; k++) {
           spawnParticle(
             state,
             s.x,
             r.y + 0.8,
-            -2 - Math.random() * 4,
-            1 + Math.random() * 5,
-            0.15,
-            0.4,
+            -2 - Math.random() * 4.5,
+            1 + Math.random() * 5.5,
+            0.16,
+            0.42,
             palette.accentGlow,
             'spark'
           );
@@ -1269,7 +1383,7 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
         if (r.dashing || state.overdrive) {
           r.sliding = true;
         } else if (!state.isTitleDemo) {
-          if (handleHazardOrFall(state)) return;
+          if (handleHazardOrFall(state, false)) return;
         }
       }
       continue;
@@ -1286,28 +1400,9 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
 
       if (hit) {
         if (state.overdrive || r.invulnTimer > 0) {
-          // Overdrive smashes obsidian thorns into glowing shards!
-          s.shattered = true;
-          s.shatterTime = 0;
-          state.hitstopTimer = 0.022;
-          state.camera.shake = Math.max(state.camera.shake, 0.24);
-          state.events.push({ type: 'shatter' });
-          registerTrick(state, 'SOLAR BREAK', 0.12);
-          for (let k = 0; k < 12; k++) {
-            spawnParticle(
-              state,
-              s.x + s.width * 0.5,
-              s.y + 0.6,
-              r.vx * 0.45 + (Math.random() - 0.2) * 8,
-              2 + Math.random() * 6,
-              0.18,
-              0.5,
-              palette.hazardGlow,
-              'shard'
-            );
-          }
+          shatterStructure(state, s, 'SOLAR BREAK', palette.hazardGlow, 14, 0.025);
         } else {
-          if (handleHazardOrFall(state)) return;
+          if (handleHazardOrFall(state, false, s)) return;
         }
       } else if (
         !s.grazed &&
@@ -1315,22 +1410,21 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
         heroRight >= s.x &&
         heroLeft <= s.x + s.width &&
         heroBottom >= s.y + s.height - padY &&
-        heroBottom <= s.y + s.height + 1.35
+        heroBottom <= s.y + s.height + 1.45
       ) {
-        // Near-Miss Wind-Shear Graze!
         s.grazed = true;
-        state.hitstopTimer = 0.015;
+        state.hitstopTimer = 0.016;
         state.events.push({ type: 'graze' });
-        registerTrick(state, 'NEAR MISS', 0.14);
-        for (let k = 0; k < 6; k++) {
+        registerTrick(state, 'NEAR MISS', 0.15, 180);
+        for (let k = 0; k < 7; k++) {
           spawnParticle(
             state,
             r.x,
             r.y,
             -r.vx * 0.2 + (Math.random() - 0.5) * 4,
-            1.5 + Math.random() * 3,
-            0.13,
-            0.36,
+            1.5 + Math.random() * 3.2,
+            0.14,
+            0.38,
             palette.accentGlow,
             'spark'
           );
@@ -1340,7 +1434,7 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
   }
 
   // --- Collect Light Shards ---
-  const pickupRadiusSq = (state.overdrive ? 1.85 : 1.2) ** 2;
+  const pickupRadiusSq = (state.overdrive ? 2.1 : 1.3) ** 2;
   const heroCenterY = r.y + heroH * 0.55;
   for (let i = 0; i < state.shards.length; i++) {
     const sh = state.shards[i];
@@ -1354,9 +1448,10 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
       sh.collected = true;
       sh.collectAnim = 0.01;
       state.shardsCollected++;
+      state.score += 25;
       state.shardStreak = Math.min(10, state.shardStreak + 1);
       state.shardStreakTimer = 1.8;
-      addFlow(state, 0.048);
+      addFlow(state, 0.05);
       state.events.push({ type: 'shard', streak: state.shardStreak });
       for (let k = 0; k < 6; k++) {
         const ang = (k / 6) * Math.PI * 2 + state.time;
@@ -1364,10 +1459,10 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
           state,
           sh.x,
           sh.y,
-          Math.cos(ang) * 3.0 + r.vx * 0.2,
-          Math.sin(ang) * 3.0 + 0.8,
-          0.13,
-          0.38,
+          Math.cos(ang) * 3.2 + r.vx * 0.2,
+          Math.sin(ang) * 3.2 + 0.8,
+          0.14,
+          0.4,
           palette.accentGlow,
           'spark'
         );
@@ -1375,7 +1470,6 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     }
   }
 
-  // --- Ghost Recording (Stage Mode) ---
   if (state.mode === 'stage' && !state.isTitleDemo) {
     state.ghostRecordTimer += dt;
     if (state.ghostRecordTimer >= 0.12) {
@@ -1390,18 +1484,21 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     }
   }
 
-  // --- Distance & Stage Finish Check ---
-  state.distance += Math.max(0, r.x - prevX);
+  const dxStep = Math.max(0, r.x - prevX);
+  state.distance += dxStep;
+  if (!state.isTitleDemo) {
+    state.score += Math.round(dxStep * 2);
+  }
   if (state.mode === 'stage' && state.stageLength > 0 && r.x >= state.stageLength) {
+    bankCombo(state);
     state.phase = 'complete';
     state.lightPulse = 0.92;
     state.events.push({ type: 'complete' });
-    spawnBirdFlock(state, r.x + 3.0, r.y + 4.0, 7);
+    spawnBirdFlock(state, r.x + 3.0, r.y + 4.0, 8);
   }
 
-  // --- Chasm Fall Detection ---
   const fallFloor = state.camera.y - state.camera.viewHeight * 0.65 - 6.0;
-  if (r.y < fallFloor) {
+  if (!r.grounded && (!terrain.solid || r.y < terrain.y - 4.0) && r.y < fallFloor) {
     if (state.isTitleDemo) {
       r.y = 2.0;
       r.vy = 0;
@@ -1410,17 +1507,16 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     }
   }
 
-  // --- Visual Articulation, Running Dust, Scarf, Birds & Camera ---
   if (r.grounded && !r.sliding) {
-    r.runPhase += (r.x - prevX) * 1.35;
-    if (Math.random() < dt * 18) {
+    r.runPhase += dxStep * 1.45;
+    if (Math.random() < dt * 20) {
       spawnParticle(
         state,
         r.x - 0.15,
         r.y + 0.06,
-        -r.vx * 0.14 - Math.random() * 1.2,
-        0.3 + Math.random() * 0.9,
-        0.14 + Math.random() * 0.08,
+        -r.vx * 0.16 - Math.random() * 1.4,
+        0.3 + Math.random() * 1.0,
+        0.15 + Math.random() * 0.08,
         0.44,
         palette.terrainCrest,
         'dust'
@@ -1428,29 +1524,97 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     }
   }
   const targetLean = r.dashing
-    ? 0.42
+    ? 0.44
     : r.gliding
-      ? 0.58
+      ? 0.6
       : r.sliding
         ? -0.22
         : r.grounded
-          ? Math.atan(r.groundSlope) * 0.75 + 0.15
-          : Math.max(-0.34, Math.min(0.34, -r.vy * 0.018));
+          ? Math.atan(r.groundSlope) * 0.78 + 0.18
+          : Math.max(-0.36, Math.min(0.36, -r.vy * 0.018));
   r.leanAngle += (targetLean - r.leanAngle) * Math.min(1, dt * 12);
   r.squashX += (1 - r.squashX) * Math.min(1, dt * 12);
   r.squashY += (1 - r.squashY) * Math.min(1, dt * 12);
 
   updateScarf(state.scarf, r, state.overdrive ? 1.0 : state.flow, state.time, dt);
-  const camGroundY = terrain.solid ? terrain.y : Math.min(r.y, state.camera.y - 2.4);
+  const camGroundY = terrain.solid ? terrain.y : Math.min(r.y, state.camera.y - 2.2);
   updateCamera(state.camera, r, state.overdrive ? 1.0 : state.flow, camGroundY, dt);
   updateParticles(state, dt);
   updateBirds(state, dt);
 }
 
-function handleHazardOrFall(state: RunState, fromChasm = false): boolean {
+function shatterStructure(
+  state: RunState,
+  s: RunState['structures'][number],
+  label: string,
+  color: string,
+  fragments: number,
+  hitstop: number
+): void {
+  s.shattered = true;
+  s.shatterTime = 0;
+  state.hitstopTimer = hitstop;
+  state.camera.shake = Math.max(state.camera.shake, 0.34);
+  state.camera.warp = Math.max(state.camera.warp, 0.62);
+  state.events.push({ type: 'shatter' });
+  registerTrick(state, label, 0.22, 260);
+  spawnParticle(state, s.x + s.width * 0.5, s.y + s.height * 0.5, 0, 0, 0.65, 0.44, color, 'ring');
+  for (let k = 0; k < fragments; k++) {
+    spawnParticle(
+      state,
+      s.x + s.width * 0.5,
+      s.y + Math.random() * s.height,
+      state.runner.vx * 0.55 + 3 + Math.random() * 9,
+      (Math.random() - 0.25) * 10,
+      0.24 + Math.random() * 0.16,
+      0.62,
+      color,
+      'shard'
+    );
+  }
+}
+
+function handleHazardOrFall(
+  state: RunState,
+  fromChasm = false,
+  obstacle?: RunState['structures'][number]
+): boolean {
+  const r = state.runner;
+  const palette = WORLD_PALETTES[state.worldId];
+
+  // Aegis Flow Shield absorbs non-chasm obstacle hits in a dramatic slow-mo burst!
+  if (!fromChasm && r.hasShield && !state.zenMode) {
+    r.hasShield = false;
+    r.invulnTimer = 1.45;
+    r.vy = Math.max(r.vy, 7.5);
+    state.hitstopTimer = 0.045;
+    state.camera.shake = 0.42;
+    state.lightPulse = 0.72;
+    state.events.push({ type: 'shieldBreak' });
+    spawnWhisper(state, 'AEGIS SHATTER', r.x, r.y + 2.4);
+    if (obstacle) {
+      obstacle.shattered = true;
+      obstacle.shatterTime = 0;
+    }
+    spawnParticle(state, r.x, r.y + 0.9, 0, 0, 0.8, 0.5, palette.accentGlow, 'ring');
+    for (let k = 0; k < 18; k++) {
+      const a = (k / 18) * Math.PI * 2;
+      spawnParticle(
+        state,
+        r.x,
+        r.y + 0.9,
+        Math.cos(a) * 6.5,
+        Math.sin(a) * 6.5,
+        0.18,
+        0.55,
+        palette.accentGlow,
+        'shard'
+      );
+    }
+    return false;
+  }
+
   if (state.zenMode) {
-    const r = state.runner;
-    const palette = WORLD_PALETTES[state.worldId];
     let rescueY = state.camera.y + 1.5;
     for (let x = r.x; x < r.x + 28; x += 2) {
       const t = sampleTerrain(state.spans, x);
@@ -1488,6 +1652,7 @@ function handleHazardOrFall(state: RunState, fromChasm = false): boolean {
     return false;
   }
 
+  bankCombo(state);
   state.phase = 'fallen';
   state.camera.shake = 0.48;
   state.events.push({ type: 'fall' });
@@ -1516,6 +1681,15 @@ function updateParticles(state: RunState, dt: number): void {
   }
 }
 
+function updateAfterimages(state: RunState, dt: number): void {
+  for (let i = 0; i < state.afterimages.length; i++) {
+    const g = state.afterimages[i];
+    if (!g.active) continue;
+    g.life -= dt;
+    if (g.life <= 0) g.active = false;
+  }
+}
+
 function updateBirds(state: RunState, dt: number): void {
   const camX = state.camera.x;
   const camY = state.camera.y;
@@ -1530,7 +1704,7 @@ function updateBirds(state: RunState, dt: number): void {
       if (i < 7) {
         b.x = camX + 24 + i * 5.0;
         b.y = camY + 2.2 + (i % 4) * 1.9;
-        b.vx = 4.2 + (i % 3) * 1.1;
+        b.vx = 4.5 + (i % 3) * 1.1;
         b.vy = 0.1;
       } else {
         b.active = false;
@@ -1540,7 +1714,7 @@ function updateBirds(state: RunState, dt: number): void {
 }
 
 function updateShootingStars(state: RunState, dt: number, starAlpha: number): void {
-  if (starAlpha > 0.35 && Math.random() < dt * 0.55) {
+  if (starAlpha > 0.35 && Math.random() < dt * 0.65) {
     for (let i = 0; i < state.shootingStars.length; i++) {
       const st = state.shootingStars[i];
       if (!st.active) {
@@ -1603,11 +1777,15 @@ export function getHudSnapshot(state: RunState): HudSnapshot {
     zenMode: state.zenMode,
     progress,
     distance: Math.floor(state.distance),
+    score: state.score,
+    comboPoints: state.comboPoints,
+    comboMultiplier: state.comboMultiplier,
     shardsCollected: state.shardsCollected,
     shardGoal: state.shardGoal,
     flow: state.flow,
     peakFlow: state.peakFlow,
     overdrive: state.overdrive,
+    hasShield: state.runner.hasShield,
     trickCombo: state.trickCombo,
     somersaultsLanded: state.somersaultsLanded,
     starsEarned: computeStarsEarned(state),

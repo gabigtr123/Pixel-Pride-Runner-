@@ -24,13 +24,14 @@ export type StructureKind =
   | 'gate'      // Luminous Light Gate: resets air-dash, boosts speed & flow
   | 'ribbon'    // Flowing luminous aerial ribbon rail (World 2 signature)
   | 'monolith'  // Etched stone wall-kick obelisk (World 3 signature)
-  | 'barrier'   // Translucent crystal prism: jump over OR light-dash / overdrive to shatter
+  | 'barrier'   // Translucent crystal temple gate: jump over OR smash with Dash/Overdrive!
   | 'hazard'    // Dark geometric obsidian thorns (near-miss grazeable!)
   | 'updraft'   // Shimmering vertical wind column that lifts gliding travelers high
   | 'bridge'    // Ancient sandstone slab that gracefully crumbles after passage
   | 'bounce'    // Luminous architectural lotus resonance pad: launches sky-high for flips!
   | 'ring'      // Floating golden harmonic speed ring: chainable aerial trajectory boost!
-  | 'banner';   // Interactive silk prayer banner / temple lantern awakened as you glide past!
+  | 'banner'    // Interactive silk prayer banner / temple lantern awakened as you glide past!
+  | 'boulder';  // Dynamic rolling ancient stone sphere tumbling down slopes (vault or smash!)
 
 export interface WorldStructure {
   id: number;
@@ -40,21 +41,19 @@ export interface WorldStructure {
   y: number;
   width: number;
   height: number;
-  /** Optional end elevation for sloped ribbons or stepped platforms. */
   endY?: number;
-  /** Optional clearance below an arch lintel (meters). */
   clearance?: number;
-  /** Runtime flags (mutated safely per run). */
   triggered?: boolean;
   shattered?: boolean;
   shatterTime?: number;
   grazed?: boolean;
-  /** Crumble bridge runtime state */
   collapseTimer?: number;
   collapsed?: boolean;
   fallOffset?: number;
-  /** Interactive banner ripple energy (0..1) */
   ripple?: number;
+  /** Dynamic rolling boulder kinematics */
+  vx?: number;
+  rot?: number;
 }
 
 export interface LightShard {
@@ -77,6 +76,18 @@ export interface AmbientParticle {
   maxLife: number;
   color: string;
   kind: 'dust' | 'spark' | 'shard' | 'ring' | 'wind' | 'petal' | 'ember';
+}
+
+export interface HeroAfterimage {
+  active: boolean;
+  x: number;
+  y: number;
+  leanAngle: number;
+  spinAngle: number;
+  sliding: boolean;
+  gliding: boolean;
+  life: number;
+  maxLife: number;
 }
 
 export interface AmbientBird {
@@ -144,7 +155,6 @@ export interface RunnerState {
   coyoteTimer: number;
   jumpBufferTimer: number;
   dashBufferTimer: number;
-  /** Visual articulation & aerial mastery */
   runPhase: number;
   leanAngle: number;
   spinAngle: number;
@@ -156,6 +166,9 @@ export interface RunnerState {
   invulnTimer: number;
   wallKickTimer: number;
   zenRescueTimer: number;
+  /** Luminous Aegis Flow Shield: absorbs 1 mistake in dramatic slow-mo explosion! */
+  hasShield: boolean;
+  afterimageTimer: number;
 }
 
 export interface ScarfNode {
@@ -168,11 +181,11 @@ export interface ScarfNode {
 export interface CameraState {
   x: number;
   y: number;
-  /** Vertical world span in meters visible on screen (smaller = zoomed in). */
   viewHeight: number;
   shake: number;
-  /** Subtle dynamic warp kick when threading speed rings or activating Overdrive (0..1). */
   warp: number;
+  /** Subtle dynamic Dutch-tilt banking (radians) on steep dives, grinds & rings! */
+  roll: number;
 }
 
 export interface StageDefinition {
@@ -225,6 +238,8 @@ export type AudioEvent =
   | { type: 'graze' }
   | { type: 'banner' }
   | { type: 'overdrive' }
+  | { type: 'shieldBreak' }
+  | { type: 'comboBank'; points: number }
   | { type: 'zenRescue' }
   | { type: 'complete' }
   | { type: 'fall' };
@@ -241,6 +256,10 @@ export interface RunState {
   zenMode: boolean;
   time: number;
   distance: number;
+  score: number;
+  comboPoints: number;
+  comboMultiplier: number;
+  comboTimer: number;
   shardsCollected: number;
   totalShards: number;
   shardGoal: number;
@@ -251,17 +270,12 @@ export interface RunState {
   trickCombo: number;
   trickComboTimer: number;
   somersaultsLanded: number;
-  /** Smooth 0..1 luminous flow state (drives scarf, lighting, camera & orchestra). */
   flow: number;
   peakFlow: number;
-  /** Radiant Overdrive active when flow >= 0.85 (smashes hazards, blazing comet scarf!). */
   overdrive: boolean;
   overdriveTimer: number;
-  /** 0..1 day-to-night cycle phase (fixed per stage or smoothly cycling in Endless). */
   skyCycle: number;
-  /** Subtle luminous screen bloom pulse on major moments (0..1). */
   lightPulse: number;
-  /** Brief tactile freeze (seconds) on crystal shatter / bounce / near-miss. */
   hitstopTimer: number;
   runner: RunnerState;
   scarf: ScarfNode[];
@@ -272,6 +286,8 @@ export interface RunState {
   landmarks: ScenicLandmark[];
   particles: AmbientParticle[];
   particleCursor: number;
+  afterimages: HeroAfterimage[];
+  afterimageCursor: number;
   birds: AmbientBird[];
   birdCursor: number;
   shootingStars: ShootingStar[];
@@ -317,11 +333,15 @@ export interface HudSnapshot {
   zenMode: boolean;
   progress: number;
   distance: number;
+  score: number;
+  comboPoints: number;
+  comboMultiplier: number;
   shardsCollected: number;
   shardGoal: number;
   flow: number;
   peakFlow: number;
   overdrive: boolean;
+  hasShield: boolean;
   trickCombo: number;
   somersaultsLanded: number;
   starsEarned: number;

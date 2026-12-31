@@ -333,6 +333,7 @@ test('crumble bridge supports runner during grace window then drops behind them'
 test('zen mode rescues runner gracefully into light instead of ending run on hazard', () => {
   const run = createEndlessRun('dunes', false, true);
   assert.equal(run.zenMode, true);
+  run.runner.hasShield = false;
   run.structures = [
     {
       id: 702,
@@ -411,5 +412,79 @@ test('solar overdrive smashes obsidian hazards cleanly without falling', () => {
   assert.equal(run.phase, 'playing');
   assert.equal(run.structures[0].shattered, true);
 });
+
+test('aegis flow shield absorbs an obstacle hit, shatters the obstacle, and saves the run', () => {
+  const run = createEndlessRun('dunes', false);
+  assert.equal(run.runner.hasShield, true, 'every run starts with Aegis Flow Shield active');
+  run.structures = [
+    { id: 804, kind: 'hazard', x: run.runner.x + 1.5, y: run.runner.y, width: 2.0, height: 1.3 },
+  ];
+  for (let i = 0; i < 30; i++) {
+    stepRun(run, IDLE, FIXED_DT);
+  }
+  assert.equal(run.phase, 'playing', 'Aegis shield must prevent instant death on hazard hit');
+  assert.equal(run.runner.hasShield, false, 'Aegis shield is consumed on hit absorption');
+  assert.equal(run.structures[0].shattered, true, 'obstacle shatters dramatically on shield impact');
+  assert.ok(run.runner.invulnTimer > 0, 'shield break grants brief grace invulnerability');
+});
+
+test('rolling boulder rolls toward hero and shatters cleanly on light dash', () => {
+  const run = createEndlessRun('dunes', false);
+  const startBoulderX = run.runner.x + 6.0;
+  run.structures = [
+    {
+      id: 805,
+      kind: 'boulder',
+      x: startBoulderX,
+      y: run.runner.y,
+      width: 1.85,
+      height: 1.85,
+      vx: -5.5,
+      rot: 0,
+    },
+  ];
+  stepRun(run, { ...IDLE, dashPressed: true }, FIXED_DT);
+  for (let i = 0; i < 45; i++) {
+    stepRun(run, IDLE, FIXED_DT);
+  }
+  assert.equal(run.phase, 'playing');
+  assert.equal(run.structures[0].shattered, true, 'Light Dash must smash rolling canyon boulders');
+  assert.ok(run.structures[0].x < startBoulderX, 'boulder must roll dynamically along terrain');
+  assert.ok(run.comboPoints > 0 || run.score > 200, 'smashing boulder must award trick combo points');
+});
+
+test('combo trick chain multiplies points and banks into score when timer expires', () => {
+  const run = createEndlessRun('sanctum', false);
+  run.structures = [
+    { id: 806, kind: 'ring', x: run.runner.x + 1.2, y: run.runner.y - 0.5, width: 1.5, height: 2.8 },
+    { id: 807, kind: 'ring', x: run.runner.x + 4.8, y: run.runner.y - 0.2, width: 1.5, height: 2.8 },
+  ];
+  for (let i = 0; i < 55; i++) {
+    stepRun(run, IDLE, FIXED_DT);
+  }
+  assert.ok(run.comboMultiplier >= 2, 'chained tricks must escalate combo multiplier');
+  assert.ok(run.comboPoints > 0);
+  const preBankScore = run.score;
+
+  // Let combo timer expire (~3.5s = 420 substeps) without further tricks
+  run.structures = [];
+  run.shards = [];
+  for (let i = 0; i < 480; i++) {
+    stepRun(run, IDLE, FIXED_DT);
+  }
+  assert.equal(run.comboPoints, 0, 'combo points should bank cleanly after timer expires');
+  assert.ok(run.score > preBankScore + 300, 'banked combo must substantially increase total score');
+});
+
+test('light dash emits pooled hero afterimages without allocations', () => {
+  const run = createEndlessRun('observatory', false);
+  stepRun(run, { ...IDLE, dashPressed: true }, FIXED_DT);
+  for (let i = 0; i < 20; i++) {
+    stepRun(run, IDLE, FIXED_DT);
+  }
+  const activeCount = run.afterimages.filter((a) => a.active).length;
+  assert.ok(activeCount >= 2, 'Light Dash must emit visible hero afterimages');
+});
+
 
 

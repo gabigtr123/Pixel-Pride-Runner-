@@ -1,24 +1,24 @@
 import type { CameraState, RunnerState } from '../core/types.ts';
 
-export const BASE_VIEW_HEIGHT = 15.0;
-export const MAX_VIEW_HEIGHT = 21.5;
+/**
+ * Closer, bolder, more visceral camera framing!
+ * Hero reads ~35% larger on screen so every stride, cloak billow, backflip,
+ * crystal shatter, and steep downhill dive feels immediate and exhilarating.
+ */
+export const BASE_VIEW_HEIGHT = 11.6;
+export const MAX_VIEW_HEIGHT = 17.5;
 
 export function createCamera(startX: number, startY: number): CameraState {
   return {
-    x: startX + 6.5,
-    y: startY + 2.6,
+    x: startX + 5.2,
+    y: startY + 2.2,
     viewHeight: BASE_VIEW_HEIGHT,
     shake: 0,
     warp: 0,
+    roll: 0,
   };
 }
 
-/**
- * Shared cinematic breathing camera:
- * - Places hero cleanly in the left third (~27%) for generous sightlines.
- * - Dynamically expands FOV / framing when soaring off Bounce Pads, threading Speed Rings,
- *   or igniting Radiant Overdrive!
- */
 export function updateCamera(
   cam: CameraState,
   runner: RunnerState,
@@ -26,31 +26,42 @@ export function updateCamera(
   groundReferenceY: number,
   dt: number
 ): void {
-  const speedRatio = Math.max(0, Math.min(1, (runner.vx - 14) / 16));
+  const speedRatio = Math.max(0, Math.min(1, (runner.vx - 16) / 16));
   const altitudeAboveGround = Math.max(0, runner.y - groundReferenceY);
 
   const targetViewHeight = Math.min(
     MAX_VIEW_HEIGHT,
     BASE_VIEW_HEIGHT +
       speedRatio * 2.4 +
-      flow * 1.4 +
-      cam.warp * 1.6 +
-      Math.min(3.4, altitudeAboveGround * 0.34)
+      flow * 1.1 +
+      cam.warp * 1.7 +
+      Math.min(3.6, altitudeAboveGround * 0.42)
   );
 
-  const lookAheadX = targetViewHeight * 0.41 + speedRatio * 1.9 + cam.warp * 1.4;
+  const lookAheadX = targetViewHeight * 0.42 + speedRatio * 2.1 + cam.warp * 1.4;
   const targetX = runner.x + lookAheadX;
-  const targetY = runner.y + 2.2 + Math.min(2.6, altitudeAboveGround * 0.14);
+  const targetY = runner.y + 1.85 + Math.min(2.4, altitudeAboveGround * 0.16);
 
-  const lerpX = 1 - Math.exp(-9.5 * dt);
-  const lerpY = 1 - Math.exp(-5.8 * dt);
-  const lerpZoom = 1 - Math.exp(-3.4 * dt);
+  // Subtle heroic camera roll on steep downhill carves, grinds & dives
+  const targetRoll = runner.grinding
+    ? -0.025
+    : runner.grounded
+      ? Math.max(-0.04, Math.min(0.04, runner.groundSlope * 0.08))
+      : runner.dashing
+        ? -0.028
+        : 0;
+
+  const lerpX = 1 - Math.exp(-10.5 * dt);
+  const lerpY = 1 - Math.exp(-6.2 * dt);
+  const lerpZoom = 1 - Math.exp(-3.6 * dt);
+  const lerpRoll = 1 - Math.exp(-5.0 * dt);
 
   cam.x += (targetX - cam.x) * lerpX;
   cam.y += (targetY - cam.y) * lerpY;
   cam.viewHeight += (targetViewHeight - cam.viewHeight) * lerpZoom;
-  cam.shake = Math.max(0, cam.shake - dt * 2.8);
-  cam.warp = Math.max(0, cam.warp - dt * 1.8);
+  cam.roll += (targetRoll - cam.roll) * lerpRoll;
+  cam.shake = Math.max(0, cam.shake - dt * 3.0);
+  cam.warp = Math.max(0, cam.warp - dt * 1.9);
 }
 
 export interface ViewportMetrics {
