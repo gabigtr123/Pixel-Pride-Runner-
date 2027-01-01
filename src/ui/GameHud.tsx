@@ -9,6 +9,16 @@ export interface ProjectedWhisper {
   alpha: number;
 }
 
+export interface ProjectedDamageNumber {
+  id: number;
+  value: string;
+  crit: boolean;
+  xPct: number;
+  yPct: number;
+  alpha: number;
+  scale: number;
+}
+
 export interface ActiveControlHints {
   left: boolean;
   right: boolean;
@@ -21,6 +31,7 @@ export interface ActiveControlHints {
 interface GameHudProps {
   hud: HudSnapshot;
   whispers: ProjectedWhisper[];
+  damageNumbers: ProjectedDamageNumber[];
   muted: boolean;
   showHint: boolean;
   damageFlash: boolean;
@@ -52,6 +63,7 @@ function getStyleRank(comboMultiplier: number): { rank: string; color: string; g
 export const GameHud: React.FC<GameHudProps> = ({
   hud,
   whispers,
+  damageNumbers,
   muted,
   showHint,
   damageFlash,
@@ -88,8 +100,26 @@ export const GameHud: React.FC<GameHudProps> = ({
         />
       )}
 
-      {/* World-Projected Combat & Trick Whispers */}
+      {/* World-Projected Combat Whispers & Floating Damage Numbers */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        {damageNumbers.map((d) => (
+          <div
+            key={`dmg-${d.id}`}
+            style={{
+              left: `${d.xPct}%`,
+              top: `${d.yPct}%`,
+              opacity: d.alpha,
+              transform: `translate(-50%, -50%) scale(${d.scale})`,
+            }}
+            className={`absolute whitespace-nowrap font-extrabold tracking-[0.06em] tabular-nums ${
+              d.crit
+                ? 'text-xl text-[#FFE066] [text-shadow:0_2px_8px_rgba(6,8,18,0.98),0_0_16px_rgba(255,190,40,0.85)] sm:text-2xl'
+                : 'text-base text-[#FFF8E8] [text-shadow:0_2px_6px_rgba(6,8,18,0.95)] sm:text-lg'
+            }`}
+          >
+            {d.value}
+          </div>
+        ))}
         {whispers.map((w) => (
           <div
             key={w.id}

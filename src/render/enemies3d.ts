@@ -11,6 +11,10 @@ interface PaintedEnemyRig {
   spriteMat: THREE.MeshStandardMaterial;
   glowSprite: THREE.Sprite;
   glowMat: THREE.SpriteMaterial;
+  hpBg: THREE.Mesh;
+  hpFill: THREE.Mesh;
+  hpFillMat: THREE.MeshBasicMaterial;
+  hpBaseY: number;
   kind: EnemyKind;
   worldBuiltFor: WorldId;
 }
@@ -19,7 +23,7 @@ interface PaintedEnemyRig {
  * Painted 2.5D Enemies Layer:
  * - Renders the 4 hand-painted studio enemy sprites (Obsidian Sentinel Drone, Armored Sand Scarab,
  *   Astral Guardian Golem, Winged Sanctum Guardian) on dynamically lit 2.5D planes
- * - Telegraph flare halo, hover/skitter animations, grounded contact shadow for Scarabs
+ * - Telegraph flare halo, floating enemy HP bars, warm hit-flash, stagger recoil, dying tumble
  * - Glowing plasma orbs & additive slash/parry shockwave arcs
  */
 export class Enemies3DLayer {
@@ -43,6 +47,14 @@ export class Enemies3DLayer {
   }> = [];
 
   private readonly unitPlaneGeo = new THREE.PlaneGeometry(1, 1);
+  private readonly hpBgGeo = new THREE.PlaneGeometry(1.56, 0.16);
+  private readonly hpFillGeo = new THREE.PlaneGeometry(1.48, 0.10);
+  private readonly hpBgMat = new THREE.MeshBasicMaterial({
+    color: '#090B14',
+    transparent: true,
+    opacity: 0.86,
+    depthWrite: false,
+  });
   private readonly shadowGeo = new THREE.CircleGeometry(0.85, 18);
   private readonly shadowMat = new THREE.MeshBasicMaterial({
     color: '#07060C',
@@ -143,18 +155,20 @@ export class Enemies3DLayer {
     });
     const glowSprite = new THREE.Sprite(glowMat);
 
+    let hpBaseY = 1.85;
     if (kind === 'drone') {
       spriteMesh.scale.set(2.35, 2.35, 1);
       spriteMesh.position.set(0, 0.25, 0.06);
       glowSprite.position.set(0, 0.25, -0.18);
       glowSprite.scale.set(2.8, 2.8, 1);
+      hpBaseY = 1.65;
     } else if (kind === 'scarab') {
-      // Bottom-aligned scarab sprite (feet at v = 0.06 from bottom)
       const size = 2.48;
       spriteMesh.scale.set(size, size, 1);
       spriteMesh.position.set(0, size * (0.5 - 0.06), 0.06);
       glowSprite.position.set(-0.25, 0.72, -0.16);
       glowSprite.scale.set(2.4, 1.9, 1);
+      hpBaseY = 1.85;
 
       const shadow = new THREE.Mesh(this.shadowGeo, this.shadowMat);
       shadow.rotation.x = -Math.PI * 0.5;
@@ -167,9 +181,26 @@ export class Enemies3DLayer {
       spriteMesh.position.set(0, 1.78, 0.06);
       glowSprite.position.set(0, 1.75, -0.22);
       glowSprite.scale.set(4.2, 4.2, 1);
+      hpBaseY = 3.55;
     }
 
-    root.add(glowSprite, spriteMesh);
+    const hpBg = new THREE.Mesh(this.hpBgGeo, this.hpBgMat);
+    hpBg.position.set(0, hpBaseY, 0.22);
+    hpBg.renderOrder = 7;
+    hpBg.visible = false;
+
+    const hpFillMat = new THREE.MeshBasicMaterial({
+      color: '#FF5468',
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+    });
+    const hpFill = new THREE.Mesh(this.hpFillGeo, hpFillMat);
+    hpFill.position.set(0, hpBaseY, 0.24);
+    hpFill.renderOrder = 8;
+    hpFill.visible = false;
+
+    root.add(glowSprite, spriteMesh, hpBg, hpFill);
     this.group.add(root);
 
     return {
@@ -178,18 +209,27 @@ export class Enemies3DLayer {
       spriteMat,
       glowSprite,
       glowMat,
+      hpBg,
+      hpFill,
+      hpFillMat,
+      hpBaseY,
       kind,
       worldBuiltFor: worldId,
     };
+  }
+
+  private disposeRig(rig: PaintedEnemyRig): void {
+    this.group.remove(rig.group);
+    rig.spriteMat.dispose();
+    rig.glowMat.dispose();
+    rig.hpFillMat.dispose();
   }
 
   update(state: RunState, palette: WorldPalette, worldLeft: number, worldRight: number): void {
     if (state !== this.lastStateRef) {
       this.lastStateRef = state;
       for (const rig of this.rigs.values()) {
-        this.group.remove(rig.group);
-        rig.spriteMat.dispose();
-        rig.glowMat.dispose();
+        this.disposeRig(rig);
       }
       this.rigs.clear();
     }
@@ -199,53 +239,89 @@ export class Enemies3DLayer {
 
     for (let i = 0; i < state.enemies.length; i++) {
       const e = state.enemies[i];
-      if (!e.alive || e.x < worldLeft - 6 || e.x > worldRight + 10) continue;
+      const isDying = !e.alive && (e.deathTimer ?? 0) > 0;
+      if ((!e.alive && !isDying) || e.x < worldLeft - 6 || e.x > worldRight + 10) continue;
       seen.add(e.id);
 
       let rig = this.rigs.get(e.id);
       if (!rig || rig.worldBuiltFor !== state.worldId || rig.kind !== e.kind) {
-        if (rig) {
-          this.group.remove(rig.group);
-          rig.spriteMat.dispose();
-          rig.glowMat.dispose();
-        }
+        if (rig) this.disposeRig(rig);
         rig = this.buildEnemyRig(e.kind, state.worldId, palette);
         this.rigs.set(e.id, rig);
       }
 
       rig.group.position.set(e.x, e.y, 0);
 
+      if (isDying) {
+        const dtFrac = Math.max(0, Math.min(1, (e.deathTimer ?? 0) / 0.42));
+        rig.hpBg.visible = false;
+        rig.hpFill.visible = false;
+        rig.spriteMat.emissive.set('#FFE6A3');
+        rig.spriteMat.emissiveIntensity = 1.4 * dtFrac;
+        rig.spriteMat.opacity = dtFrac;
+        rig.glowMat.opacity = 0.55 * dtFrac;
+        const spinDir = (e.knockbackVx ?? 1) >= 0 ? -1 : 1;
+        rig.spriteMesh.rotation.z = spinDir * (1 - dtFrac) * 4.5;
+        const shrink = 0.35 + dtFrac * 0.65;
+        rig.group.scale.setScalar(shrink);
+        continue;
+      }
+
+      rig.group.scale.setScalar(1);
       const tele = Math.min(1, e.telegraphTimer);
-      rig.spriteMat.emissiveIntensity = (isObs ? 0.44 : 0.34) + tele * 0.55;
-      rig.glowMat.color.set(tele > 0.25 ? '#FFE6B0' : palette.hazardGlow);
-      rig.glowMat.opacity = 0.24 + tele * 0.46;
+      const hitFlash = (e.hitFlashTimer ?? 0) > 0;
+      const staggered = (e.staggerTimer ?? 0) > 0;
+
+      // Warm golden-amber hit-flash on impact (keeps sprite crisp & readable, never washed-out white!)
+      rig.spriteMat.emissive.set(hitFlash ? '#FFE09E' : tele > 0.55 ? '#FF9A62' : '#FFFFFF');
+      rig.spriteMat.emissiveIntensity = hitFlash
+        ? 1.45
+        : (isObs ? 0.44 : 0.34) + tele * 0.65;
+      rig.spriteMat.opacity = 1.0;
+      rig.glowMat.color.set(hitFlash ? '#FFF0B0' : tele > 0.25 ? '#FF9F45' : palette.hazardGlow);
+      rig.glowMat.opacity = hitFlash ? 0.72 : 0.24 + tele * 0.48;
+
+      // Floating HP bar shown whenever enemy has taken damage or is actively telegraphing a multi-hit enemy
+      const maxHp = e.maxHp ?? 25;
+      const hp = e.hp ?? maxHp;
+      const showBar = maxHp > 25 && (hp < maxHp || tele > 0.25);
+      rig.hpBg.visible = showBar;
+      rig.hpFill.visible = showBar;
+      if (showBar) {
+        const ratio = Math.max(0.02, Math.min(1, hp / maxHp));
+        rig.hpFill.scale.x = ratio;
+        rig.hpFill.position.x = -(1 - ratio) * (1.48 * 0.5);
+        rig.hpFillMat.color.set(hitFlash ? '#FFF2B8' : '#FF4D6D');
+      }
+
+      const dirSign = (e.facing ?? -1) > 0 ? -1 : 1; // Source enemy art faces left by default
+      const staggerTilt = staggered ? -dirSign * 0.24 : 0;
 
       if (e.kind === 'drone') {
         const hover = Math.sin(state.time * 3.8 + e.phase) * 0.16;
         rig.spriteMesh.position.y = 0.25 + hover;
-        rig.spriteMesh.rotation.z = Math.sin(state.time * 2.4 + e.phase) * 0.10 + tele * 0.14;
+        rig.spriteMesh.rotation.z = Math.sin(state.time * 2.4 + e.phase) * 0.10 + tele * 0.14 + staggerTilt;
         const sc = 2.35 * (1 + tele * 0.10);
-        rig.spriteMesh.scale.set(sc, sc, 1);
+        rig.spriteMesh.scale.set(sc * dirSign, sc, 1);
       } else if (e.kind === 'scarab') {
         const skitter = Math.sin(state.time * 16 + e.phase) * 0.05;
         const bounce = Math.abs(Math.sin(state.time * 16 + e.phase)) * 0.06;
-        rig.spriteMesh.rotation.z = skitter;
+        rig.spriteMesh.rotation.z = skitter + staggerTilt;
         rig.spriteMesh.position.y = 2.48 * 0.44 + bounce;
+        rig.spriteMesh.scale.set(2.48 * dirSign, 2.48, 1);
       } else {
         const hover = Math.sin(state.time * 2.6 + e.phase) * 0.18;
         const baseSize = state.worldId === 'sanctum' ? 4.0 : 3.65;
         const sc = baseSize * (1 + tele * 0.07);
-        rig.spriteMesh.position.set(-tele * 0.28, 1.78 + hover, 0.06);
-        rig.spriteMesh.rotation.z = Math.sin(state.time * 1.8 + e.phase) * 0.04;
-        rig.spriteMesh.scale.set(sc, sc, 1);
+        rig.spriteMesh.position.set(-tele * 0.28 * dirSign, 1.78 + hover, 0.06);
+        rig.spriteMesh.rotation.z = Math.sin(state.time * 1.8 + e.phase) * 0.04 + staggerTilt;
+        rig.spriteMesh.scale.set(sc * dirSign, sc, 1);
       }
     }
 
     for (const [id, rig] of this.rigs.entries()) {
       if (!seen.has(id)) {
-        this.group.remove(rig.group);
-        rig.spriteMat.dispose();
-        rig.glowMat.dispose();
+        this.disposeRig(rig);
         this.rigs.delete(id);
       }
     }

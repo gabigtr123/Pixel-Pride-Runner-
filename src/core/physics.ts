@@ -14,6 +14,7 @@ import type {
 } from './types.ts';
 import { createScarf, resetScarf, updateScarf } from './scarf.ts';
 import {
+  createDamageNumberPool,
   createOrbPool,
   createSlashPool,
   shatterNearbyGroundEnemies,
@@ -127,6 +128,7 @@ export function spawnAfterimage(state: RunState): void {
   g.active = true;
   g.x = r.x;
   g.y = r.y;
+  g.facing = r.facing;
   g.leanAngle = r.leanAngle;
   g.spinAngle = r.spinAngle;
   g.sliding = r.sliding;
@@ -298,6 +300,7 @@ export function createStageRun(
     skyCycle: WORLD_PALETTES[stage.worldId].defaultSkyCycle,
     lightPulse: 0,
     hitstopTimer: 0,
+    slowMoTimer: 0,
     runner: {
       x: startX,
       y: startY,
@@ -319,6 +322,7 @@ export function createStageRun(
       slashCooldown: 0,
       slashBufferTimer: 0,
       slashCombo: 0,
+      swingId: 0,
       attackKind: 'none',
       grinding: false,
       grindStructureId: null,
@@ -361,6 +365,8 @@ export function createStageRun(
     shootingStars: createShootingStarPool(),
     whispers: createWhisperPool(),
     whisperCursor: 0,
+    damageNumbers: createDamageNumberPool(),
+    damageNumberCursor: 0,
     ghostPlayback,
     ghostRecording: [{ t: 0, x: startX, y: startY, sliding: 0, gliding: 0 }],
     ghostRecordTimer: 0,
@@ -432,6 +438,7 @@ export function createEndlessRun(
     skyCycle: WORLD_PALETTES[worldId].defaultSkyCycle,
     lightPulse: 0,
     hitstopTimer: 0,
+    slowMoTimer: 0,
     runner: {
       x: startX,
       y: startY,
@@ -453,6 +460,7 @@ export function createEndlessRun(
       slashCooldown: 0,
       slashBufferTimer: 0,
       slashCombo: 0,
+      swingId: 0,
       attackKind: 'none',
       grinding: false,
       grindStructureId: null,
@@ -503,6 +511,8 @@ export function createEndlessRun(
     shootingStars: createShootingStarPool(),
     whispers: createWhisperPool(),
     whisperCursor: 0,
+    damageNumbers: createDamageNumberPool(),
+    damageNumberCursor: 0,
     ghostPlayback: null,
     ghostRecording: [],
     ghostRecordTimer: 0,
@@ -592,18 +602,29 @@ function addFlow(state: RunState, delta: number): void {
   }
 }
 
-export function stepRun(state: RunState, rawInput: InputState, dt: number): void {
+export function stepRun(state: RunState, rawInput: InputState, rawDt: number): void {
   if (state.phase === 'paused' || state.phase === 'fallen') {
     return;
   }
 
+  // Always capture player button presses even during hitstop freeze frames!
+  if (rawInput.jumpPressed) state.runner.jumpBufferTimer = JUMP_BUFFER_TIME;
+  if (rawInput.dashPressed) state.runner.dashBufferTimer = DASH_BUFFER_TIME;
+  if (rawInput.slashPressed) state.runner.slashBufferTimer = 0.14;
+
   if (state.hitstopTimer > 0) {
-    state.hitstopTimer = Math.max(0, state.hitstopTimer - dt);
-    state.camera.shake = Math.max(0, state.camera.shake - dt * 2.0);
-    updateParticles(state, dt * 0.45);
-    updateAfterimages(state, dt * 0.45);
-    updateBirds(state, dt * 0.45);
+    state.hitstopTimer = Math.max(0, state.hitstopTimer - rawDt);
+    state.camera.shake = Math.max(0, state.camera.shake - rawDt * 2.0);
+    updateParticles(state, rawDt * 0.45);
+    updateAfterimages(state, rawDt * 0.45);
+    updateBirds(state, rawDt * 0.45);
     return;
+  }
+
+  let dt = rawDt;
+  if (state.slowMoTimer && state.slowMoTimer > 0) {
+    state.slowMoTimer = Math.max(0, state.slowMoTimer - rawDt);
+    dt = rawDt * 0.38;
   }
 
   const input = state.isTitleDemo ? computeDemoInput(state) : rawInput;
@@ -814,8 +835,9 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
   if (r.slashBufferTimer > 0 && r.slashCooldown <= 0 && !r.dashing) {
     r.slashBufferTimer = 0;
     r.slashTimer = 0.24;
-    r.slashCooldown = 0.19;
+    r.slashCooldown = 0.17;
     r.slashCombo = (r.slashCombo % 3) + 1;
+    r.swingId = (r.swingId ?? 0) + 1;
     r.attackKind = 'slash';
     r.sliding = false;
     // Crisp forward micro-lunge in facing direction (Dead Cells / Hollow Knight combat feel)
@@ -846,12 +868,13 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     }
   }
 
-  // --- Bidirectional Shadow Dash-Strike ---
+  // --- Bidirectional Shadow Dash-Strike (can cancel slash recovery!) ---
   if (r.dashBufferTimer > 0 && r.dashCooldown <= 0 && !r.dashing) {
     r.dashing = true;
     r.dashTimer = DASH_DURATION;
     r.dashCooldown = DASH_COOLDOWN;
     r.slashTimer = 0.24;
+    r.swingId = (r.swingId ?? 0) + 1;
     r.attackKind = 'slash';
     r.dashBufferTimer = 0;
     r.diving = false;

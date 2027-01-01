@@ -492,30 +492,26 @@ export class World3DLayer {
     const cx = s.x + s.width * 0.5;
 
     if (s.kind === 'platform') {
-      // Elevated painted arched stone viaduct platform matching main terrain seamlessly!
-      const h = VIADUCT_WALL_H;
-      const u0 = s.x / VIADUCT_TILE_W;
-      const u1 = (s.x + s.width) / VIADUCT_TILE_W;
-
-      const makeFace = (z: number, mat: THREE.Material): THREE.Mesh => {
-        const geo = new THREE.PlaneGeometry(s.width, h);
-        const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
-        uv.setXY(0, u0, 1);
-        uv.setXY(1, u1, 1);
-        uv.setXY(2, u0, 0);
-        uv.setXY(3, u1, 0);
-        uv.needsUpdate = true;
-        const m = new THREE.Mesh(geo, mat);
-        m.position.set(cx, s.y + s.height - h * 0.5, z);
-        return m;
-      };
-
-      const front = makeFace(1.55, this.viaductFrontMat);
-      const back = makeFace(-1.55, this.viaductBackMat);
-      const deck = new THREE.Mesh(new THREE.BoxGeometry(s.width + 0.24, 0.26, 3.25), this.crestMat);
-      deck.position.set(cx, s.y + s.height - 0.10, 0);
+      // Sleek carved floating temple bridge deck (never blocks lower path with a 6.8m wall!)
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(s.width + 0.24, 0.34, 3.25), this.crestMat);
+      deck.position.set(cx, s.y + s.height - 0.17, 0);
       deck.receiveShadow = true;
-      g.add(back, deck, front);
+
+      const frieze = new THREE.Mesh(new THREE.BoxGeometry(s.width - 0.1, 0.44, 2.85), this.corniceMat);
+      frieze.position.set(cx, s.y + s.height - 0.56, 0);
+
+      const underTrim = new THREE.Mesh(new THREE.BoxGeometry(s.width - 0.6, 0.14, 2.35), this.bronzeMat);
+      underTrim.position.set(cx, s.y + s.height - 0.85, 0);
+
+      const runeStrip = new THREE.Mesh(new THREE.BoxGeometry(s.width - 1.2, 0.08, 1.6), this.accentMat);
+      runeStrip.position.set(cx, s.y + s.height - 0.96, 0);
+
+      const bracketGeo = new THREE.BoxGeometry(0.65, 0.95, 2.55);
+      const bL = new THREE.Mesh(bracketGeo, this.stoneSolidMat);
+      bL.position.set(s.x + 0.45, s.y + s.height - 0.62, 0);
+      const bR = new THREE.Mesh(bracketGeo, this.stoneSolidMat);
+      bR.position.set(s.x + s.width - 0.45, s.y + s.height - 0.62, 0);
+      g.add(deck, frieze, underTrim, runeStrip, bL, bR);
     } else if (s.kind === 'arch') {
       // Low slide-under carved stone lintel & flanking columns matching exact physics bounds
       const clearance = s.clearance ?? 1.2;
@@ -584,20 +580,39 @@ export class World3DLayer {
       d.rotation.y = Math.PI * 0.34;
       g.add(d);
     } else if (s.kind === 'barrier') {
-      const crystal = new THREE.Mesh(new THREE.ConeGeometry(0.72, s.height, 5), this.accentMat);
-      crystal.position.set(cx, s.y + s.height * 0.5, 0);
-      g.add(crystal);
+      // Sculpted faceted crystal barrier cluster on a bronze socket
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.82, 0.32, 6), this.bronzeMat);
+      base.position.set(cx, s.y + 0.16, 0);
+      const mainCrystal = new THREE.Mesh(new THREE.ConeGeometry(0.56, s.height, 6), this.accentMat);
+      mainCrystal.position.set(cx, s.y + s.height * 0.5 + 0.1, 0);
+      const sideL = new THREE.Mesh(new THREE.ConeGeometry(0.34, s.height * 0.68, 5), this.accentMat);
+      sideL.position.set(cx - 0.38, s.y + s.height * 0.36, 0.14);
+      sideL.rotation.z = 0.24;
+      const sideR = new THREE.Mesh(new THREE.ConeGeometry(0.32, s.height * 0.62, 5), this.accentMat);
+      sideR.position.set(cx + 0.38, s.y + s.height * 0.32, -0.14);
+      sideR.rotation.z = -0.26;
+      g.add(base, mainCrystal, sideL, sideR);
     } else if (s.kind === 'boulder') {
       const sphere = new THREE.Mesh(new THREE.DodecahedronGeometry(s.width * 0.5, 1), this.stoneSolidMat);
       const runeCore = new THREE.Mesh(new THREE.TorusGeometry(s.width * 0.46, 0.07, 6, 12), this.hazardMat);
       sphere.add(runeCore);
       g.add(sphere);
     } else if (s.kind === 'hazard') {
-      const spGeo = new THREE.ConeGeometry(0.36, s.height, 4);
-      for (let k = -1; k <= 1; k++) {
-        const sp = new THREE.Mesh(spGeo, this.hazardMat);
-        sp.position.set(cx + k * 0.55, s.y + s.height * (k === 0 ? 0.5 : 0.36), 0);
-        sp.scale.y = k === 0 ? 1.0 : 0.72;
+      // Sculpted obsidian iron plinth + jagged asymmetric crimson-ember thorns
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(s.width * 0.94, 0.24, 1.45), this.stoneSolidMat);
+      plinth.position.set(cx, s.y + 0.12, 0);
+      g.add(plinth);
+      const offsets = [
+        { dx: -0.62, h: 0.72, rz: 0.22, z: 0.18 },
+        { dx: -0.22, h: 0.92, rz: 0.08, z: -0.14 },
+        { dx: 0.14, h: 1.05, rz: -0.05, z: 0.12 },
+        { dx: 0.58, h: 0.76, rz: -0.24, z: -0.16 },
+      ];
+      for (let k = 0; k < offsets.length; k++) {
+        const o = offsets[k];
+        const sp = new THREE.Mesh(new THREE.ConeGeometry(0.24, s.height * o.h, 5), this.hazardMat);
+        sp.position.set(cx + o.dx, s.y + 0.18 + s.height * o.h * 0.45, o.z);
+        sp.rotation.z = o.rz;
         g.add(sp);
       }
     } else if (s.kind === 'bridge') {
@@ -609,21 +624,26 @@ export class World3DLayer {
         g.add(slab);
       }
     } else if (s.kind === 'banner') {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, s.height, 6), this.bronzeMat);
+      // Ornate bronze war-standard with golden crossbar & gently swaying silk cloth
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.085, s.height, 8), this.bronzeMat);
       pole.position.set(s.x, s.y + s.height * 0.5, -1.55);
-      const finial = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), this.bronzeMat);
+      const crossbar = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.92, 6), this.bronzeMat);
+      crossbar.rotation.z = Math.PI * 0.5;
+      crossbar.position.set(s.x, s.y + s.height - 0.22, -1.53);
+      const finial = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), this.accentMat);
       finial.position.set(s.x, s.y + s.height + 0.16, -1.55);
 
-      const penShape = new THREE.Shape();
-      penShape.moveTo(0, 0.28);
-      penShape.quadraticCurveTo(-0.75, 0.36, -1.65, 0.10);
-      penShape.lineTo(-1.28, -0.02);
-      penShape.lineTo(-1.62, -0.22);
-      penShape.quadraticCurveTo(-0.75, -0.10, 0, -0.28);
-      penShape.closePath();
-      const flag = new THREE.Mesh(new THREE.ShapeGeometry(penShape, 8), this.bannerMat);
-      flag.position.set(s.x, s.y + s.height - 0.38, -1.53);
-      g.add(pole, finial, flag);
+      const clothShape = new THREE.Shape();
+      clothShape.moveTo(-0.36, 0);
+      clothShape.lineTo(0.36, 0);
+      clothShape.lineTo(0.32, -1.42);
+      clothShape.lineTo(0, -1.78);
+      clothShape.lineTo(-0.32, -1.42);
+      clothShape.closePath();
+      const flag = new THREE.Mesh(new THREE.ShapeGeometry(clothShape, 4), this.bannerMat);
+      flag.name = 'banner-cloth';
+      flag.position.set(s.x, s.y + s.height - 0.24, -1.51);
+      g.add(pole, crossbar, finial, flag);
     } else if (s.kind === 'updraft') {
       const col = new THREE.Mesh(
         new THREE.CylinderGeometry(s.width * 0.35, s.width * 0.45, s.height, 10, 1, true),
@@ -785,11 +805,19 @@ export class World3DLayer {
       } else if (s.kind === 'ring' || s.kind === 'gate') {
         g.visible = !s.triggered || s.kind === 'ring';
         g.scale.setScalar(s.triggered ? 0.88 : 1.0);
+      } else if (s.kind === 'banner') {
+        const cloth = g.getObjectByName('banner-cloth');
+        if (cloth) {
+          const gust = 0.08 + (s.ripple ?? 0) * 0.35;
+          cloth.rotation.x = Math.sin(state.time * 4.2 + s.x * 0.4) * gust;
+          cloth.rotation.z = Math.cos(state.time * 3.1 + s.x * 0.3) * (gust * 0.65);
+        }
       }
     }
     for (const [id, g] of this.structCache.entries()) {
       if (!seenStructs.has(id)) {
         this.structureGroup.remove(g);
+        this.disposeGroupGeometries(g);
         this.structCache.delete(id);
       }
     }
@@ -819,25 +847,39 @@ export class World3DLayer {
       }
     }
 
-    // Sanctum Finish Gate
+    // Monumental Sanctum Finish Portal Archway
     if (state.mode === 'stage' && state.stageLength > 0 && state.stageId !== this.builtFinishStageId) {
+      this.disposeGroupGeometries(this.finishGateGroup);
       this.finishGateGroup.clear();
       this.builtFinishStageId = state.stageId;
       const gx = state.stageLength;
       const sp = state.spans.find((t) => gx >= t.startX && gx <= t.endX);
       const gy = sp ? sampleSpan(sp, gx).y : 0;
 
-      const pillarGeo = new THREE.BoxGeometry(0.95, 8.2, 2.2);
-      const pL = new THREE.Mesh(pillarGeo, this.stoneSolidMat);
-      pL.position.set(gx - 2.3, gy + 4.1, 0);
-      const pR = new THREE.Mesh(pillarGeo, this.stoneSolidMat);
-      pR.position.set(gx + 2.3, gy + 4.1, 0);
-      const lintel = new THREE.Mesh(new THREE.BoxGeometry(6.2, 1.0, 2.6), this.corniceMat);
-      lintel.position.set(gx, gy + 8.5, 0);
-      const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.65, 32, 10), this.accentMat);
-      beacon.position.set(gx, gy + 16, -1.6);
-      this.finishGateGroup.add(pL, pR, lintel, beacon);
+      const plinthGeo = new THREE.BoxGeometry(1.65, 0.9, 2.7);
+      const pillarGeo = new THREE.BoxGeometry(1.05, 7.6, 2.1);
+      const pL = new THREE.Mesh(pillarGeo, this.runeMat);
+      pL.position.set(gx - 2.3, gy + 4.4, 0);
+      const pR = new THREE.Mesh(pillarGeo, this.runeMat);
+      pR.position.set(gx + 2.3, gy + 4.4, 0);
+      const plL = new THREE.Mesh(plinthGeo, this.stoneSolidMat);
+      plL.position.set(gx - 2.3, gy + 0.45, 0);
+      const plR = new THREE.Mesh(plinthGeo, this.stoneSolidMat);
+      plR.position.set(gx + 2.3, gy + 0.45, 0);
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.05, 2.75), this.corniceMat);
+      lintel.position.set(gx, gy + 8.6, 0);
+      const crown = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.65, 2.3), this.bronzeMat);
+      crown.position.set(gx, gy + 9.4, 0);
+      const portalVeil = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.6, 7.6),
+        this.flameHaloMat
+      );
+      portalVeil.position.set(gx, gy + 4.2, -0.15);
+      const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.55, 28, 10), this.accentMat);
+      beacon.position.set(gx, gy + 15, -1.6);
+      this.finishGateGroup.add(plL, plR, pL, pR, lintel, crown, portalVeil, beacon);
     } else if (state.mode !== 'stage' && this.builtFinishStageId !== null) {
+      this.disposeGroupGeometries(this.finishGateGroup);
       this.finishGateGroup.clear();
       this.builtFinishStageId = null;
     }

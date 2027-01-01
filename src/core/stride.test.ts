@@ -759,3 +759,73 @@ test('stationary dive-slam does not launch hero rightward and pacing does not fa
   assert.equal(run.distance, maxDist, 'pacing back and forth over visited ground must not inflate distance');
 });
 
+test('multi-hit combat: scarab takes stagger, knockback, hit-flash, damage number on hit 1 and tumbles in slow-mo on kill', () => {
+  const run = createEndlessRun('dunes', false);
+  const sx = run.runner.x + 2.0;
+  const sy = sampleTerrain(run.spans, sx).y;
+  run.enemies = [
+    {
+      id: 940,
+      kind: 'scarab',
+      x: sx,
+      y: sy,
+      baseX: sx,
+      baseY: sy,
+      width: 1.75,
+      height: 1.25,
+      patrolRange: 3.0,
+      vx: 0,
+      vy: 0,
+      alive: true,
+      phase: 0,
+      fireCooldown: 99,
+      telegraphTimer: 0,
+      hitAnim: 0,
+    },
+  ];
+
+  // Hit 1: light slash deals 25/50 dmg, triggers stagger + knockback + hitFlash + floating damage number
+  stepRun(run, { ...IDLE, slashPressed: true }, FIXED_DT);
+  for (let i = 0; i < 10; i++) stepRun(run, IDLE, FIXED_DT);
+  assert.equal(run.enemies[0].alive, true, 'scarab with 50 HP must survive 1 light slash');
+  assert.equal(run.enemies[0].hp, 25);
+  assert.ok((run.enemies[0].staggerTimer ?? 0) > 0, 'hit must stagger scarab');
+  assert.ok((run.enemies[0].knockbackVx ?? 0) > 0, 'hit must apply directional knockback');
+  assert.ok(
+    (run.damageNumbers ?? []).some((d) => d.active && d.value === '25'),
+    'hit must spawn floating damage number'
+  );
+
+  // Wait for slash cooldown, close distance slightly, then deliver Hit 2 for the kill
+  for (let i = 0; i < 26; i++) stepRun(run, RUN_RIGHT, FIXED_DT);
+  stepRun(run, { ...IDLE, slashPressed: true }, FIXED_DT);
+  for (let i = 0; i < 12; i++) stepRun(run, IDLE, FIXED_DT);
+  assert.equal(run.enemies[0].alive, false, 'second slash must slay scarab');
+  assert.ok((run.enemies[0].deathTimer ?? 0) > 0, 'slain enemy must enter dying tumble animation');
+  assert.ok((run.slowMoTimer ?? 0) > 0, 'lethal kill must trigger brief slow-mo beat');
+});
+
+test('all 9 handcrafted stages remain numerically stable across 600 ticks of active traversal and combat', () => {
+  for (const stage of ALL_STAGES) {
+    const run = createStageRun(stage);
+    for (let tick = 0; tick < 600; tick++) {
+      const inp = {
+        moveX: 1,
+        jumpHeld: tick % 90 < 18,
+        jumpPressed: tick % 90 === 0,
+        diveHeld: false,
+        dashPressed: tick % 140 === 40,
+        slashPressed: tick % 45 === 10,
+      };
+      stepRun(run, inp, FIXED_DT);
+      assert.ok(Number.isFinite(run.runner.x) && Number.isFinite(run.runner.y), `${stage.id} runner NaN`);
+      assert.ok(Number.isFinite(run.camera.x) && Number.isFinite(run.camera.y), `${stage.id} camera NaN`);
+      for (const n of run.scarf) {
+        assert.ok(Number.isFinite(n.x) && Number.isFinite(n.y), `${stage.id} scarf NaN`);
+      }
+      if (run.phase === 'fallen' || run.phase === 'complete') break;
+    }
+  }
+});
+
+

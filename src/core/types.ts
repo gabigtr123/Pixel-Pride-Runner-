@@ -80,10 +80,22 @@ export interface HeroAfterimage {
   active: boolean;
   x: number;
   y: number;
+  facing?: 1 | -1;
   leanAngle: number;
   spinAngle: number;
   sliding: boolean;
   gliding: boolean;
+  life: number;
+  maxLife: number;
+}
+
+export interface DamageNumber {
+  active: boolean;
+  x: number;
+  y: number;
+  vy: number;
+  value: string;
+  crit: boolean;
   life: number;
   maxLife: number;
 }
@@ -156,6 +168,15 @@ export interface WorldEnemy {
   fireCooldown: number;
   telegraphTimer: number;
   phase: number;
+  hp?: number;
+  maxHp?: number;
+  hitFlashTimer?: number;
+  staggerTimer?: number;
+  knockbackVx?: number;
+  deathTimer?: number;
+  facing?: 1 | -1;
+  lungeTimer?: number;
+  lastHitSwingId?: number;
 }
 
 export interface EnergyOrb {
@@ -208,6 +229,7 @@ export interface RunnerState {
   slashCooldown: number;
   slashBufferTimer: number;
   slashCombo: number;
+  swingId?: number;
   attackKind: 'none' | 'slash' | 'slam' | 'parry';
   grinding: boolean;
   grindStructureId: number | null;
@@ -347,6 +369,7 @@ export interface RunState {
   skyCycle: number;
   lightPulse: number;
   hitstopTimer: number;
+  slowMoTimer?: number;
   runner: RunnerState;
   scarf: ScarfNode[];
   camera: CameraState;
@@ -368,6 +391,8 @@ export interface RunState {
   shootingStars: ShootingStar[];
   whispers: CalligraphicWhisper[];
   whisperCursor: number;
+  damageNumbers?: DamageNumber[];
+  damageNumberCursor?: number;
   ghostPlayback: GhostSample[] | null;
   ghostRecording: GhostSample[];
   ghostRecordTimer: number;

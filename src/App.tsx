@@ -24,7 +24,12 @@ import type {
 } from './core/types.ts';
 import { Monument3DRenderer } from './render/renderer3d.ts';
 import { getViewportMetrics, worldToScreenX, worldToScreenY } from './render/camera.ts';
-import { GameHud, type ActiveControlHints, type ProjectedWhisper } from './ui/GameHud.tsx';
+import {
+  GameHud,
+  type ActiveControlHints,
+  type ProjectedDamageNumber,
+  type ProjectedWhisper,
+} from './ui/GameHud.tsx';
 import { RunSummary } from './ui/RunSummary.tsx';
 import { TitleOverlay } from './ui/TitleOverlay.tsx';
 import { WorldSelect } from './ui/WorldSelect.tsx';
@@ -49,6 +54,7 @@ export function App(): React.ReactElement {
   const runRef = useRef<RunState>(createEndlessRun(save.lastWorldId, true));
   const [hud, setHud] = useState<HudSnapshot>(() => getHudSnapshot(runRef.current));
   const [whispers, setWhispers] = useState<ProjectedWhisper[]>([]);
+  const [damageNumbers, setDamageNumbers] = useState<ProjectedDamageNumber[]>([]);
   const [showHint, setShowHint] = useState<boolean>(true);
   const [damageFlash, setDamageFlash] = useState<boolean>(false);
   const [activeKeys, setActiveKeys] = useState<ActiveControlHints>(EMPTY_KEYS);
@@ -526,6 +532,27 @@ export function App(): React.ReactElement {
             });
           }
           setWhispers(nextWhispers);
+
+          const nextDmg: ProjectedDamageNumber[] = [];
+          if (state.damageNumbers) {
+            for (let i = 0; i < state.damageNumbers.length; i++) {
+              const d = state.damageNumbers[i];
+              if (!d.active) continue;
+              const t = d.life / d.maxLife;
+              const sx = worldToScreenX(d.x, state.camera, metrics);
+              const sy = worldToScreenY(d.y, state.camera, metrics);
+              nextDmg.push({
+                id: i,
+                value: d.value,
+                crit: d.crit,
+                xPct: Math.max(8, Math.min(92, (sx / vw) * 100)),
+                yPct: Math.max(12, Math.min(82, (sy / vh) * 100)),
+                alpha: Math.min(1, t * 2.6),
+                scale: d.crit ? 0.95 + Math.pow(t, 2) * 0.45 : 0.9 + Math.pow(t, 2) * 0.28,
+              });
+            }
+          }
+          setDamageNumbers(nextDmg);
         }
       }
 
@@ -607,6 +634,7 @@ export function App(): React.ReactElement {
         <GameHud
           hud={hud}
           whispers={whispers}
+          damageNumbers={damageNumbers}
           muted={muted}
           showHint={showHint}
           damageFlash={damageFlash}

@@ -81,6 +81,9 @@ export class Hero3DRig {
   private readonly shieldMat: THREE.MeshBasicMaterial;
   private readonly shieldMesh: THREE.Mesh;
 
+  private readonly ghostGeo: THREE.PlaneGeometry;
+  private readonly ghostMeshes: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial }> = [];
+
   constructor(vfx: SharedVfxTextures) {
     this.art.preloadThreeTextures();
 
@@ -232,6 +235,26 @@ export class Hero3DRig {
     this.subScarfMesh = new THREE.Mesh(this.subScarfGeo, this.scarfMatSub);
     this.subScarfMesh.frustumCulled = false;
     this.trailGroup.add(this.mainScarfMesh, this.subScarfMesh);
+
+    // Pooled Shadow Dash / Overdrive warrior afterimage ghosts!
+    this.ghostGeo = new THREE.PlaneGeometry(2.35, 2.35);
+    const dashTex = this.art.getHeroTexture('slash');
+    for (let i = 0; i < 10; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: dashTex,
+        color: '#FFD97A',
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(this.ghostGeo, mat);
+      mesh.visible = false;
+      mesh.renderOrder = 2;
+      this.trailGroup.add(mesh);
+      this.ghostMeshes.push({ mesh, mat });
+    }
   }
 
   update(state: RunState, palette: WorldPalette): void {
@@ -304,6 +327,23 @@ export class Hero3DRig {
 
     this.updateScarfMesh(this.mainScarfGeo, state, 0, 0.12, 0.94, -0.09);
     this.updateScarfMesh(this.subScarfGeo, state, 1.45, 0.08, 0.78, -0.15);
+
+    // Sync glowing Shadow Dash / Overdrive / Flip afterimage silhouettes
+    for (let i = 0; i < this.ghostMeshes.length; i++) {
+      const gm = this.ghostMeshes[i];
+      const a = state.afterimages[i];
+      if (!a || !a.active) {
+        gm.mesh.visible = false;
+        continue;
+      }
+      const frac = Math.max(0, Math.min(1, a.life / a.maxLife));
+      gm.mesh.visible = true;
+      gm.mesh.position.set(a.x, a.y + (a.sliding ? 0.65 : 1.08), -0.14 - i * 0.005);
+      gm.mesh.scale.set((a.facing ?? facing) * (0.94 + frac * 0.08), a.sliding ? 0.62 : 1.0, 1);
+      gm.mesh.rotation.z = -a.spinAngle;
+      gm.mat.color.set(state.overdrive ? '#FFE08A' : palette.accentGlow);
+      gm.mat.opacity = frac * 0.42;
+    }
   }
 
   private updateScarfMesh(
