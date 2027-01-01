@@ -14,10 +14,10 @@ interface TitleOverlayProps {
   onToggleMute: () => void;
 }
 
-const WORLD_THUMBS: Record<WorldId, string> = {
-  dunes: './art/v11/bg_dunes.webp',
-  sanctum: './art/v11/bg_sanctum.webp',
-  observatory: './art/v11/bg_observatory.webp',
+const WORLD_THUMB_GRADIENTS: Record<WorldId, string> = {
+  dunes: 'radial-gradient(circle at 68% 42%, #ffbe6b 0%, #e07a47 32%, #6e2c44 68%, #1e132d 100%)',
+  sanctum: 'radial-gradient(circle at 68% 36%, #7be8d8 0%, #2b6175 38%, #12263d 72%, #0b1526 100%)',
+  observatory: 'radial-gradient(circle at 68% 34%, #ff70c8 0%, #5e2775 38%, #1e1440 72%, #070612 100%)',
 };
 
 export const TitleOverlay: React.FC<TitleOverlayProps> = ({
@@ -190,7 +190,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
                   aria-hidden="true"
                   className="h-8 w-14 shrink-0 rounded bg-cover bg-center border border-white/15"
                   style={{
-                    backgroundImage: `url('${WORLD_THUMBS[wId]}'), linear-gradient(160deg, ${wp.skyTop} 0%, ${wp.skyMid} 55%, ${wp.skyHorizon} 100%)`,
+                    backgroundImage: WORLD_THUMB_GRADIENTS[wId],
                   }}
                 />
                 <div className="pr-1">
