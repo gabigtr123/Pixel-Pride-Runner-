@@ -22,7 +22,7 @@ import type {
   StageDefinition,
   WorldId,
 } from './core/types.ts';
-import { Monument3DRenderer } from './render/renderer3d.ts';
+import { PixelArtRenderer } from './render/pixelRenderer.ts';
 import { getViewportMetrics, worldToScreenX, worldToScreenY } from './render/camera.ts';
 import {
   GameHud,
@@ -49,7 +49,6 @@ export function App(): React.ReactElement {
   const [muted, setMuted] = useState<boolean>(() => loadSaveData().muted);
   const [previewWorldId, setPreviewWorldId] = useState<WorldId>(() => loadSaveData().lastWorldId);
   const [showWorlds, setShowWorlds] = useState<boolean>(false);
-  const [webglAvailable, setWebglAvailable] = useState<boolean>(true);
 
   const runRef = useRef<RunState>(createEndlessRun(save.lastWorldId, true));
   const [hud, setHud] = useState<HudSnapshot>(() => getHudSnapshot(runRef.current));
@@ -60,8 +59,8 @@ export function App(): React.ReactElement {
   const [activeKeys, setActiveKeys] = useState<ActiveControlHints>(EMPTY_KEYS);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const canvas3dRef = useRef<HTMLCanvasElement | null>(null);
-  const renderer3dRef = useRef<Monument3DRenderer | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rendererRef = useRef<PixelArtRenderer | null>(null);
   const soundRef = useRef<AmbientSoundscape | null>(null);
 
   const inputRef = useRef<InputState>({
@@ -101,21 +100,16 @@ export function App(): React.ReactElement {
     setActiveKeys((prev) => (prev.left === l && prev.right === r ? prev : { ...prev, left: l, right: r }));
   }, []);
 
-  // Initialize dedicated 2.5D WebGL renderer & ambient audio once on mount
+  // Initialize crisp 480x270 2D pixel-art renderer & ambient audio once on mount
   useEffect(() => {
     soundRef.current = new AmbientSoundscape(muted);
 
-    if (canvas3dRef.current) {
-      try {
-        renderer3dRef.current = new Monument3DRenderer(canvas3dRef.current);
-      } catch (err) {
-        console.warn('[STRIDE 2.5D WebGL unavailable]', err);
-        setWebglAvailable(false);
-      }
+    if (canvasRef.current) {
+      rendererRef.current = new PixelArtRenderer(canvasRef.current);
     }
 
     const handleResize = (): void => {
-      renderer3dRef.current?.resize(window.innerWidth, window.innerHeight);
+      rendererRef.current?.resize(window.innerWidth, window.innerHeight);
     };
     handleResize();
     window.addEventListener('resize', handleResize);
@@ -124,7 +118,7 @@ export function App(): React.ReactElement {
     return () => {
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('blur', clearHeldInputs);
-      renderer3dRef.current?.dispose();
+      rendererRef.current?.dispose();
       soundRef.current?.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -490,7 +484,7 @@ export function App(): React.ReactElement {
         setHud(getHudSnapshot(state));
       }
 
-      renderer3dRef.current?.render(state);
+      rendererRef.current?.render(state);
 
       hudTimer += elapsed;
       if (hudTimer >= 0.055) {
@@ -594,26 +588,12 @@ export function App(): React.ReactElement {
       onPointerDown={handleStagePointerDown}
       onContextMenu={handleContextMenu}
     >
-      {/* Dedicated 2.5D WebGL Viewport */}
+      {/* Crisp 480x270 Native Pixel-Art 2D Viewport */}
       <canvas
-        ref={canvas3dRef}
-        id="stride-canvas-3d"
-        className="fixed inset-0 h-full w-full"
+        ref={canvasRef}
+        id="stride-canvas-pixel"
+        className="pixel-canvas fixed inset-0 h-full w-full"
       />
-
-      {!webglAvailable && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#060812]/92 p-6 text-center text-[#FBF4E4]">
-          <div className="aaa-panel max-w-md rounded-2xl p-8">
-            <h1 className="font-display text-2xl font-semibold tracking-[0.14em] text-[#FFE08A] uppercase">
-              WebGL Required
-            </h1>
-            <p className="mt-3 text-sm leading-relaxed text-[#FBF4E4]/75">
-              STRIDE is a dedicated 2.5D WebGL action-platformer. Please enable hardware acceleration
-              or open the game in a WebGL-capable browser.
-            </p>
-          </div>
-        </div>
-      )}
 
       {/* Full-Bleed Live-World AAA Title Screen */}
       {hud.phase === 'title' && !showWorlds && (

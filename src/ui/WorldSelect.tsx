@@ -18,10 +18,10 @@ const WORLD_MECHANIC_NOTE: Record<WorldId, string> = {
   observatory: 'Aurora Chasms · Wall-Kick Monoliths · Astral Golems',
 };
 
-const WORLD_BANNERS: Record<WorldId, string> = {
-  dunes: './art/v11/bg_dunes.webp',
-  sanctum: './art/v11/bg_sanctum.webp',
-  observatory: './art/v11/bg_observatory.webp',
+const WORLD_BANNER_GRADIENTS: Record<WorldId, string> = {
+  dunes: 'radial-gradient(circle at 68% 42%, #ffbe6b 0%, #e07a47 26%, #6e2c44 62%, #1e132d 100%)',
+  sanctum: 'radial-gradient(circle at 68% 36%, #7be8d8 0%, #2b6175 34%, #12263d 68%, #0b1526 100%)',
+  observatory: 'radial-gradient(circle at 68% 34%, #ff70c8 0%, #5e2775 36%, #1e1440 70%, #070612 100%)',
 };
 
 export const WorldSelect: React.FC<WorldSelectProps> = ({
@@ -92,7 +92,7 @@ export const WorldSelect: React.FC<WorldSelectProps> = ({
                     aria-hidden="true"
                     className="h-full w-full bg-cover bg-center transition-transform duration-500 group-hover/banner:scale-105"
                     style={{
-                      backgroundImage: `url('${WORLD_BANNERS[worldId]}'), linear-gradient(160deg, ${palette.skyTop} 0%, ${palette.skyMid} 54%, ${palette.skyHorizon} 100%)`,
+                      backgroundImage: WORLD_BANNER_GRADIENTS[worldId],
                     }}
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#0B0E1B] via-[#0B0E1B]/35 to-black/25" />
