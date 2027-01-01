@@ -5,8 +5,8 @@ export const SCARF_NODES = 14;
 export function createScarf(anchorX: number, anchorY: number): ScarfNode[] {
   const nodes: ScarfNode[] = [];
   for (let i = 0; i < SCARF_NODES; i++) {
-    const x = anchorX - i * 0.14;
-    const y = anchorY;
+    const x = anchorX - i * 0.16;
+    const y = anchorY + Math.sin(i * 0.55) * 0.08;
     nodes.push({ x, y, prevX: x, prevY: y });
   }
   return nodes;
@@ -14,8 +14,8 @@ export function createScarf(anchorX: number, anchorY: number): ScarfNode[] {
 
 export function resetScarf(scarf: ScarfNode[], anchorX: number, anchorY: number): void {
   for (let i = 0; i < scarf.length; i++) {
-    const x = anchorX - i * 0.14;
-    const y = anchorY;
+    const x = anchorX - i * 0.16;
+    const y = anchorY + Math.sin(i * 0.55) * 0.08;
     scarf[i].x = x;
     scarf[i].y = y;
     scarf[i].prevX = x;
@@ -24,9 +24,9 @@ export function resetScarf(scarf: ScarfNode[], anchorX: number, anchorY: number)
 }
 
 /**
- * Lightweight Verlet cloth ribbon for the hero's flowing scarf.
- * Shared 1:1 between the 2D Canvas renderer and the 3D WebGL2 ribbon mesh.
- * Scarf length gently extends as Flow rises (pure Alto's Odyssey visual feedback).
+ * Flowing Verlet silk cloth ribbon for the warrior's scarf.
+ * Uses time-normalized damping and expressive travelling S-wave impulses
+ * so the cloth billows gracefully instead of turning into a stiff horizontal plank.
  */
 export function updateScarf(
   scarf: ScarfNode[],
@@ -37,8 +37,8 @@ export function updateScarf(
 ): void {
   if (scarf.length === 0) return;
 
-  const shoulderHeight = runner.sliding ? 0.56 : 1.18;
-  const anchorX = runner.x - 0.08;
+  const shoulderHeight = runner.sliding ? 0.62 : 1.32;
+  const anchorX = runner.x - 0.12;
   const anchorY = runner.y + shoulderHeight;
 
   scarf[0].x = anchorX;
@@ -46,31 +46,29 @@ export function updateScarf(
   scarf[0].prevX = anchorX;
   scarf[0].prevY = anchorY;
 
-  // Segment length grows smoothly with Flow (0.14m calm → 0.27m radiant flow)
-  const segLen = 0.14 + flow * 0.13 + (runner.dashing ? 0.05 : 0);
-  const windPush = -Math.max(5.5, runner.vx * 0.56);
-  const damping = 0.91;
+  const segLen = 0.17 + flow * 0.11 + (runner.dashing ? 0.06 : 0);
+  const windPush = -Math.max(9.0, runner.vx * 0.85);
+  const damp = Math.pow(0.06, dt);
   const dtSq = dt * dt;
 
   for (let i = 1; i < scarf.length; i++) {
     const n = scarf[i];
-    const vx = (n.x - n.prevX) * damping;
-    const vy = (n.y - n.prevY) * damping;
+    const vx = (n.x - n.prevX) * damp;
+    const vy = (n.y - n.prevY) * damp;
     n.prevX = n.x;
     n.prevY = n.y;
 
     const tailWeight = i / scarf.length;
-    const flutter =
-      Math.sin(time * (10.5 + flow * 5.0) - i * 0.72) * (12.5 + flow * 9.5) * (0.45 + tailWeight) +
-      Math.cos(time * 6.4 - i * 1.15) * 4.5 * tailWeight;
-    const lift = runner.dashing ? 2.2 : -1.8;
+    const wave =
+      Math.sin(time * (8.5 + flow * 3.5) - i * 0.62) * (18.0 + flow * 12.0) * (0.35 + tailWeight) +
+      Math.cos(time * 5.2 - i * 1.15) * 9.0 * tailWeight;
+    const lift = runner.dashing ? 4.2 : runner.gliding ? 6.5 : 1.6;
 
-    n.x += vx + windPush * dtSq * 2.2;
-    n.y += vy + (lift + flutter) * dtSq;
+    n.x += vx + windPush * dtSq * 3.4;
+    n.y += vy + (lift + wave) * dtSq;
   }
 
-  // Distance constraints (3 iterations for silky non-stretchy fabric)
-  for (let iter = 0; iter < 3; iter++) {
+  for (let iter = 0; iter < 4; iter++) {
     scarf[0].x = anchorX;
     scarf[0].y = anchorY;
     for (let i = 1; i < scarf.length; i++) {
@@ -84,11 +82,17 @@ export function updateScarf(
         b.x -= dx * diff;
         b.y -= dy * diff;
       } else {
-        a.x += dx * diff * 0.35;
-        a.y += dy * diff * 0.35;
-        b.x -= dx * diff * 0.65;
-        b.y -= dy * diff * 0.65;
+        a.x += dx * diff * 0.30;
+        a.y += dy * diff * 0.30;
+        b.x -= dx * diff * 0.70;
+        b.y -= dy * diff * 0.70;
       }
     }
+  }
+
+  // Artistic travelling S-curve billow so the silhouette always reads silky and alive
+  for (let i = 1; i < scarf.length; i++) {
+    const t = i / scarf.length;
+    scarf[i].y += Math.sin(time * 7.8 - i * 0.55) * 0.018 * t;
   }
 }

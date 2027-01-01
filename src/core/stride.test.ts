@@ -12,7 +12,7 @@ import type { InputState } from './types.ts';
 import { createTerrainSpan, sampleRibbonY, sampleTerrain } from '../world/terrain.ts';
 import { ALL_STAGES, getNextStage, getStageById, getStagesForWorld } from '../world/stages.ts';
 import { sampleEndlessPalette, WORLD_ORDER } from '../world/palettes.ts';
-import { GeometryBatch, mat4LookAt, mat4Multiply, mat4Perspective } from '../render/meshes3d.ts';
+import { spawnEnergyOrb } from './enemies.ts';
 
 const IDLE: InputState = {
   jumpHeld: false,
@@ -67,6 +67,7 @@ test('all 9 handcrafted stages across 3 worlds have valid geometry and solid San
     assert.ok(stage.spans.length >= 2);
     assert.ok(stage.shards.length >= 10, `stage ${stage.id} needs shards`);
     assert.ok(stage.landmarks.length >= 5, `stage ${stage.id} needs scenic landmarks`);
+    assert.ok(stage.enemies.length >= 4, `stage ${stage.id} needs at least 4 enemy encounters`);
 
     const startTerrain = sampleTerrain(stage.spans, 4.0);
     assert.equal(startTerrain.solid, true, `stage ${stage.id} must start on solid ground`);
@@ -243,24 +244,19 @@ test('endless horizon streams chunks ahead, blends sky cycle, and keeps scarf fi
   assert.ok(p0.skyTop.startsWith('#') && p1.skyTop.startsWith('#') && p2.skyTop.startsWith('#'));
 });
 
-test('3D GeometryBatch and matrix helpers produce finite vertices without reallocating', () => {
-  const batch = new GeometryBatch();
-  batch.pushBox(0, 0, 0, 2, 2, 2, [1, 1, 1], [0.8, 0.8, 0.8], [0.4, 0.4, 0.4]);
-  batch.pushPyramid(3, 0, 0, 1, 3, 1, [1, 0.9, 0.8], [0.3, 0.2, 0.2]);
-  batch.pushOctahedron(6, 2, 0, 0.5, 1.4, 0.7, [1, 1, 0.8], [0.9, 0.7, 0.4]);
-  batch.pushFrustum(9, 0, 1.5, 0, 0.4, 0.2, 8, [0.1, 0.1, 0.15]);
-
-  assert.ok(batch.vertexCount > 100);
-  for (let i = 0; i < batch.vertexCount * 10; i++) {
-    assert.ok(Number.isFinite(batch.data[i]));
+test('expressive wavy scarf remains finite and exhibits real vertical wave variance', () => {
+  const run = createEndlessRun('dunes', false);
+  for (let i = 0; i < 180; i++) {
+    stepRun(run, IDLE, FIXED_DT);
   }
-
-  const proj = mat4Perspective((26 * Math.PI) / 180, 16 / 9, 1, 160);
-  const view = mat4LookAt([0, 2, 30], [0, 0, 0], [0, 1, 0]);
-  const vp = mat4Multiply(proj, view);
-  for (let i = 0; i < 16; i++) {
-    assert.ok(Number.isFinite(vp[i]));
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const node of run.scarf) {
+    assert.ok(Number.isFinite(node.x) && Number.isFinite(node.y), 'scarf nodes must remain finite');
+    if (node.y < minY) minY = node.y;
+    if (node.y > maxY) maxY = node.y;
   }
+  assert.ok(maxY - minY > 0.05, `scarf must billow with vertical wave variance, got ${(maxY - minY).toFixed(4)}`);
 });
 
 test('cloak wingsuit glide gently caps descent velocity when holding jump mid-air', () => {
@@ -333,6 +329,7 @@ test('crumble bridge supports runner during grace window then drops behind them'
 test('zen mode rescues runner gracefully into light instead of ending run on hazard', () => {
   const run = createEndlessRun('dunes', false, true);
   assert.equal(run.zenMode, true);
+  run.runner.shieldPips = 0;
   run.runner.hasShield = false;
   run.structures = [
     {
@@ -413,19 +410,48 @@ test('solar overdrive smashes obsidian hazards cleanly without falling', () => {
   assert.equal(run.structures[0].shattered, true);
 });
 
-test('aegis flow shield absorbs an obstacle hit, shatters the obstacle, and saves the run', () => {
+test('3-pip armor shield absorbs two hits (3 -> 2 -> 1) and falls on third hit (0)', () => {
   const run = createEndlessRun('dunes', false);
-  assert.equal(run.runner.hasShield, true, 'every run starts with Aegis Flow Shield active');
+  assert.equal(run.runner.shieldPips, 3, 'every run starts with 3 shield pips');
+  assert.equal(run.runner.hasShield, true);
+
+  // Hit 1: 3 -> 2
   run.structures = [
-    { id: 804, kind: 'hazard', x: run.runner.x + 1.5, y: run.runner.y, width: 2.0, height: 1.3 },
+    { id: 804, kind: 'hazard', x: run.runner.x + 1.4, y: run.runner.y, width: 2.0, height: 1.3 },
   ];
-  for (let i = 0; i < 30; i++) {
-    stepRun(run, IDLE, FIXED_DT);
-  }
-  assert.equal(run.phase, 'playing', 'Aegis shield must prevent instant death on hazard hit');
-  assert.equal(run.runner.hasShield, false, 'Aegis shield is consumed on hit absorption');
-  assert.equal(run.structures[0].shattered, true, 'obstacle shatters dramatically on shield impact');
-  assert.ok(run.runner.invulnTimer > 0, 'shield break grants brief grace invulnerability');
+  for (let i = 0; i < 30; i++) stepRun(run, IDLE, FIXED_DT);
+  assert.equal(run.phase, 'playing');
+  assert.equal(run.runner.shieldPips, 2);
+  assert.equal(run.runner.hasShield, true);
+  assert.equal(run.structures[0].shattered, true);
+  assert.ok(run.runner.invulnTimer > 0);
+
+  // Hit 2: 2 -> 1
+  run.runner.invulnTimer = 0;
+  run.runner.y = sampleTerrain(run.spans, run.runner.x).y;
+  run.runner.vy = 0;
+  run.runner.grounded = true;
+  run.structures = [
+    { id: 814, kind: 'hazard', x: run.runner.x + 1.2, y: run.runner.y, width: 2.0, height: 1.3 },
+  ];
+  for (let i = 0; i < 30; i++) stepRun(run, IDLE, FIXED_DT);
+  assert.equal(run.phase, 'playing');
+  assert.equal(run.runner.shieldPips, 1);
+  assert.equal(run.runner.hasShield, true);
+  assert.equal(run.structures[0].shattered, true);
+
+  // Hit 3: 1 -> 0 = fallen
+  run.runner.invulnTimer = 0;
+  run.runner.y = sampleTerrain(run.spans, run.runner.x).y;
+  run.runner.vy = 0;
+  run.runner.grounded = true;
+  run.structures = [
+    { id: 824, kind: 'hazard', x: run.runner.x + 1.2, y: run.runner.y, width: 2.0, height: 1.3 },
+  ];
+  for (let i = 0; i < 30; i++) stepRun(run, IDLE, FIXED_DT);
+  assert.equal(run.runner.shieldPips, 0);
+  assert.equal(run.runner.hasShield, false);
+  assert.equal(run.phase, 'fallen');
 });
 
 test('rolling boulder rolls toward hero and shatters cleanly on light dash', () => {
@@ -484,6 +510,108 @@ test('light dash emits pooled hero afterimages without allocations', () => {
   }
   const activeCount = run.afterimages.filter((a) => a.active).length;
   assert.ok(activeCount >= 2, 'Light Dash must emit visible hero afterimages');
+});
+
+test('blade dash-strike slashes hovering sentinel drone and resets air-dash and double-jump', () => {
+  const run = createEndlessRun('dunes', false);
+  run.runner.grounded = false;
+  run.runner.y = 2.0;
+  run.runner.jumpsUsed = 2;
+  run.enemies = [
+    {
+      id: 901,
+      kind: 'drone',
+      x: run.runner.x + 2.2,
+      y: 2.3,
+      baseX: run.runner.x + 2.2,
+      baseY: 2.3,
+      width: 1.35,
+      height: 1.35,
+      patrolRange: 0,
+      vx: 0,
+      vy: 0,
+      alive: true,
+      phase: 0,
+      fireCooldown: 99,
+      telegraphTimer: 0,
+      hitAnim: 0,
+    },
+  ];
+  stepRun(run, { ...IDLE, dashPressed: true }, FIXED_DT);
+  for (let i = 0; i < 20; i++) stepRun(run, IDLE, FIXED_DT);
+  assert.equal(run.enemies[0].alive, false, 'dash-strike must destroy sentinel drone');
+  assert.equal(run.kills, 1);
+  assert.equal(run.runner.dashCooldown, 0, 'aerial kill must reset dash cooldown');
+  assert.ok(run.runner.jumpsUsed <= 1, 'aerial kill must restore double-jump');
+});
+
+test('orb parry reflects golem plasma orb for a deflect kill and restores a shield pip', () => {
+  const run = createEndlessRun('observatory', false);
+  run.runner.shieldPips = 1;
+  run.runner.hasShield = true;
+  run.enemies = [
+    {
+      id: 902,
+      kind: 'golem',
+      x: run.runner.x + 9.0,
+      y: run.runner.y + 0.5,
+      baseX: run.runner.x + 9.0,
+      baseY: run.runner.y + 0.5,
+      width: 2.1,
+      height: 3.1,
+      patrolRange: 0,
+      vx: 0,
+      vy: 0,
+      alive: true,
+      phase: 0,
+      fireCooldown: 99,
+      telegraphTimer: 0,
+      hitAnim: 0,
+    },
+  ];
+  spawnEnergyOrb(run, run.runner.x + 2.1, run.runner.y + 1.0, -11.5, 0, 902, '#FF4D6D');
+  stepRun(run, { ...IDLE, dashPressed: true }, FIXED_DT);
+  for (let i = 0; i < 80; i++) stepRun(run, IDLE, FIXED_DT);
+  assert.equal(run.parries, 1, 'slashing incoming orb must trigger parry');
+  assert.equal(run.enemies[0].alive, false, 'parried orb must deflect back and slay golem');
+  assert.equal(run.kills, 1);
+  assert.ok(run.runner.shieldPips >= 2, 'parry must restore a shield pip');
+});
+
+test('meteor dive-slam crushes ground armored scarab within shockwave radius', () => {
+  const run = createEndlessRun('sanctum', false);
+  const gx = run.runner.x + 1.8;
+  const gy = sampleTerrain(run.spans, gx).y;
+  run.runner.grounded = false;
+  run.runner.y = gy + 4.0;
+  run.runner.vy = -5.0;
+  run.enemies = [
+    {
+      id: 903,
+      kind: 'scarab',
+      x: gx,
+      y: gy,
+      baseX: gx,
+      baseY: gy,
+      width: 1.5,
+      height: 1.0,
+      patrolRange: 0.2,
+      vx: 0,
+      vy: 0,
+      alive: true,
+      phase: 0,
+      fireCooldown: 99,
+      telegraphTimer: 0,
+      hitAnim: 0,
+    },
+  ];
+  for (let i = 0; i < 60; i++) {
+    stepRun(run, { ...IDLE, diveHeld: true }, FIXED_DT);
+    if (!run.enemies[0].alive) break;
+  }
+  assert.equal(run.phase, 'playing');
+  assert.equal(run.enemies[0].alive, false, 'meteor dive-slam must crush armored scarab');
+  assert.equal(run.kills, 1);
 });
 
 

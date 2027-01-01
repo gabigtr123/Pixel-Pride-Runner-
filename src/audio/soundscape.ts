@@ -419,6 +419,23 @@ export class AmbientSoundscape {
       } else if (ev.type === 'dash') {
         this.playAirWhoosh(520, 2100, 0.24, 0.24);
         this.playBellTone(scale[5], 0.11, 0.36);
+      } else if (ev.type === 'slash') {
+        this.playAirWhoosh(1800, 420, 0.22, 0.15);
+        this.playBellTone(scale[8] * 1.5, 0.08, 0.18);
+      } else if (ev.type === 'parry') {
+        this.playSubThump(105, 0.28, 0.30);
+        this.playBellTone(scale[7] * 1.5, 0.16, 0.72, now);
+        this.playBellTone(scale[9] * 1.5, 0.14, 0.92, now + 0.03);
+      } else if (ev.type === 'enemyKill') {
+        this.playAirWhoosh(1200, 220, 0.22, 0.22);
+        this.playSubThump(82, 0.20, 0.22);
+        this.playBellTone(scale[6], 0.13, 0.5, now);
+        this.playBellTone(scale[8], 0.11, 0.6, now + 0.04);
+      } else if (ev.type === 'orbFire') {
+        this.playAirWhoosh(360, 1100, 0.12, 0.18);
+      } else if (ev.type === 'slam') {
+        this.playSubThump(62, 0.30, 0.28);
+        this.playAirWhoosh(420, 120, 0.22, 0.22);
       } else if (ev.type === 'bounce') {
         this.playSubThump(110, 0.22, 0.28);
         this.playBellTone(scale[4], 0.15, 0.85, now);

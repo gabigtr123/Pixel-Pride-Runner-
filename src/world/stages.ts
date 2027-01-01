@@ -4,6 +4,7 @@ import type {
   StageDefinition,
   TerrainKnot,
   TerrainSpan,
+  WorldEnemy,
   WorldId,
   WorldStructure,
 } from '../core/types.ts';
@@ -12,12 +13,13 @@ import { createTerrainSpan, sampleRibbonY, sampleTerrain } from './terrain.ts';
 /**
  * Handcrafted Stage Authoring DSL:
  * Lets every stage read like a musical score of elevation curves, chasms,
- * arches, viaducts, ribbon rails, monoliths, crystal barriers, and shard arcs.
+ * arches, viaducts, ribbon rails, monoliths, crystal barriers, enemies, and shard arcs.
  */
 class StageBuilder {
   private idCounter = 1;
   private spans: TerrainSpan[] = [];
   private structures: WorldStructure[] = [];
+  private enemies: WorldEnemy[] = [];
   private shards: LightShard[] = [];
   private landmarks: ScenicLandmark[] = [];
   private curX = -18;
@@ -340,6 +342,75 @@ class StageBuilder {
     return this;
   }
 
+  drone(x: number, yOffset = 2.6): this {
+    const baseY = this.groundY(x) + yOffset;
+    this.enemies.push({
+      id: this.alloc(),
+      kind: 'drone',
+      x,
+      y: baseY,
+      baseX: x,
+      baseY,
+      vx: 0,
+      vy: 0,
+      width: 1.5,
+      height: 1.5,
+      alive: true,
+      hitAnim: 0,
+      patrolRange: 0,
+      fireCooldown: 0,
+      telegraphTimer: 0,
+      phase: (x * 0.37) % (Math.PI * 2),
+    });
+    return this;
+  }
+
+  scarab(x: number, patrolRange = 3.5): this {
+    const y = this.groundY(x);
+    this.enemies.push({
+      id: this.alloc(),
+      kind: 'scarab',
+      x,
+      y,
+      baseX: x,
+      baseY: y,
+      vx: -3.4,
+      vy: 0,
+      width: 1.75,
+      height: 1.25,
+      alive: true,
+      hitAnim: 0,
+      patrolRange,
+      fireCooldown: 0,
+      telegraphTimer: 0,
+      phase: (x * 0.53) % (Math.PI * 2),
+    });
+    return this;
+  }
+
+  golem(x: number, yOffset = 2.2): this {
+    const baseY = this.groundY(x) + yOffset;
+    this.enemies.push({
+      id: this.alloc(),
+      kind: 'golem',
+      x,
+      y: baseY,
+      baseX: x,
+      baseY,
+      vx: 0,
+      vy: 0,
+      width: 2.0,
+      height: 2.6,
+      alive: true,
+      hitAnim: 0,
+      patrolRange: 0,
+      fireCooldown: 1.2,
+      telegraphTimer: 0,
+      phase: (x * 0.21) % (Math.PI * 2),
+    });
+    return this;
+  }
+
   build(
     id: string,
     worldId: WorldId,
@@ -362,6 +433,7 @@ class StageBuilder {
       shardGoal,
       spans: this.spans,
       structures: this.structures,
+      enemies: this.enemies,
       shards: this.shards,
       landmarks: this.landmarks,
     };
@@ -399,34 +471,34 @@ function buildDunes1(): StageDefinition {
       [58, 0],
     ]);
 
-  // Rhythmic placements teaching Jump, Lotus Vault, Harmonic Rings, Slide, Rolling Boulders & Light Dash
-  b.shardArc(18, 28, 1.1, 1.1, 0.5, 4)
-    .bounce(30)
-    .ringChain(38, 4.6, 3, 7.2, 2.0)
+  // Clean player-controlled opening: shard line -> Sentinel Drone -> Sand Scarab -> Arch -> Guardian Golem Parry duel!
+  b.shardArc(16, 26, 1.1, 1.1, 0.3, 4)
+    .drone(34, 2.0)
+    .scarab(58, 3.2)
     .arch(74, 8.5)
     .shardArc(75, 81.5, 0.55, 0.55, 0, 4)
-    .boulder(102, -5.2)
-    .hazard(116, 1.8)
+    .golem(104, 1.8)
     .shardArc(100, 114, 1.2, 1.2, 2.4, 5)
     // First chasm leap + Light Gate welcome
     .gate(138.5, 0, -2.2)
     .shardArcAbs(134, 146, -2.4, -2.2, 2.4, 5)
-    // Second span: downhill dive + crystal barrier + lotus launch + boulder
+    // Second span: downhill dive + crystal barrier + leap pad + viaduct + Scarab + boulder
     .barrier(164)
     .bounce(174)
     .platform(182, 2.9, 14)
+    .drone(190, 4.4)
     .shardArcAbs(184, 194, b.groundY(189) + 4.4, b.groundY(189) + 4.4, 0.5, 5)
-    .hazard(188, 2.0)
+    .scarab(206, 3.0)
     .arch(216, 9.0)
     .shardArc(217, 224, 3.3, 3.3, 0.5, 4)
     .boulder(244, -5.6)
     // Second chasm with Light Gate
     .gate(266.5, 0, -5.2)
     .shardArcAbs(261, 274, -5.6, -5.0, 2.3, 5)
-    // Third span: sweeping downhill + rings + boulder + dual arches
+    // Third span: sweeping downhill + Golem parry + Drone chain + dual arches
     .barrier(304)
-    .bounce(318)
-    .ringChain(326, b.groundY(332) + 4.2, 3, 7.5, 1.8)
+    .golem(326, 2.1)
+    .drone(346, 2.6)
     .shardArc(332, 356, 1.0, 1.0, 0.5, 5)
     .arch(366, 8.5)
     .boulder(392, -5.4)
@@ -434,6 +506,7 @@ function buildDunes1(): StageDefinition {
     .gate(424.5, 0, -7.8)
     .shardArcAbs(419, 432, -8.4, -7.8, 2.4, 5)
     .platform(450, 2.8, 13)
+    .scarab(456, 2.8)
     .shardArc(452, 461, 4.3, 4.3, 0.4, 4);
 
   return b.build('dunes-1', 'dunes', 1, 'First Light', 'Sunlit Dunes · Stage I', 14.5);
@@ -469,8 +542,10 @@ function buildDunes2(): StageDefinition {
       [62, 0],
     ]);
 
-  b.shardArc(24, 52, 1.0, 1.0, 0.4, 6)
-    .barrier(62)
+  b.shardArc(22, 42, 1.0, 1.0, 0.4, 5)
+    .drone(38, 2.2)
+    .scarab(54, 3.2)
+    .barrier(66)
     .arch(82, 9.0)
     .shardArc(83, 90, 0.55, 0.55, 0, 4)
     .boulder(110, -5.8)
@@ -479,9 +554,10 @@ function buildDunes2(): StageDefinition {
     .shardArcAbs(130, 143, -6.8, -6.4, 2.6, 5)
     // Long downhill momentum dive stretch + Updraft lift to high viaduct
     .barrier(164)
+    .golem(172, 2.2)
     .updraft(171, 5.5, 13.5)
     .platform(180, 3.0, 15)
-    .hazard(186, 2.2)
+    .scarab(188, 2.8)
     .shardArc(182, 193, 4.4, 4.4, 0.6, 5)
     .arch(216, 9.5)
     .boulder(236, -5.6)
@@ -489,16 +565,18 @@ function buildDunes2(): StageDefinition {
     // Chasm 2
     .gate(267.5, 0, -13.0)
     .shardArcAbs(262, 275, -13.8, -12.6, 2.5, 5)
-    // Span 3: fast desert descent with Lotus Vault + Ring Chain
-    .bounce(292)
-    .ringChain(300, b.groundY(306) + 4.4, 3, 7.2, 1.8)
+    // Span 3: fast desert descent with Drone chain + Golem
+    .drone(292, 2.4)
+    .drone(304, 3.2)
     .arch(320, 8.8)
     .barrier(344)
     .platform(358, 2.9, 14)
-    .boulder(378, -5.8)
+    .golem(376, 2.0)
+    .boulder(384, -5.8)
     .shardArc(360, 370, 4.4, 4.4, 0.5, 5)
     // Final chasm & sprint to Sanctum
     .gate(405.5, 0, -17.6)
+    .scarab(434, 3.5)
     .barrier(446)
     .arch(468, 8.5)
     .shardArc(486, 504, 1.2, 1.2, 1.4, 5);
@@ -537,17 +615,17 @@ function buildDunes3(): StageDefinition {
       [64, 0],
     ]);
 
-  b.bounce(28)
-    .ringChain(36, 3.6, 2, 7.0, 1.6)
-    .barrier(52)
+  b.drone(32, 2.2)
+    .scarab(46, 3.0)
+    .barrier(54)
     .arch(68, 9.0)
-    .boulder(92, -6.0)
+    .golem(92, 2.0)
     .gate(106, 0, -2.6)
     .shardArcAbs(100, 113, -3.4, -2.2, 2.5, 5)
     // Sky-bridge island
     .platform(124, 2.9, 13)
     .shardArc(126, 135, 4.4, 4.4, 0.4, 4)
-    .hazard(130, 2.0)
+    .drone(132, 4.2)
     .bridge(163.5, 10.5, -4.4)
     .gate(169, 0, -1.8)
     .shardArcAbs(163, 176, -2.4, -2.6, 2.5, 5)
@@ -557,18 +635,21 @@ function buildDunes3(): StageDefinition {
     .arch(216, 9.0)
     .arch(234, 9.0)
     .shardArc(218, 241, 3.4, 3.4, 0.5, 6)
-    .boulder(260, -6.0)
+    .golem(262, 2.2)
     .gate(280, 0, -7.8)
     .shardArcAbs(274, 287, -8.4, -7.0, 2.5, 5)
     // Fourth span
     .platform(304, 2.9, 15)
+    .scarab(318, 3.5)
     .barrier(328)
     .boulder(346, -6.2)
     .arch(362, 8.5)
+    .drone(378, 2.5)
     .gate(390, 0, -9.8)
     .shardArcAbs(384, 397, -10.4, -9.8, 2.6, 5)
     // Sanctum finale
     .barrier(422)
+    .golem(438, 2.0)
     .shardArc(442, 464, 1.2, 1.2, 1.8, 5);
 
   return b.build('dunes-3', 'dunes', 3, 'Solar Spire', 'Sunlit Dunes · Stage III', 16.5);
@@ -600,34 +681,34 @@ function buildSanctum1(): StageDefinition {
       [62, 0],
     ]);
 
-  // Introduces Luminous Ribbon Rails, Lotus Vaults & Updraft Glides spanning wide marble chasms!
-  b.shardArc(20, 32, 1.2, 1.2, 0.7, 4)
-    .bounce(34)
-    .ringChain(41, 4.2, 2, 7.0, 1.4)
-    .platform(52, 2.8, 14)
-    .shardArc(54, 64, 4.3, 4.3, 0.4, 4)
-    .updraft(64, 5.2, 13.5)
-    // Ribbon 1 across first marble chasm
-    .ribbon(69.5, 2.2, 19.0, 2.4, true)
+  // Clean player-driven opening: Drone -> glowing grind rail over marble chasm -> Winged Sanctum Guardian Golem!
+  b.shardArc(16, 26, 1.2, 1.2, 0.4, 4)
+    .drone(34, 2.1)
+    .platform(42, 2.4, 10)
+    .ribbon(52.0, 2.2, 20.0, 2.6, true)
+    .golem(78, 2.2)
     // Span 2: Marble arches & viaduct
     .arch(106, 8.8)
+    .scarab(120, 3.0)
     .boulder(128, -5.6)
     .platform(142, 2.9, 14)
     .shardArc(144, 154, 4.4, 4.4, 0.4, 4)
-    // Ribbon 2 across grand chasm + mid-air Light Gate
+    // Ribbon 2 across grand chasm + mid-air Light Gate + Drone
     .ribbon(176.5, 3.4, 21.0, 2.4, true)
     .gate(187, 0, 3.6)
+    .drone(198, 3.4)
     // Span 3: dual-route viaduct
     .barrier(218)
     .arch(236, 9.0)
-    .bounce(254)
+    .golem(254, 2.2)
     .platform(262, 3.0, 15)
-    .hazard(269, 2.0)
+    .scarab(269, 2.8)
     // Ribbon 3 soaring into final terrace
     .ribbon(291.5, 2.8, 20.5, 3.5, true)
     .barrier(332)
     .boulder(348, -5.6)
     .arch(354, 9.0)
+    .drone(372, 2.6)
     .shardArc(376, 396, 1.3, 1.3, 1.6, 5);
 
   return b.build('sanctum-1', 'sanctum', 1, 'Cloud Viaduct', 'Azure Sanctum · Stage I', 15.2);
@@ -663,10 +744,11 @@ function buildSanctum2(): StageDefinition {
     ]);
 
   b.arch(34, 8.8)
+    .drone(48, 2.4)
     .barrier(58)
     .ribbon(71.0, 2.2, 21.0, 3.2, true)
     .platform(102, 2.9, 14)
-    .boulder(116, -5.8)
+    .golem(118, 2.2)
     .gate(132, 0, 2.6)
     .bridge(146.0, 10.5, -0.6)
     .ribbon(143.0, 1.8, 22.0, 1.2, true)
@@ -676,15 +758,17 @@ function buildSanctum2(): StageDefinition {
     .platform(206, 3.0, 16)
     .barrier(214)
     .shardArc(208, 220, 4.5, 4.5, 0.5, 5)
-    .boulder(236, -6.0)
+    .scarab(232, 3.2)
     // Elevated Ribbon ascent
     .ribbon(253.5, 3.6, 21.5, 4.8, true)
     .gate(264, 0, 4.6)
     .arch(294, 8.8)
+    .golem(310, 2.2)
     .barrier(318)
     // Final aerial ribbon into Sanctum
     .ribbon(334.0, 4.2, 19.0, 3.2, true)
     .platform(366, 2.8, 12)
+    .drone(382, 2.4)
     .shardArc(384, 404, 1.2, 1.2, 1.6, 5);
 
   return b.build('sanctum-2', 'sanctum', 2, 'Hanging Gardens', 'Azure Sanctum · Stage II', 16.0);
@@ -717,23 +801,26 @@ function buildSanctum3(): StageDefinition {
       [62, 0],
     ]);
 
-  b.barrier(36)
+  b.drone(28, 2.4)
+    .barrier(36)
     .platform(46, 2.8, 12)
     .ribbon(63.0, 2.4, 22.0, 3.6, true)
     .gate(74, 0, 3.4)
-    .boulder(94, -6.2)
+    .golem(94, 2.2)
     // Chained double ribbon over twin marble sky-chasms
     .ribbon(105.5, 4.4, 23.0, 3.4, true)
     .arch(144, 9.0)
+    .scarab(158, 3.0)
     .barrier(166)
     .platform(178, 3.0, 14)
     .shardArc(180, 190, 4.5, 4.5, 0.5, 5)
     .ribbon(190.5, 4.2, 21.0, 5.4, true)
     .gate(201, 0, 5.0)
     .arch(228, 8.8)
-    .boulder(250, -6.4)
+    .golem(250, 2.2)
     .ribbon(266.0, 3.8, 22.5, 4.4, true)
     .barrier(308)
+    .drone(318, 2.6)
     .platform(322, 2.9, 14)
     .shardArc(344, 366, 1.4, 1.4, 1.8, 5);
 
@@ -766,19 +853,18 @@ function buildObservatory1(): StageDefinition {
       [62, 0],
     ]);
 
-  // Introduces Wall-Kick Monolith Obelisks, Lotus Vaults & Harmonic Rings under the aurora!
-  b.shardArc(18, 28, 1.2, 1.2, 0.6, 4)
-    .bounce(30)
-    .ringChain(37, 4.2, 2, 6.8, 1.5)
-    .monolith(54, 4.8)
+  // Clean player-driven opening: Rune Monolith wall-kick straight into Astral Guardian Golem orb parry!
+  b.shardArc(16, 26, 1.2, 1.2, 0.4, 4)
+    .monolith(34, 4.8)
+    .golem(54, 2.4)
     .platform(63, 4.4, 16)
     .shardArc(65, 77, 5.8, 5.8, 0.5, 5)
-    .hazard(70, 2.0)
-    .boulder(92, -5.8)
+    .drone(74, 5.8)
+    .scarab(92, 3.2)
     .updraft(108, 6.0, 14.5, -1.0)
     .gate(112, 0, 3.6)
     .shardArcAbs(106, 120, 2.6, 4.2, 2.4, 5)
-    // Span 2: Monolith -> Light Gate aerial arc
+    // Span 2: Monolith -> Light Gate aerial arc -> Golem
     .arch(142, 8.8)
     .monolith(166, 5.0)
     .gate(177, 0, 5.8)
@@ -788,15 +874,17 @@ function buildObservatory1(): StageDefinition {
     // Chasm 2 + Ribbon assist
     .ribbon(216.0, 4.6, 17.5, 3.8, true)
     // Span 3: Starlit ascent
-    .boulder(256, -6.0)
+    .golem(256, 2.2)
     .monolith(276, 5.0)
     .platform(286, 4.6, 16)
+    .drone(294, 5.8)
     .shardArc(288, 300, 6.0, 6.0, 0.5, 5)
     .arch(312, 9.0)
     .gate(334, 0, 5.8)
     .shardArcAbs(328, 342, 5.0, 6.2, 2.4, 5)
     // Sanctum finale
     .barrier(364)
+    .scarab(378, 3.0)
     .shardArc(384, 404, 1.3, 1.3, 1.6, 5);
 
   return b.build('observatory-1', 'observatory', 1, 'First Star', 'Twilight Observatory · Stage I', 15.8);
@@ -833,6 +921,7 @@ function buildObservatory2(): StageDefinition {
   b.monolith(40, 4.8)
     .platform(49, 4.5, 15)
     .shardArc(51, 62, 6.0, 6.0, 0.5, 5)
+    .drone(58, 5.8)
     .ribbon(71.5, 2.6, 20.0, 4.2, true)
     .gate(82, 0, 4.0)
     .arch(108, 8.8)
@@ -841,14 +930,16 @@ function buildObservatory2(): StageDefinition {
     .ribbon(147.0, 5.0, 21.0, 4.2, true)
     .barrier(186)
     .platform(198, 3.0, 14)
-    .boulder(204, -6.2)
+    .golem(206, 2.2)
     .monolith(220, 5.2)
     .gate(232, 0, 7.2)
     .shardArcAbs(224, 242, 6.4, 6.6, 2.2, 6)
     .arch(266, 9.0)
+    .scarab(278, 3.2)
     .barrier(290)
     .ribbon(309.0, 6.6, 19.0, 7.2, true)
     .monolith(340, 4.8)
+    .drone(356, 4.2)
     .shardArc(350, 374, 4.8, 1.6, 2.2, 6);
 
   return b.build('observatory-2', 'observatory', 2, 'Aurora Crossing', 'Twilight Observatory · Stage II', 16.6);
@@ -882,13 +973,14 @@ function buildObservatory3(): StageDefinition {
       [66, 0],
     ]);
 
-  // Grand culmination weaving every verb: Dive, Dash, Arch, Ribbon, Monolith, Rolling Boulder, Light Gate!
+  // Grand culmination weaving every verb: Dive, Blade Dash, Parry, Arch, Ribbon, Monolith, Golem!
   b.barrier(42)
+    .drone(52, 2.4)
     .arch(60, 8.8)
     .monolith(72, 5.0)
     .ribbon(73.5, 2.2, 21.0, 3.8, true)
     .gate(84, 0, 3.8)
-    .boulder(108, -6.5)
+    .golem(108, 2.2)
     .platform(120, 3.0, 14)
     .barrier(138)
     .ribbon(149.0, 3.6, 22.0, 4.4, true)
@@ -900,11 +992,13 @@ function buildObservatory3(): StageDefinition {
     .ribbon(233.5, 5.2, 22.5, 6.2, true)
     .gate(245, 0, 6.4)
     .barrier(274)
+    .scarab(282, 3.0)
     .boulder(286, -6.6)
     .arch(292, 9.0)
     .monolith(314, 5.2)
     .ribbon(318.0, 8.0, 21.0, 9.0, true)
     .gate(329, 0, 9.2)
+    .golem(348, 2.2)
     .platform(356, 3.0, 15)
     .shardArc(376, 404, 1.5, 1.5, 2.2, 6);
 

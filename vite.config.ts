@@ -43,6 +43,10 @@ export default defineConfig(() => {
                 name: 'react-vendor',
                 test: /node_modules\/(react|react-dom|scheduler)\//,
               },
+              {
+                name: 'three-vendor',
+                test: /node_modules\/three\//,
+              },
             ],
           },
         },

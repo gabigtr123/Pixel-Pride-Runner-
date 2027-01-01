@@ -1,6 +1,6 @@
 import type { GhostSample, SaveData, StageRecord, WorldId } from './types.ts';
 
-const STORAGE_KEY = 'stride_v9_save_v1';
+const STORAGE_KEY = 'stride_v10_save_v1';
 
 export function createDefaultSave(): SaveData {
   return {

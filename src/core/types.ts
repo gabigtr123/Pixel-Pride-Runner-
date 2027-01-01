@@ -135,6 +135,54 @@ export interface InputState {
   dashPressed: boolean;
 }
 
+export type EnemyKind = 'drone' | 'scarab' | 'golem';
+
+export interface WorldEnemy {
+  id: number;
+  kind: EnemyKind;
+  x: number;
+  y: number;
+  baseX: number;
+  baseY: number;
+  vx: number;
+  vy: number;
+  width: number;
+  height: number;
+  alive: boolean;
+  hitAnim: number;
+  patrolRange: number;
+  fireCooldown: number;
+  telegraphTimer: number;
+  phase: number;
+}
+
+export interface EnergyOrb {
+  active: boolean;
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  parried: boolean;
+  ownerEnemyId: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
+export interface SlashArc {
+  active: boolean;
+  x: number;
+  y: number;
+  angle: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  kind: 'slash' | 'parry' | 'slam';
+  color: string;
+}
+
 export interface RunnerState {
   x: number;
   y: number;
@@ -149,6 +197,8 @@ export interface RunnerState {
   dashing: boolean;
   dashTimer: number;
   dashCooldown: number;
+  slashTimer: number;
+  attackKind: 'none' | 'slash' | 'slam' | 'parry';
   grinding: boolean;
   grindStructureId: number | null;
   jumpsUsed: number;
@@ -166,7 +216,8 @@ export interface RunnerState {
   invulnTimer: number;
   wallKickTimer: number;
   zenRescueTimer: number;
-  /** Luminous Aegis Flow Shield: absorbs 1 mistake in dramatic slow-mo explosion! */
+  /** 3-pip armor shield (synced with hasShield = shieldPips > 0) */
+  shieldPips: number;
   hasShield: boolean;
   afterimageTimer: number;
 }
@@ -199,6 +250,7 @@ export interface StageDefinition {
   shardGoal: number;
   spans: TerrainSpan[];
   structures: WorldStructure[];
+  enemies: WorldEnemy[];
   shards: LightShard[];
   landmarks: ScenicLandmark[];
 }
@@ -225,6 +277,11 @@ export type AudioEvent =
   | { type: 'jump'; second: boolean }
   | { type: 'land'; impact: number }
   | { type: 'dash' }
+  | { type: 'slash' }
+  | { type: 'parry' }
+  | { type: 'enemyKill' }
+  | { type: 'orbFire' }
+  | { type: 'slam' }
   | { type: 'gate'; flow: number }
   | { type: 'shard'; streak: number }
   | { type: 'shatter' }
@@ -257,6 +314,9 @@ export interface RunState {
   time: number;
   distance: number;
   score: number;
+  kills: number;
+  parries: number;
+  peakCombo: number;
   comboPoints: number;
   comboMultiplier: number;
   comboTimer: number;
@@ -282,6 +342,11 @@ export interface RunState {
   camera: CameraState;
   spans: TerrainSpan[];
   structures: WorldStructure[];
+  enemies: WorldEnemy[];
+  orbs: EnergyOrb[];
+  orbCursor: number;
+  slashes: SlashArc[];
+  slashCursor: number;
   shards: LightShard[];
   landmarks: ScenicLandmark[];
   particles: AmbientParticle[];
@@ -334,6 +399,9 @@ export interface HudSnapshot {
   progress: number;
   distance: number;
   score: number;
+  kills: number;
+  parries: number;
+  peakCombo: number;
   comboPoints: number;
   comboMultiplier: number;
   shardsCollected: number;
@@ -341,6 +409,8 @@ export interface HudSnapshot {
   flow: number;
   peakFlow: number;
   overdrive: boolean;
+  shieldPips: number;
+  maxShieldPips: number;
   hasShield: boolean;
   trickCombo: number;
   somersaultsLanded: number;

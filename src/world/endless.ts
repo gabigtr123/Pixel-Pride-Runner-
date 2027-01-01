@@ -3,9 +3,37 @@ import type {
   RunState,
   ScenicLandmark,
   TerrainKnot,
+  WorldEnemy,
   WorldStructure,
 } from '../core/types.ts';
 import { createTerrainSpan, sampleRibbonY, sampleSpan } from './terrain.ts';
+
+function makeEnemy(
+  id: number,
+  kind: WorldEnemy['kind'],
+  x: number,
+  y: number,
+  patrolRange = 3.2
+): WorldEnemy {
+  return {
+    id,
+    kind,
+    x,
+    y,
+    baseX: x,
+    baseY: y,
+    vx: kind === 'scarab' ? -3.4 : 0,
+    vy: 0,
+    width: kind === 'golem' ? 2.0 : kind === 'scarab' ? 1.75 : 1.5,
+    height: kind === 'golem' ? 2.6 : kind === 'scarab' ? 1.25 : 1.5,
+    alive: true,
+    hitAnim: 0,
+    patrolRange,
+    fireCooldown: 1.2,
+    telegraphTimer: 0,
+    phase: (x * 0.31) % (Math.PI * 2),
+  };
+}
 
 /**
  * Deterministic lightweight PRNG so Endless Horizon feels sculpted and rhythmic
@@ -54,6 +82,7 @@ export function appendEndlessChunk(state: RunState, calmDemo: boolean): void {
   const roll = seededHash(chunkIndex + (calmDemo ? 13 : 37));
 
   const newStructures: WorldStructure[] = [];
+  const newEnemies: WorldEnemy[] = [];
   const newShards: LightShard[] = [];
   const newLandmarks: ScenicLandmark[] = [];
 
@@ -144,7 +173,7 @@ export function appendEndlessChunk(state: RunState, calmDemo: boolean): void {
   const pattern = Math.abs(chunkIndex) % 8;
 
   if (pattern === 0) {
-    // 1. Downhill Dune Dive + Rolling Boulder + Crystal Barrier + Light Gate
+    // 1. Downhill Dune Dive + Sentinel Drone + Scarab + Golem
     const len = 68;
     const knots: TerrainKnot[] = [
       { x: startX, y: startY },
@@ -166,18 +195,9 @@ export function appendEndlessChunk(state: RunState, calmDemo: boolean): void {
       width: 1.15,
       height: 2.4,
     });
-
-    const boulderX = startX + 46;
-    newStructures.push({
-      id: allocId(),
-      kind: 'boulder',
-      x: boulderX,
-      y: sampleSpan(span, boulderX).y,
-      width: 1.85,
-      height: 1.85,
-      vx: -5.4,
-      rot: 0,
-    });
+    newEnemies.push(makeEnemy(allocId(), 'drone', startX + 32, sampleSpan(span, startX + 32).y + 2.2));
+    newEnemies.push(makeEnemy(allocId(), 'scarab', startX + 46, sampleSpan(span, startX + 46).y));
+    newEnemies.push(makeEnemy(allocId(), 'golem', startX + 58, sampleSpan(span, startX + 58).y + 2.1));
 
     const gX = startX + 44;
     const gY = sampleSpan(span, gX).y + 2.8;
@@ -526,7 +546,20 @@ export function appendEndlessChunk(state: RunState, calmDemo: boolean): void {
     state.endlessCursorY = knots[knots.length - 1].y;
   }
 
+  // Ensure every active Endless chunk has an engaging enemy encounter
+  if (pattern !== 0) {
+    const enemyKind: WorldEnemy['kind'] =
+      pattern % 3 === 1 ? 'golem' : pattern % 3 === 2 ? 'drone' : 'scarab';
+    const ex = startX + 30;
+    const lastSpan = state.spans[state.spans.length - 1];
+    const clampedEx = Math.min(lastSpan.endX - 4, Math.max(lastSpan.startX + 4, ex));
+    const gSample = sampleSpan(lastSpan, clampedEx);
+    const ey = enemyKind === 'scarab' ? gSample.y : gSample.y + 2.3;
+    newEnemies.push(makeEnemy(allocId(), enemyKind, clampedEx, ey));
+  }
+
   state.structures.push(...newStructures);
+  state.enemies.push(...newEnemies);
   state.shards.push(...newShards);
   state.landmarks.push(...newLandmarks);
 
@@ -535,6 +568,7 @@ export function appendEndlessChunk(state: RunState, calmDemo: boolean): void {
   if (state.spans.length > 10) {
     state.spans = state.spans.filter((s) => s.endX > cutoffX);
     state.structures = state.structures.filter((s) => s.x + s.width > cutoffX);
+    state.enemies = state.enemies.filter((e) => e.x > cutoffX && (e.alive || e.hitAnim < 0.8));
     state.shards = state.shards.filter((s) => s.x > cutoffX);
     state.landmarks = state.landmarks.filter((l) => l.x > cutoffX - 60);
   }

@@ -30,7 +30,7 @@ import { GameHud, type ProjectedWhisper } from './ui/GameHud.tsx';
 import { RunSummary } from './ui/RunSummary.tsx';
 import { TitleOverlay } from './ui/TitleOverlay.tsx';
 import { WorldSelect } from './ui/WorldSelect.tsx';
-import { getNextStage, getStageById } from './world/stages.ts';
+import { getNextStage, getStageById, getStagesForWorld } from './world/stages.ts';
 
 export function App(): React.ReactElement {
   const [save, setSave] = useState<SaveData>(() => loadSaveData());
@@ -45,6 +45,7 @@ export function App(): React.ReactElement {
   const [whispers, setWhispers] = useState<ProjectedWhisper[]>([]);
   const [showHint, setShowHint] = useState<boolean>(false);
 
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const canvas2dRef = useRef<HTMLCanvasElement | null>(null);
   const canvas3dRef = useRef<HTMLCanvasElement | null>(null);
   const renderer2dRef = useRef<Minimalist2DRenderer | null>(null);
@@ -105,8 +106,15 @@ export function App(): React.ReactElement {
     });
   }, []);
 
+  const focusViewport = useCallback((): void => {
+    const el = document.activeElement as HTMLElement | null;
+    if (el && el !== rootRef.current && typeof el.blur === 'function') el.blur();
+    rootRef.current?.focus({ preventScroll: true });
+  }, []);
+
   const startStage = useCallback(
     (stage: StageDefinition) => {
+      focusViewport();
       soundRef.current?.unlock();
       soundRef.current?.setWorld(stage.worldId);
       const savedGhost = save.ghosts[stage.id] ?? null;
@@ -122,11 +130,12 @@ export function App(): React.ReactElement {
         lastStageId: stage.id,
       }));
     },
-    [save.ghosts, syncSave]
+    [focusViewport, save.ghosts, syncSave]
   );
 
   const startEndless = useCallback(
     (zenMode = false) => {
+      focusViewport();
       soundRef.current?.unlock();
       soundRef.current?.setWorld(previewWorldId);
       runRef.current = createEndlessRun(previewWorldId, false, zenMode);
@@ -136,10 +145,11 @@ export function App(): React.ReactElement {
       setHud(getHudSnapshot(runRef.current));
       syncSave((prev) => ({ ...prev, zenMode }));
     },
-    [previewWorldId, syncSave]
+    [focusViewport, previewWorldId, syncSave]
   );
 
   const returnToTitle = useCallback(() => {
+    focusViewport();
     const wId = runRef.current.worldId;
     runRef.current = createEndlessRun(wId, true);
     recordedOutcomeRef.current = false;
@@ -147,7 +157,7 @@ export function App(): React.ReactElement {
     setShowWorlds(false);
     setShowHint(false);
     setHud(getHudSnapshot(runRef.current));
-  }, []);
+  }, [focusViewport]);
 
   const handlePreviewWorld = useCallback((worldId: WorldId) => {
     setPreviewWorldId(worldId);
@@ -158,33 +168,37 @@ export function App(): React.ReactElement {
   }, []);
 
   const handleToggleDimension = useCallback(() => {
+    focusViewport();
     if (!webglAvailable) return;
     setDimension((prev) => {
       const next: RenderDimension = prev === '3d' ? '2d' : '3d';
       syncSave((s) => ({ ...s, dimension: next }));
       return next;
     });
-  }, [syncSave, webglAvailable]);
+  }, [focusViewport, syncSave, webglAvailable]);
 
   const handleToggleMute = useCallback(() => {
+    focusViewport();
     setMuted((prev) => {
       const next = !prev;
       soundRef.current?.setMuted(next);
       syncSave((s) => ({ ...s, muted: next }));
       return next;
     });
-  }, [syncSave]);
+  }, [focusViewport, syncSave]);
 
   const handleRestart = useCallback(() => {
+    focusViewport();
     const cur = runRef.current;
     if (cur.mode === 'stage' && cur.stageId) {
       startStage(getStageById(cur.stageId));
     } else {
       startEndless(cur.zenMode);
     }
-  }, [startEndless, startStage]);
+  }, [focusViewport, startEndless, startStage]);
 
   const handlePauseToggle = useCallback(() => {
+    focusViewport();
     const cur = runRef.current;
     if (cur.phase === 'playing') {
       cur.phase = 'paused';
@@ -193,7 +207,7 @@ export function App(): React.ReactElement {
       cur.phase = 'playing';
       setHud(getHudSnapshot(cur));
     }
-  }, []);
+  }, [focusViewport]);
 
   // Keyboard Controls
   useEffect(() => {
@@ -201,7 +215,17 @@ export function App(): React.ReactElement {
       if (e.repeat) return;
       const code = e.code;
 
-      if (code === 'Escape' || code === 'KeyP') {
+      if (
+        e.key === 'Escape' ||
+        e.key === 'Esc' ||
+        code === 'Escape' ||
+        e.keyCode === 27 ||
+        code === 'KeyP' ||
+        e.key === 'p' ||
+        e.key === 'P'
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
         if (showWorlds) {
           setShowWorlds(false);
         } else {
@@ -243,7 +267,9 @@ export function App(): React.ReactElement {
         code === 'ShiftLeft' ||
         code === 'ShiftRight' ||
         code === 'ArrowRight' ||
-        code === 'KeyD'
+        code === 'KeyD' ||
+        code === 'KeyJ' ||
+        code === 'KeyX'
       ) {
         e.preventDefault();
         soundRef.current?.unlock();
@@ -262,11 +288,11 @@ export function App(): React.ReactElement {
       }
     };
 
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp, true);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp, true);
     };
   }, [handlePauseToggle, handleRestart, handleToggleDimension, showWorlds, startStage]);
 
@@ -398,10 +424,17 @@ export function App(): React.ReactElement {
   };
 
   const nextStage = hud.stageId ? getNextStage(hud.stageId) : null;
+  const continueStage = getStageById(save.lastStageId);
+  const titlePlayStage =
+    continueStage.worldId === previewWorldId
+      ? continueStage
+      : getStagesForWorld(previewWorldId)[0];
 
   return (
     <div
-      className="relative h-full w-full overflow-hidden bg-[#141322]"
+      ref={rootRef}
+      tabIndex={-1}
+      className="relative h-full w-full overflow-hidden bg-[#141322] outline-none"
       onPointerDown={handleStagePointerDown}
       onPointerUp={handleStagePointerUp}
       onPointerCancel={handleStagePointerUp}
@@ -429,7 +462,7 @@ export function App(): React.ReactElement {
           muted={muted}
           previewWorldId={previewWorldId}
           save={save}
-          onPlayContinue={() => startStage(getStageById(save.lastStageId))}
+          onPlayContinue={() => startStage(titlePlayStage)}
           onOpenWorlds={() => setShowWorlds(true)}
           onStartEndless={() => startEndless(false)}
           onSelectPreviewWorld={handlePreviewWorld}

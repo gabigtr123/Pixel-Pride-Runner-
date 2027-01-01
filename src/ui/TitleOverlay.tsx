@@ -1,7 +1,7 @@
 import React from 'react';
 import type { RenderDimension, SaveData, WorldId } from '../core/types.ts';
 import { WORLD_ORDER, WORLD_PALETTES } from '../world/palettes.ts';
-import { getStageById } from '../world/stages.ts';
+import { getStageById, getStagesForWorld } from '../world/stages.ts';
 
 interface TitleOverlayProps {
   dimension: RenderDimension;
@@ -29,15 +29,24 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
   onToggleMute,
 }) => {
   const continueStage = getStageById(save.lastStageId);
+  const playStage =
+    continueStage.worldId === previewWorldId
+      ? continueStage
+      : getStagesForWorld(previewWorldId)[0];
   const world = WORLD_PALETTES[previewWorldId];
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-6 sm:p-10">
+      {/* Subtle atmospheric top scrim so title typography stays crisp over any horizon */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-0 -z-10 h-64 bg-gradient-to-b from-[#070914]/55 via-[#070914]/22 to-transparent"
+      />
       {/* Top Bar: Minimal World Caption & Dimension / Audio Toggles */}
       <div className="flex items-center justify-between animate-fade-in">
         <div className="flex items-center gap-3">
-          <span className="h-1.5 w-1.5 rounded-full bg-amber-100/80" />
-          <span className="text-[11px] uppercase tracking-[0.28em] text-[#FBF7F0]/80">
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-100/85" />
+          <span className="text-[11px] uppercase tracking-[0.28em] text-[#FBF7F0]/90 [text-shadow:0_1px_8px_rgba(6,8,18,0.85)]">
             {world.title}
           </span>
         </div>
@@ -94,11 +103,11 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
 
       {/* Center-Top Floating Wordmark (Leaves lower horizon & runner completely unobstructed!) */}
       <div className="mb-auto mt-3 flex flex-col items-center text-center sm:mt-5 animate-fade-in">
-        <h1 className="font-display text-6xl font-normal tracking-[0.38em] text-[#FBF7F0] drop-shadow-[0_6px_30px_rgba(0,0,0,0.28)] sm:text-8xl pl-[0.38em]">
+        <h1 className="font-display pl-[0.38em] text-6xl font-normal tracking-[0.38em] text-[#FBF7F0] [text-shadow:0_4px_24px_rgba(6,8,18,0.88),0_1px_8px_rgba(6,8,18,0.95)] sm:text-8xl">
           STRIDE
         </h1>
-        <div className="mt-3 h-px w-20 bg-gradient-to-r from-transparent via-[#FBF7F0]/55 to-transparent" />
-        <p className="mt-3 text-xs font-light tracking-[0.26em] text-[#FBF7F0]/80 uppercase">
+        <div className="mt-3 h-px w-24 bg-gradient-to-r from-transparent via-[#FBF7F0]/75 to-transparent" />
+        <p className="mt-3 text-xs font-medium tracking-[0.26em] text-[#FBF7F0]/92 uppercase [text-shadow:0_2px_12px_rgba(6,8,18,0.95),0_1px_4px_rgba(6,8,18,0.95)]">
           {world.subtitle}
         </p>
       </div>
@@ -113,7 +122,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = ({
           >
             <span>Play</span>
             <span className="text-[10px] font-normal tracking-[0.14em] text-[#181628]/60">
-              · {continueStage.name}
+              · {playStage.name}
             </span>
           </button>
 

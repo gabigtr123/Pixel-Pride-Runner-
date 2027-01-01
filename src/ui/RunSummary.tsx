@@ -68,53 +68,35 @@ export const RunSummary: React.FC<RunSummaryProps> = ({
           </div>
         )}
 
-        {/* Quiet Metrics Row */}
+        {/* Combat & Score Metrics Row */}
         {!isPaused && (
-          <div className="mb-7 flex items-center justify-center gap-6 text-xs">
+          <div className="mb-7 grid grid-cols-3 gap-x-6 gap-y-4 text-xs sm:grid-cols-5">
             <div className="flex flex-col items-center">
-              <span className="text-[10px] uppercase tracking-[0.22em] text-[#FBF7F0]/55">
-                Score
-              </span>
-              <span className="mt-1 text-lg font-light tracking-[0.08em] text-[#FFE08A] tabular-nums">
+              <span className="text-[10px] uppercase tracking-[0.2em] text-[#FBF7F0]/55">Score</span>
+              <span className="mt-1 text-base font-medium tracking-[0.06em] text-[#FFE08A] tabular-nums">
                 {hud.score.toLocaleString()}
               </span>
             </div>
-
-            <div className="h-7 w-px bg-white/15" />
-
             <div className="flex flex-col items-center">
-              <span className="text-[10px] uppercase tracking-[0.22em] text-[#FBF7F0]/55">
-                {hud.mode === 'endless' ? 'Distance' : 'Progress'}
+              <span className="text-[10px] uppercase tracking-[0.2em] text-[#FBF7F0]/55">Kills</span>
+              <span className="mt-1 text-base font-light tabular-nums">{hud.kills}</span>
+            </div>
+            <div className="flex flex-col items-center">
+              <span className="text-[10px] uppercase tracking-[0.2em] text-[#FBF7F0]/55">Parries</span>
+              <span className="mt-1 text-base font-light tabular-nums">{hud.parries}</span>
+            </div>
+            <div className="flex flex-col items-center">
+              <span className="text-[10px] uppercase tracking-[0.2em] text-[#FBF7F0]/55">Max Combo</span>
+              <span className="mt-1 text-base font-light tabular-nums">×{hud.peakCombo}</span>
+            </div>
+            <div className="flex flex-col items-center">
+              <span className="text-[10px] uppercase tracking-[0.2em] text-[#FBF7F0]/55">
+                {hud.mode === 'endless' && endlessBest > 0 ? 'Best' : 'Shards'}
               </span>
-              <span className="mt-1 text-lg font-light tracking-[0.08em] tabular-nums">
-                {hud.mode === 'endless' ? `${hud.distance} m` : `${Math.round(hud.progress * 100)}%`}
+              <span className="mt-1 text-base font-light tabular-nums">
+                {hud.mode === 'endless' && endlessBest > 0 ? `${endlessBest} m` : hud.shardsCollected}
               </span>
             </div>
-
-            <div className="h-7 w-px bg-white/15" />
-
-            <div className="flex flex-col items-center">
-              <span className="text-[10px] uppercase tracking-[0.22em] text-[#FBF7F0]/55">
-                Shards
-              </span>
-              <span className="mt-1 text-lg font-light tracking-[0.08em] tabular-nums">
-                {hud.shardsCollected}
-              </span>
-            </div>
-
-            {hud.mode === 'endless' && endlessBest > 0 && (
-              <>
-                <div className="h-7 w-px bg-white/15" />
-                <div className="flex flex-col items-center">
-                  <span className="text-[10px] uppercase tracking-[0.22em] text-[#FBF7F0]/55">
-                    Best
-                  </span>
-                  <span className="mt-1 text-lg font-light tracking-[0.08em] tabular-nums">
-                    {endlessBest} m
-                  </span>
-                </div>
-              </>
-            )}
           </div>
         )}
 

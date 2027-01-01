@@ -13,6 +13,13 @@ import type {
   WorldId,
 } from './types.ts';
 import { createScarf, updateScarf } from './scarf.ts';
+import {
+  createOrbPool,
+  createSlashPool,
+  shatterNearbyGroundEnemies,
+  spawnSlashArc,
+  updateEnemiesAndOrbs,
+} from './enemies.ts';
 import { createCamera, updateCamera } from '../render/camera.ts';
 import { sampleRibbonY, sampleTerrain, createTerrainSpan } from '../world/terrain.ts';
 import { WORLD_PALETTES } from '../world/palettes.ts';
@@ -136,8 +143,8 @@ export function spawnWhisper(state: RunState, text: string, x: number, y: number
   w.text = text;
   w.x = x;
   w.y = y;
-  w.life = 1.2;
-  w.maxLife = 1.2;
+  w.life = 0.85;
+  w.maxLife = 0.85;
 }
 
 export function spawnBirdFlock(state: RunState, originX: number, originY: number, count = 5): void {
@@ -246,6 +253,13 @@ export function createStageRun(
     collectAnim: 0,
   }));
 
+  const enemies = stage.enemies.map((e) => ({
+    ...e,
+    alive: true,
+    hitAnim: 0,
+    telegraphTimer: 0,
+  }));
+
   const fasterBase = stage.baseSpeed + 2.6;
 
   return {
@@ -261,6 +275,9 @@ export function createStageRun(
     time: 0,
     distance: 0,
     score: 0,
+    kills: 0,
+    parries: 0,
+    peakCombo: 1,
     comboPoints: 0,
     comboMultiplier: 0,
     comboTimer: 0,
@@ -295,6 +312,8 @@ export function createStageRun(
       dashing: false,
       dashTimer: 0,
       dashCooldown: 0,
+      slashTimer: 0,
+      attackKind: 'none',
       grinding: false,
       grindStructureId: null,
       jumpsUsed: 0,
@@ -312,13 +331,19 @@ export function createStageRun(
       invulnTimer: 0,
       wallKickTimer: 0,
       zenRescueTimer: 0,
-      hasShield: true, // Start every stage with a gleaming Aegis Flow Shield!
+      shieldPips: 3,
+      hasShield: true,
       afterimageTimer: 0,
     },
-    scarf: createScarf(startX, startY + 1.18),
+    scarf: createScarf(startX, startY + 1.32),
     camera: createCamera(startX, startY),
     spans: stage.spans,
     structures,
+    enemies,
+    orbs: createOrbPool(),
+    orbCursor: 0,
+    slashes: createSlashPool(),
+    slashCursor: 0,
     shards,
     landmarks: stage.landmarks,
     particles: createParticlePool(),
@@ -378,6 +403,9 @@ export function createEndlessRun(
     time: 0,
     distance: 0,
     score: 0,
+    kills: 0,
+    parries: 0,
+    peakCombo: 1,
     comboPoints: 0,
     comboMultiplier: 0,
     comboTimer: 0,
@@ -412,6 +440,8 @@ export function createEndlessRun(
       dashing: false,
       dashTimer: 0,
       dashCooldown: 0,
+      slashTimer: 0,
+      attackKind: 'none',
       grinding: false,
       grindStructureId: null,
       jumpsUsed: 0,
@@ -429,23 +459,28 @@ export function createEndlessRun(
       invulnTimer: 0,
       wallKickTimer: 0,
       zenRescueTimer: 0,
+      shieldPips: isTitleDemo ? 3 : 3,
       hasShield: !isTitleDemo,
       afterimageTimer: 0,
     },
-    scarf: createScarf(startX, startY + 1.18),
+    scarf: createScarf(startX, startY + 1.32),
     camera: createCamera(startX, startY),
     spans: [introSpan],
     structures: [
       { id: 2, kind: 'banner', x: 15, y: 0, width: 0.8, height: 3.4, ripple: 0 },
       { id: 3, kind: 'banner', x: 25, y: -0.4, width: 0.8, height: 3.4, ripple: 0 },
     ],
+    enemies: [],
+    orbs: createOrbPool(),
+    orbCursor: 0,
+    slashes: createSlashPool(),
+    slashCursor: 0,
     shards: [],
     landmarks: [
-      { x: 29, y: -1.1, kind: 'astrolabe', scale: 1.28, layer: 'mid' },
-      { x: 42, y: -1.8, kind: 'templeDome', scale: 1.45, layer: 'far' },
-      { x: 18, y: -0.6, kind: 'cypress', scale: 1.05, layer: 'mid' },
-      { x: 52, y: -1.5, kind: 'waterfall', scale: 1.25, layer: 'mid' },
-      { x: 35, y: -3.2, kind: 'spire', scale: 0.9, layer: 'fore' },
+      { x: 30, y: -3.2, kind: 'aqueduct', scale: 0.85, layer: 'far' },
+      { x: 48, y: -2.6, kind: 'templeDome', scale: 0.92, layer: 'far' },
+      { x: 14, y: -1.6, kind: 'ruinArch', scale: 0.82, layer: 'mid' },
+      { x: 60, y: -2.0, kind: 'waterfall', scale: 1.0, layer: 'mid' },
     ],
     particles: createParticlePool(),
     particleCursor: 0,
@@ -491,11 +526,14 @@ function computeDemoInput(state: RunState): InputState {
   };
 }
 
-function registerTrick(state: RunState, label: string, flowGain: number, basePts = 150): void {
+export function registerTrick(state: RunState, label: string, flowGain: number, basePts = 150): void {
   addFlow(state, flowGain);
   state.trickCombo++;
   state.trickComboTimer = 4.2;
   state.comboMultiplier = Math.min(12, state.comboMultiplier + 1);
+  if (state.comboMultiplier > state.peakCombo) {
+    state.peakCombo = state.comboMultiplier;
+  }
   state.comboPoints += basePts;
   state.comboTimer = 4.2;
   const suffix = state.comboMultiplier >= 2 ? ` · ×${state.comboMultiplier}` : '';
@@ -521,18 +559,18 @@ function addFlow(state: RunState, delta: number): void {
   if (state.flow > state.peakFlow) {
     state.peakFlow = state.flow;
   }
-  // Recharging Flow above 0.55 automatically restores Aegis Flow Shield!
-  if (!state.isTitleDemo && !state.runner.hasShield && prev < 0.55 && state.flow >= 0.55) {
-    state.runner.hasShield = true;
-    spawnWhisper(state, 'AEGIS RESTORED', state.runner.x, state.runner.y + 2.5);
+  if (!state.isTitleDemo && state.runner.shieldPips < 3 && prev < 0.55 && state.flow >= 0.55) {
+    state.runner.shieldPips = Math.min(3, state.runner.shieldPips + 1);
+    state.runner.hasShield = state.runner.shieldPips > 0;
+    spawnWhisper(state, 'SHIELD RESTORED', state.runner.x, state.runner.y + 2.5);
   }
-  // Ignite Radiant Solar Overdrive when Flow crosses 0.85!
   if (!state.isTitleDemo && !state.overdrive && prev < 0.85 && state.flow >= 0.85) {
     state.overdrive = true;
     state.overdriveTimer = 7.5;
+    state.runner.shieldPips = 3;
     state.runner.hasShield = true;
-    state.lightPulse = 0.88;
-    state.camera.warp = Math.max(state.camera.warp, 0.95);
+    state.lightPulse = 0.72;
+    state.camera.warp = Math.max(state.camera.warp, 0.92);
     state.events.push({ type: 'overdrive' });
     spawnWhisper(state, 'SOLAR OVERDRIVE', state.runner.x, state.runner.y + 2.8);
     spawnBirdFlock(state, state.runner.x + 4, state.runner.y + 3, 6);
@@ -675,6 +713,10 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
 
   // --- Timers & Input Buffers ---
   r.dashCooldown = Math.max(0, r.dashCooldown - dt * (state.overdrive ? 1.9 : 1.0));
+  r.slashTimer = Math.max(0, r.slashTimer - dt);
+  if (r.slashTimer === 0 && !r.dashing) {
+    r.attackKind = 'none';
+  }
   r.invulnTimer = Math.max(0, r.invulnTimer - dt);
   r.wallKickTimer = Math.max(0, r.wallKickTimer - dt);
   r.zenRescueTimer = Math.max(0, r.zenRescueTimer - dt);
@@ -740,11 +782,13 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     }
   }
 
-  // --- Light Dash Activation ---
+  // --- Blade Dash-Strike Activation ---
   if (r.dashBufferTimer > 0 && r.dashCooldown <= 0 && !r.dashing) {
     r.dashing = true;
     r.dashTimer = DASH_DURATION;
     r.dashCooldown = DASH_COOLDOWN;
+    r.slashTimer = 0.26;
+    r.attackKind = 'slash';
     r.dashBufferTimer = 0;
     r.diving = false;
     r.gliding = false;
@@ -756,6 +800,8 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     r.squashY = 0.74;
     state.camera.warp = Math.max(state.camera.warp, 0.55);
     state.events.push({ type: 'dash' });
+    state.events.push({ type: 'slash' });
+    spawnSlashArc(state, r.x + 1.25, r.y + 1.0, -0.18, 2.25, 'slash', palette.accentGlow);
     spawnAfterimage(state);
     spawnParticle(state, r.x, r.y + 0.85, 0, 0, 0.35, 0.32, palette.accentGlow, 'ring');
     for (let i = 0; i < 12; i++) {
@@ -1096,8 +1142,16 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
           if (r.diving) {
             r.vx = Math.min(r.vx + 7.5, targetCruise + 11.2);
             r.sliding = input.diveHeld;
+            r.attackKind = 'slam';
             state.camera.shake = Math.max(state.camera.shake, 0.28);
             state.camera.warp = Math.max(state.camera.warp, 0.48);
+            state.events.push({ type: 'slam' });
+            spawnSlashArc(state, r.x, r.y + 0.35, 0, 2.5, 'slam', palette.accentGlow);
+            shatterNearbyGroundEnemies(state, r.x, 3.0, palette, {
+              spawnParticle,
+              registerTrick,
+              onDamage: (st) => handleHazardOrFall(st, false),
+            });
             registerTrick(state, 'DIVE SURGE', 0.20, 200);
             spawnParticle(state, r.x, r.y + 0.1, 0, 0, 0.45, 0.36, palette.accentGlow, 'ring');
           }
@@ -1484,6 +1538,17 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     }
   }
 
+  // --- Enemy AI, Orbs, Parry & Blade Combat ---
+  if (
+    updateEnemiesAndOrbs(state, dt, palette, {
+      spawnParticle,
+      registerTrick,
+      onDamage: (st) => handleHazardOrFall(st, false),
+    })
+  ) {
+    return;
+  }
+
   const dxStep = Math.max(0, r.x - prevX);
   state.distance += dxStep;
   if (!state.isTitleDemo) {
@@ -1582,36 +1647,39 @@ function handleHazardOrFall(
   const r = state.runner;
   const palette = WORLD_PALETTES[state.worldId];
 
-  // Aegis Flow Shield absorbs non-chasm obstacle hits in a dramatic slow-mo burst!
-  if (!fromChasm && r.hasShield && !state.zenMode) {
-    r.hasShield = false;
-    r.invulnTimer = 1.45;
-    r.vy = Math.max(r.vy, 7.5);
-    state.hitstopTimer = 0.045;
-    state.camera.shake = 0.42;
-    state.lightPulse = 0.72;
-    state.events.push({ type: 'shieldBreak' });
-    spawnWhisper(state, 'AEGIS SHATTER', r.x, r.y + 2.4);
+  // 3-Pip Armor Shield absorbs 2 non-chasm hits (3 -> 2 -> 1 -> 0 = fallen)
+  if (!fromChasm && !state.zenMode && r.shieldPips > 0) {
+    r.shieldPips = Math.max(0, r.shieldPips - 1);
+    r.hasShield = r.shieldPips > 0;
     if (obstacle) {
       obstacle.shattered = true;
       obstacle.shatterTime = 0;
     }
-    spawnParticle(state, r.x, r.y + 0.9, 0, 0, 0.8, 0.5, palette.accentGlow, 'ring');
-    for (let k = 0; k < 18; k++) {
-      const a = (k / 18) * Math.PI * 2;
-      spawnParticle(
-        state,
-        r.x,
-        r.y + 0.9,
-        Math.cos(a) * 6.5,
-        Math.sin(a) * 6.5,
-        0.18,
-        0.55,
-        palette.accentGlow,
-        'shard'
-      );
+    if (r.shieldPips > 0) {
+      r.invulnTimer = 1.05;
+      r.vy = Math.max(r.vy, 8.2);
+      state.hitstopTimer = 0.045;
+      state.camera.shake = 0.42;
+      state.lightPulse = 0.55;
+      state.events.push({ type: 'shieldBreak' });
+      spawnWhisper(state, 'SHIELD CRACKED', r.x, r.y + 2.4);
+      spawnParticle(state, r.x, r.y + 0.9, 0, 0, 0.85, 0.48, palette.accentGlow, 'ring');
+      for (let k = 0; k < 16; k++) {
+        const a = (k / 16) * Math.PI * 2;
+        spawnParticle(
+          state,
+          r.x,
+          r.y + 0.9,
+          Math.cos(a) * 6.5,
+          Math.sin(a) * 6.5,
+          0.18,
+          0.52,
+          palette.accentGlow,
+          'shard'
+        );
+      }
+      return false;
     }
-    return false;
   }
 
   if (state.zenMode) {
@@ -1778,6 +1846,9 @@ export function getHudSnapshot(state: RunState): HudSnapshot {
     progress,
     distance: Math.floor(state.distance),
     score: state.score,
+    kills: state.kills,
+    parries: state.parries,
+    peakCombo: state.peakCombo,
     comboPoints: state.comboPoints,
     comboMultiplier: state.comboMultiplier,
     shardsCollected: state.shardsCollected,
@@ -1785,6 +1856,8 @@ export function getHudSnapshot(state: RunState): HudSnapshot {
     flow: state.flow,
     peakFlow: state.peakFlow,
     overdrive: state.overdrive,
+    shieldPips: state.runner.shieldPips,
+    maxShieldPips: 3,
     hasShield: state.runner.hasShield,
     trickCombo: state.trickCombo,
     somersaultsLanded: state.somersaultsLanded,

@@ -52,7 +52,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               opacity: w.alpha,
               transform: 'translate(-50%, -50%)',
             }}
-            className="font-display absolute whitespace-nowrap text-lg italic tracking-[0.22em] text-[#FFF6DC] drop-shadow-[0_2px_14px_rgba(255,224,138,0.65)] sm:text-xl"
+            className="font-display absolute whitespace-nowrap text-lg font-medium italic tracking-[0.22em] text-[#FFF6DC] [text-shadow:0_2px_10px_rgba(6,8,18,0.95),0_0_20px_rgba(6,8,18,0.75)] sm:text-xl"
           >
             {w.text}
           </div>
@@ -61,84 +61,90 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* Whisper-Quiet Top Bar */}
       <div className="flex items-start justify-between gap-4">
-        {/* Top-Left: Stage Progress / Endless Distance + Luminous Flow Thread + Active Combo */}
-        <div className="flex flex-col gap-1.5">
+        {/* Top-Left: 3 Shield Pips + Dash/Frenzy Bar + Angled Combo Multiplier */}
+        <div className="flex flex-col gap-2">
           <div className="flex items-center gap-2.5">
-            <span
-              className={`inline-block h-2 w-2 rotate-45 transition duration-300 ${
-                hud.overdrive
-                  ? 'scale-125 bg-[#FFE08A] shadow-[0_0_14px_rgba(255,224,138,1)]'
-                  : hud.dashReady
-                    ? 'bg-[#FFF4C7] shadow-[0_0_8px_rgba(255,244,199,0.9)]'
-                    : 'bg-white/25'
-              }`}
-              title={hud.overdrive ? 'Solar Overdrive active' : 'Light Dash ready'}
-            />
-            {hud.hasShield && (
-              <span
-                className="inline-block h-2.5 w-2.5 rounded-full border border-[#FFE08A] bg-[#FFE08A]/25 shadow-[0_0_10px_rgba(255,224,138,0.85)]"
-                title="Aegis Flow Shield active"
+            <div className="flex items-center gap-1.5" aria-label={`Shield ${hud.shieldPips} of ${hud.maxShieldPips}`}>
+              {Array.from({ length: hud.maxShieldPips }).map((_, idx) => {
+                const intact = idx < hud.shieldPips;
+                return (
+                  <svg
+                    key={idx}
+                    width="18"
+                    height="20"
+                    viewBox="0 0 24 26"
+                    className={`transition duration-200 ${
+                      intact
+                        ? 'fill-[#7FEAE0]/90 stroke-[#D8FFF9] drop-shadow-[0_0_8px_rgba(127,234,224,0.85)]'
+                        : 'fill-transparent stroke-white/30'
+                    }`}
+                    strokeWidth="2"
+                  >
+                    <path d="M12 2L4 5.5V12c0 5.5 3.4 10.4 8 12 4.6-1.6 8-6.5 8-12V5.5L12 2z" />
+                  </svg>
+                );
+              })}
+            </div>
+
+            <div className="h-2 w-28 overflow-hidden rounded-full border border-white/20 bg-black/35 sm:w-36">
+              <div
+                className={`h-full transition-[width] duration-100 ${
+                  hud.overdrive
+                    ? 'bg-gradient-to-r from-[#FF9F1C] to-[#FFF0A8] shadow-[0_0_12px_rgba(255,210,110,0.95)]'
+                    : hud.dashReady
+                      ? 'bg-gradient-to-r from-[#FFBE0B] to-[#FFF4C7]'
+                      : 'bg-white/30'
+                }`}
+                style={{ width: `${Math.max(12, flowPct)}%` }}
               />
+            </div>
+
+            {hud.comboMultiplier >= 2 && (
+              <div className="ml-1 -skew-x-12 rounded border border-[#FFBE0B]/70 bg-[#FFBE0B]/20 px-2.5 py-0.5 text-xs font-bold tracking-[0.14em] text-[#FFE08A] shadow-[0_0_14px_rgba(255,190,11,0.5)] tabular-nums">
+                <span className="inline-block skew-x-12">
+                  COMBO ×{hud.comboMultiplier}
+                </span>
+              </div>
             )}
-            <span className="text-[11px] font-medium uppercase tracking-[0.24em] text-[#FBF7F0]/90 drop-shadow-sm">
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.24em] text-[#FBF7F0]/85 drop-shadow-sm">
               {hud.stageName}
             </span>
-            {hud.overdrive && (
-              <span className="text-[9px] font-medium uppercase tracking-[0.24em] text-[#FFE08A] drop-shadow-[0_0_10px_rgba(255,224,138,0.8)]">
-                · Overdrive
+            {hud.mode === 'stage' ? (
+              <div className="flex items-center gap-2">
+                <div className="h-[2px] w-24 overflow-hidden rounded-full bg-white/20 sm:w-32">
+                  <div
+                    className="h-full rounded-full bg-[#FBF7F0] transition-[width] duration-150"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                <span className="text-[10px] tracking-[0.14em] text-[#FBF7F0]/65 tabular-nums">
+                  {pct}%
+                </span>
+              </div>
+            ) : (
+              <span className="text-xs font-medium tracking-[0.16em] text-[#FBF7F0]/85 tabular-nums">
+                {hud.distance} m
+              </span>
+            )}
+            {hud.comboPoints > 0 && (
+              <span className="text-[10px] font-semibold tracking-[0.12em] text-[#FFE08A] tabular-nums">
+                +{hud.comboPoints.toLocaleString()}
               </span>
             )}
           </div>
-
-          {hud.mode === 'stage' ? (
-            <div className="flex items-center gap-2.5">
-              <div className="h-[2px] w-32 overflow-hidden rounded-full bg-white/20 sm:w-44">
-                <div
-                  className="h-full rounded-full bg-[#FBF7F0] transition-[width] duration-150"
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
-              <span className="text-[10px] tracking-[0.16em] text-[#FBF7F0]/65 tabular-nums">
-                {pct}%
-              </span>
-            </div>
-          ) : (
-            <span className="text-lg font-light tracking-[0.14em] text-[#FBF7F0] tabular-nums drop-shadow-sm">
-              {hud.distance} m
-            </span>
-          )}
-
-          {/* Hairline Flow Resonance Thread */}
-          <div className="h-[1.5px] w-24 overflow-hidden rounded-full bg-white/12 sm:w-32">
-            <div
-              className={`h-full rounded-full transition-[width] duration-150 ${
-                hud.overdrive
-                  ? 'bg-[#FFE08A] shadow-[0_0_8px_rgba(255,224,138,0.9)]'
-                  : 'bg-[#FBF7F0]/65'
-              }`}
-              style={{ width: `${flowPct}%` }}
-            />
-          </div>
-
-          {/* Live Trick Combo Chain */}
-          {hud.comboPoints > 0 && (
-            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium tracking-[0.16em] text-[#FFE08A] drop-shadow-[0_1px_10px_rgba(255,224,138,0.75)] tabular-nums">
-              <span>+{hud.comboPoints.toLocaleString()}</span>
-              <span className="rounded-full bg-[#FFE08A]/20 px-1.5 py-0.5 text-[10px] font-semibold">
-                ×{hud.comboMultiplier}
-              </span>
-            </div>
-          )}
         </div>
 
-        {/* Top-Right: Score + Shards + Live 2D/3D Toggle + Mute + Pause */}
+        {/* Top-Right: Score + Shards + Live 3D/2D Toggle + Mute + Pause */}
         <div className="pointer-events-auto flex items-center gap-2">
-          <div className="glass-pill hidden items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium text-[#FBF7F0] tabular-nums sm:flex">
-            <span className="text-[9px] uppercase tracking-[0.2em] text-[#FBF7F0]/55">Score</span>
+          <div className="glass-pill hidden items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#FBF7F0] tabular-nums sm:flex">
+            <span className="text-[9px] uppercase tracking-[0.2em] text-[#FFE08A]/80">Score</span>
             <span>{hud.score.toLocaleString()}</span>
           </div>
 
-          <div className="glass-pill flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-medium text-[#FBF7F0] tabular-nums">
+          <div className="glass-pill flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-[#FBF7F0] tabular-nums">
             <span className="inline-block h-2 w-2 rotate-45 bg-[#FFE08A]" />
             <span>{hud.shardsCollected}</span>
             {hud.mode === 'stage' && hud.shardGoal > 0 && (
@@ -203,14 +209,14 @@ export const GameHud: React.FC<GameHudProps> = ({
           }}
           onPointerCancel={onTouchSlideEnd}
           onPointerLeave={onTouchSlideEnd}
-          className="pointer-events-auto glass-pill flex h-12 w-12 items-center justify-center rounded-full text-[10px] uppercase tracking-[0.15em] text-[#FBF7F0]/75 sm:hidden"
+          className="pointer-events-auto glass-pill flex h-12 w-14 items-center justify-center rounded-full text-[10px] font-semibold uppercase tracking-[0.14em] text-[#FBF7F0]/85 sm:hidden"
         >
-          Dive
+          Slide
         </button>
 
         {showHint ? (
-          <div className="mx-auto hidden rounded-full px-4 py-1.5 text-[10px] uppercase tracking-[0.24em] text-[#FBF7F0]/75 sm:block animate-fade-in">
-            Space Jump / Hold Glide · Down Slide / Dive · Shift Light Dash
+          <div className="mx-auto hidden rounded-full bg-black/40 px-4 py-1.5 text-[10px] font-medium uppercase tracking-[0.22em] text-[#FBF7F0]/90 sm:block animate-fade-in">
+            Space Jump / Glide · Shift / D / J Slash & Parry · Down Slide / Slam · Esc Pause
           </div>
         ) : (
           <div />
@@ -222,11 +228,11 @@ export const GameHud: React.FC<GameHudProps> = ({
             e.stopPropagation();
             onTouchDash();
           }}
-          className={`pointer-events-auto glass-pill flex h-12 w-12 items-center justify-center rounded-full text-[10px] uppercase tracking-[0.15em] transition sm:hidden ${
-            hud.dashReady ? 'text-[#FFF4C7] border-amber-200/40' : 'text-[#FBF7F0]/40'
+          className={`pointer-events-auto glass-pill flex h-12 w-14 items-center justify-center rounded-full text-[10px] font-semibold uppercase tracking-[0.14em] transition sm:hidden ${
+            hud.dashReady ? 'text-[#FFE08A] border-amber-300/60' : 'text-[#FBF7F0]/40'
           }`}
         >
-          Dash
+          Slash
         </button>
       </div>
     </div>
