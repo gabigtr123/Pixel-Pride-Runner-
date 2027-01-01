@@ -28,6 +28,7 @@ export class Enemies3DLayer {
   private readonly vfx: SharedVfxTextures;
 
   private readonly rigs = new Map<number, PaintedEnemyRig>();
+  private lastStateRef: RunState | null = null;
   private readonly orbMeshes: Array<{
     root: THREE.Group;
     core: THREE.Mesh;
@@ -183,6 +184,16 @@ export class Enemies3DLayer {
   }
 
   update(state: RunState, palette: WorldPalette, worldLeft: number, worldRight: number): void {
+    if (state !== this.lastStateRef) {
+      this.lastStateRef = state;
+      for (const rig of this.rigs.values()) {
+        this.group.remove(rig.group);
+        rig.spriteMat.dispose();
+        rig.glowMat.dispose();
+      }
+      this.rigs.clear();
+    }
+
     const isObs = palette.id === 'observatory';
     const seen = new Set<number>();
 
@@ -192,7 +203,7 @@ export class Enemies3DLayer {
       seen.add(e.id);
 
       let rig = this.rigs.get(e.id);
-      if (!rig || rig.worldBuiltFor !== state.worldId) {
+      if (!rig || rig.worldBuiltFor !== state.worldId || rig.kind !== e.kind) {
         if (rig) {
           this.group.remove(rig.group);
           rig.spriteMat.dispose();

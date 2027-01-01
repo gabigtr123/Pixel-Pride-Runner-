@@ -704,4 +704,58 @@ test('forgiving ledge rescue restores hero to last safe ledge on chasm fall when
   assert.equal(run.runner.shieldPips, 2);
   assert.equal(run.runner.x, 6.0);
   assert.ok(run.runner.invulnTimer > 0.5);
+  assert.ok(
+    Math.abs(run.scarf[run.scarf.length - 1].x - run.runner.x) < 3.0,
+    'ledge rescue must reset scarf near hero instead of stretching from chasm'
+  );
 });
+
+test('hitting a low arch standing up removes only 1 shield pip (no instant 3-frame death)', () => {
+  const run = createEndlessRun('dunes', false);
+  const archX = run.runner.x + 1.0;
+  const gy = sampleTerrain(run.spans, archX + 3.0).y;
+  run.structures = [
+    { id: 920, kind: 'arch', x: archX, y: gy, width: 8.0, height: 2.55, clearance: 1.2 },
+  ];
+  for (let i = 0; i < 40; i++) {
+    stepRun(run, RUN_RIGHT, FIXED_DT);
+  }
+  assert.equal(run.phase, 'playing', 'single arch hit with 3 shield pips must not instant-kill');
+  assert.equal(run.runner.shieldPips, 2, 'arch hit must deduct exactly 1 shield pip');
+  assert.ok(run.runner.invulnTimer > 0.2);
+});
+
+test('left-facing Sunblade Slash shatters crystal barrier on the left', () => {
+  const run = createEndlessRun('dunes', false);
+  run.runner.x = 14.0;
+  const bx = run.runner.x - 2.2;
+  const gy = sampleTerrain(run.spans, bx).y;
+  run.structures = [
+    { id: 921, kind: 'barrier', x: bx, y: gy, width: 1.15, height: 2.4 },
+  ];
+  stepRun(run, { ...RUN_LEFT, slashPressed: true }, FIXED_DT);
+  for (let i = 0; i < 10; i++) stepRun(run, IDLE, FIXED_DT);
+  assert.equal(run.structures[0].shattered, true, 'facing left and slashing must shatter barrier on the left');
+});
+
+test('stationary dive-slam does not launch hero rightward and pacing does not farm distance', () => {
+  const run = createEndlessRun('dunes', false);
+  run.runner.x = 12.0;
+  run.runner.y = 4.5;
+  run.runner.grounded = false;
+  run.runner.vx = 0;
+  for (let i = 0; i < 50; i++) {
+    stepRun(run, { ...IDLE, diveHeld: true }, FIXED_DT);
+  }
+  assert.equal(run.runner.grounded, true);
+  assert.ok(Math.abs(run.runner.vx) < 0.5, 'stationary dive-slam must not hijack horizontal velocity');
+
+  // Walk right, brake to rest, then pace left and right over already-visited ground
+  for (let i = 0; i < 60; i++) stepRun(run, RUN_RIGHT, FIXED_DT);
+  for (let i = 0; i < 30; i++) stepRun(run, IDLE, FIXED_DT);
+  const maxDist = run.distance;
+  for (let i = 0; i < 40; i++) stepRun(run, RUN_LEFT, FIXED_DT);
+  for (let i = 0; i < 30; i++) stepRun(run, RUN_RIGHT, FIXED_DT);
+  assert.equal(run.distance, maxDist, 'pacing back and forth over visited ground must not inflate distance');
+});
+

@@ -12,7 +12,7 @@ import type {
   StageDefinition,
   WorldId,
 } from './types.ts';
-import { createScarf, updateScarf } from './scarf.ts';
+import { createScarf, resetScarf, updateScarf } from './scarf.ts';
 import {
   createOrbPool,
   createSlashPool,
@@ -1252,7 +1252,10 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
         if (r.spinCompleted) {
           const flips = Math.max(1, r.spinCount);
           state.somersaultsLanded += flips;
-          r.vx = Math.min(r.vx + 5.2 + flips * 1.5, targetCruise + 11.5);
+          if (Math.abs(moveX) > 0.1 || Math.abs(r.vx) > 2.0) {
+            const dir = Math.abs(moveX) > 0.1 ? Math.sign(moveX) : Math.sign(r.vx) || facing;
+            r.vx = dir * Math.min(Math.abs(r.vx) + 4.8 + flips * 1.4, targetCruise + 9.5);
+          }
           state.lightPulse = Math.max(state.lightPulse, 0.52);
           state.camera.warp = Math.max(state.camera.warp, 0.62);
           state.events.push({ type: 'somersault', flips });
@@ -1268,7 +1271,10 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
 
         if (impactSpeed > 3.0) {
           if (r.diving) {
-            r.vx = Math.min(r.vx + 7.5, targetCruise + 11.2);
+            if (Math.abs(moveX) > 0.1) {
+              const dir = Math.sign(moveX);
+              r.vx = dir * Math.min(Math.abs(r.vx) + 6.5, targetCruise + 9.5);
+            }
             r.sliding = input.diveHeld;
             r.attackKind = 'slam';
             state.camera.shake = Math.max(state.camera.shake, 0.28);
@@ -1358,7 +1364,10 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
         s.triggered = true;
         const fromDive = r.diving;
         r.vy = fromDive ? 23.6 : 21.2;
-        r.vx = Math.max(r.vx + 4.4, targetCruise + 5.2);
+        if (Math.abs(moveX) > 0.1 || Math.abs(r.vx) > 2.0) {
+          const dir = Math.abs(moveX) > 0.1 ? Math.sign(moveX) : Math.sign(r.vx) || facing;
+          r.vx = dir * Math.max(Math.abs(r.vx) + 3.6, targetCruise + 2.4);
+        }
         r.grounded = false;
         r.diving = false;
         r.gliding = false;
@@ -1402,7 +1411,8 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
         s.triggered = true;
         state.ringChain++;
         state.ringChainTimer = 2.8;
-        r.vx = Math.max(r.vx + 4.8, targetCruise + 7.2);
+        const boostDir = Math.abs(moveX) > 0.1 ? Math.sign(moveX) : Math.sign(r.vx) || facing;
+        r.vx = boostDir * Math.max(Math.abs(r.vx) + 4.2, targetCruise + 5.2);
         r.vy = Math.max(r.vy, 6.8);
         r.dashCooldown = 0;
         r.jumpsUsed = Math.min(r.jumpsUsed, 1);
@@ -1446,7 +1456,8 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
         r.dashCooldown = 0;
         r.jumpsUsed = Math.min(r.jumpsUsed, 1);
         r.spinArmed = true;
-        r.vx = Math.max(r.vx + 5.6, targetCruise + 7.0);
+        const boostDir = Math.abs(moveX) > 0.1 ? Math.sign(moveX) : Math.sign(r.vx) || facing;
+        r.vx = boostDir * Math.max(Math.abs(r.vx) + 4.8, targetCruise + 5.2);
         if (!r.grounded) {
           r.vy = Math.max(r.vy, 6.5);
         }
@@ -1475,10 +1486,11 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     }
 
     if (s.kind === 'barrier') {
-      const slashReach = r.slashTimer > 0 ? 1.85 : 0;
+      const slashLeft = r.slashTimer > 0 && facing < 0 ? 1.85 : 0;
+      const slashRight = r.slashTimer > 0 && facing > 0 ? 1.85 : 0;
       if (
-        heroRight + slashReach >= s.x + 0.1 &&
-        heroLeft <= s.x + s.width - 0.1 &&
+        heroRight + slashRight >= s.x + 0.1 &&
+        heroLeft - slashLeft <= s.x + s.width - 0.1 &&
         heroTop >= s.y + 0.1 &&
         heroBottom <= s.y + s.height - 0.15
       ) {
@@ -1521,7 +1533,8 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
       ) {
         s.triggered = true;
         r.vy = 17.6;
-        r.vx = Math.max(r.vx, targetCruise + 4.8);
+        const kickDir = Math.abs(moveX) > 0.1 ? Math.sign(moveX) : Math.sign(r.vx) || facing;
+        r.vx = kickDir * Math.max(Math.abs(r.vx), targetCruise + 3.2);
         r.grounded = false;
         r.diving = false;
         r.gliding = false;
@@ -1561,11 +1574,12 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
         heroRight >= s.x + 0.22 &&
         heroLeft <= s.x + s.width - 0.22 &&
         heroTop > lintelBottom + 0.12 &&
-        heroBottom < lintelTop - 0.22
+        heroBottom < lintelTop - 0.18
       ) {
         if (r.dashing || state.overdrive) {
           r.sliding = true;
-        } else if (!state.isTitleDemo) {
+        } else if (!state.isTitleDemo && r.invulnTimer <= 0) {
+          r.sliding = true;
           if (handleHazardOrFall(state, false)) return;
         }
       }
@@ -1678,10 +1692,13 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     return;
   }
 
-  const dxStep = Math.max(0, r.x - prevX);
-  state.distance += dxStep;
-  if (!state.isTitleDemo) {
-    state.score += Math.round(dxStep * 2);
+  const farthestX = 4.0 + state.distance;
+  const newProgress = Math.max(0, r.x - farthestX);
+  if (newProgress > 0) {
+    state.distance += newProgress;
+    if (!state.isTitleDemo) {
+      state.score += Math.round(newProgress * 2);
+    }
   }
   if (state.mode === 'stage' && state.stageLength > 0 && r.x >= state.stageLength) {
     bankCombo(state);
@@ -1691,7 +1708,8 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     spawnBirdFlock(state, r.x + 3.0, r.y + 4.0, 8);
   }
 
-  const fallFloor = state.camera.y - state.camera.viewHeight * 0.65 - 6.0;
+  const refFloorY = terrain.solid ? Math.min(terrain.y, r.safeY) : r.safeY;
+  const fallFloor = refFloorY - 7.5;
   if (!r.grounded && (!terrain.solid || r.y < terrain.y - 4.0) && r.y < fallFloor) {
     if (state.isTitleDemo) {
       r.y = 2.0;
@@ -1733,7 +1751,7 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
   r.squashY += (1 - r.squashY) * Math.min(1, dt * 12);
 
   updateScarf(state.scarf, r, state.overdrive ? 1.0 : state.flow, state.time, dt);
-  const camGroundY = terrain.solid ? terrain.y : Math.min(r.y, state.camera.y - 2.2);
+  const camGroundY = terrain.solid ? terrain.y : r.safeY;
   updateCamera(state.camera, r, state.overdrive ? 1.0 : state.flow, camGroundY, dt);
   updateParticles(state, dt);
   updateBirds(state, dt);
@@ -1794,6 +1812,7 @@ function handleHazardOrFall(
     r.grindStructureId = null;
     r.invulnTimer = 1.45;
     r.dashCooldown = 0;
+    resetScarf(state.scarf, r.x, r.y + 1.32, r.facing);
     state.camera.shake = 0.35;
     state.lightPulse = 0.52;
     state.events.push({ type: 'shieldBreak' });
@@ -1855,6 +1874,7 @@ function handleHazardOrFall(
     r.invulnTimer = 1.65;
     r.zenRescueTimer = 0.85;
     r.dashCooldown = 0;
+    resetScarf(state.scarf, r.x, r.y + 1.32, r.facing);
     state.lightPulse = 0.55;
     state.events.push({ type: 'zenRescue' });
     spawnParticle(state, r.x, r.y + 0.8, 0, 0, 0.5, 0.5, palette.accentGlow, 'ring');

@@ -69,10 +69,11 @@ export function App(): React.ReactElement {
   const leftHeldRef = useRef<boolean>(false);
   const rightHeldRef = useRef<boolean>(false);
   const prevShieldPipsRef = useRef<number>(3);
-  const prevPadButtonsRef = useRef<{ jump: boolean; slash: boolean; dash: boolean; pause: boolean }>({
+  const prevPadButtonsRef = useRef<{ jump: boolean; slash: boolean; dash: boolean; slide: boolean; pause: boolean }>({
     jump: false,
     slash: false,
     dash: false,
+    slide: false,
     pause: false,
   });
 
@@ -424,12 +425,15 @@ export function App(): React.ReactElement {
             if (padDash && !prevPadButtonsRef.current.dash) {
               inputRef.current.dashPressed = true;
             }
-            if (padSlide) inputRef.current.diveHeld = true;
+            if (padSlide || prevPadButtonsRef.current.slide) {
+              inputRef.current.diveHeld = padSlide;
+            }
           }
           prevPadButtonsRef.current = {
             jump: padJump,
             slash: padSlash,
             dash: padDash,
+            slide: padSlide,
             pause: padPause,
           };
         }

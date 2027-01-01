@@ -87,6 +87,7 @@ export class World3DLayer {
   private readonly birdMeshes: Array<{ root: THREE.Group; lWing: THREE.Mesh; rWing: THREE.Mesh }> = [];
   private builtFinishStageId: string | null = null;
   private currentWorldId: WorldId | null = null;
+  private lastStateRef: RunState | null = null;
 
   private readonly viaductFrontMat: THREE.MeshStandardMaterial;
   private readonly viaductBackMat: THREE.MeshStandardMaterial;
@@ -335,14 +336,39 @@ export class World3DLayer {
     }
   }
 
+  private disposeGroupGeometries(group: THREE.Group): void {
+    group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        const g = obj.geometry;
+        if (
+          g &&
+          g !== this.shardGeo &&
+          g !== this.brazierBaseGeo &&
+          g !== this.brazierBowlGeo &&
+          g !== this.brazierFlameGeo &&
+          g !== this.brazierHaloGeo
+        ) {
+          g.dispose();
+        }
+      }
+    });
+  }
+
   private clearCaches(): void {
-    for (const g of this.spanCache.values()) this.spanGroup.remove(g);
+    for (const g of this.spanCache.values()) {
+      this.spanGroup.remove(g);
+      this.disposeGroupGeometries(g);
+    }
     this.spanCache.clear();
     this.brazierFlamesBySpan.clear();
-    for (const g of this.structCache.values()) this.structureGroup.remove(g);
+    for (const g of this.structCache.values()) {
+      this.structureGroup.remove(g);
+      this.disposeGroupGeometries(g);
+    }
     this.structCache.clear();
     for (const m of this.shardCache.values()) this.shardGroup.remove(m);
     this.shardCache.clear();
+    this.disposeGroupGeometries(this.finishGateGroup);
     this.finishGateGroup.clear();
     this.builtFinishStageId = null;
   }
@@ -491,13 +517,14 @@ export class World3DLayer {
       deck.receiveShadow = true;
       g.add(back, deck, front);
     } else if (s.kind === 'arch') {
-      // Low slide-under carved stone lintel & flanking columns
-      const clearance = s.clearance ?? 1.25;
-      const lintel = new THREE.Mesh(new THREE.BoxGeometry(s.width, s.height + 0.2, 2.9), this.stoneSolidMat);
-      lintel.position.set(cx, s.y + clearance + s.height * 0.5, 0);
-      const cornice = new THREE.Mesh(new THREE.BoxGeometry(s.width + 0.3, 0.36, 3.15), this.corniceMat);
-      cornice.position.set(cx, s.y + clearance + s.height + 0.14, 0);
-      const pGeo = new THREE.BoxGeometry(0.78, clearance + 0.6, 0.78);
+      // Low slide-under carved stone lintel & flanking columns matching exact physics bounds
+      const clearance = s.clearance ?? 1.2;
+      const lintelH = Math.max(0.55, s.height - clearance);
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(s.width, lintelH, 2.9), this.stoneSolidMat);
+      lintel.position.set(cx, s.y + clearance + lintelH * 0.5, 0);
+      const cornice = new THREE.Mesh(new THREE.BoxGeometry(s.width + 0.3, 0.28, 3.15), this.corniceMat);
+      cornice.position.set(cx, s.y + s.height - 0.12, 0);
+      const pGeo = new THREE.BoxGeometry(0.78, clearance + 0.4, 0.78);
       const pL = new THREE.Mesh(pGeo, this.stoneSolidMat);
       pL.position.set(s.x + 0.42, s.y + clearance * 0.5, -1.45);
       const pR = new THREE.Mesh(pGeo, this.stoneSolidMat);
@@ -545,16 +572,16 @@ export class World3DLayer {
       g.add(base, glow);
     } else if (s.kind === 'ring') {
       const torus = new THREE.Mesh(new THREE.TorusGeometry(s.height * 0.5, 0.14, 10, 28), this.bronzeMat);
-      torus.rotation.y = Math.PI * 0.5;
+      torus.rotation.y = Math.PI * 0.34;
       torus.position.set(cx, s.y + s.height * 0.5, 0);
       const inner = new THREE.Mesh(new THREE.TorusGeometry(s.height * 0.44, 0.055, 8, 24), this.accentMat);
-      inner.rotation.y = Math.PI * 0.5;
+      inner.rotation.y = Math.PI * 0.34;
       inner.position.set(cx, s.y + s.height * 0.5, 0);
       g.add(torus, inner);
     } else if (s.kind === 'gate') {
       const d = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.13, 6, 4), this.accentMat);
       d.position.set(cx, s.y + s.height * 0.5, 0);
-      d.rotation.y = Math.PI * 0.5;
+      d.rotation.y = Math.PI * 0.34;
       g.add(d);
     } else if (s.kind === 'barrier') {
       const crystal = new THREE.Mesh(new THREE.ConeGeometry(0.72, s.height, 5), this.accentMat);
@@ -624,6 +651,11 @@ export class World3DLayer {
     camAspect: number,
     camDistZ: number
   ): void {
+    if (state !== this.lastStateRef) {
+      this.lastStateRef = state;
+      this.clearCaches();
+    }
+
     const cam = state.camera;
 
     // Update Palette-Synced Materials

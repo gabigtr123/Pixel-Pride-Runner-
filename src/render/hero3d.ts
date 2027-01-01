@@ -265,7 +265,7 @@ export class Hero3DRig {
     }
 
     this.bodyGroup.scale.set(r.squashX, r.squashY, 1);
-    this.bodyGroup.rotation.z = -r.spinAngle;
+    this.pelvisGroup.rotation.z = -r.spinAngle;
 
     // Contact shadow visible when grounded or grinding
     this.shadowMesh.visible = r.grounded || r.grinding;
