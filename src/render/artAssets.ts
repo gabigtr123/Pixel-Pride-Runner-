@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { WorldId } from '../core/types.ts';
 
 export type HeroPoseKey = 'idle' | 'run1' | 'run2' | 'jump' | 'slash' | 'slide';
+export type HeroRigPartKey = 'head' | 'torso' | 'arm_back' | 'arm_sword' | 'thigh' | 'shin';
 export type EnemySpriteKey = 'drone' | 'scarab' | 'golemAstral' | 'golemWinged';
 
 const BASE = './art/v11';
@@ -48,17 +49,20 @@ export function isImageReady(img: HTMLImageElement | null): img is HTMLImageElem
 }
 
 /**
- * Shared singleton bank of all 19 hand-painted STRIDE v11 production assets
- * served from `./art/v11/` for both Three.js 2.5D WebGL and Illustrated 2D canvas.
+ * Shared singleton bank of all hand-painted STRIDE v11/v12 production assets
+ * (world panoramas, carved arched stone tiles + normal maps, painted enemies,
+ * and 6 articulated skeletal hero limbs) for both Three.js 2.5D WebGL and 2D canvas.
  */
 export class ArtAssetBank {
   readonly bgImg: Record<WorldId, HTMLImageElement | null>;
   readonly heroImg: Record<HeroPoseKey, HTMLImageElement | null>;
+  readonly rigImg: Record<HeroRigPartKey, HTMLImageElement | null>;
   readonly enemyImg: Record<EnemySpriteKey, HTMLImageElement | null>;
   readonly stoneImg: Record<WorldId, HTMLImageElement | null>;
 
   private bgTexCache: Partial<Record<WorldId, THREE.Texture>> = {};
   private heroTexCache: Partial<Record<HeroPoseKey, THREE.Texture>> = {};
+  private rigTexCache: Partial<Record<HeroRigPartKey, THREE.Texture>> = {};
   private enemyTexCache: Partial<Record<EnemySpriteKey, THREE.Texture>> = {};
   private stoneTexCache: Partial<Record<WorldId, THREE.Texture>> = {};
   private stoneNormCache: Partial<Record<WorldId, THREE.Texture>> = {};
@@ -76,6 +80,14 @@ export class ArtAssetBank {
       jump: loadHtmlImage(`${BASE}/hero_jump.png`),
       slash: loadHtmlImage(`${BASE}/hero_slash.png`),
       slide: loadHtmlImage(`${BASE}/hero_slide.png`),
+    };
+    this.rigImg = {
+      head: loadHtmlImage(`${BASE}/rig/head.png`),
+      torso: loadHtmlImage(`${BASE}/rig/torso.png`),
+      arm_back: loadHtmlImage(`${BASE}/rig/arm_back.png`),
+      arm_sword: loadHtmlImage(`${BASE}/rig/arm_sword.png`),
+      thigh: loadHtmlImage(`${BASE}/rig/thigh.png`),
+      shin: loadHtmlImage(`${BASE}/rig/shin.png`),
     };
     this.enemyImg = {
       drone: loadHtmlImage(`${BASE}/enemy_drone.png`),
@@ -104,6 +116,15 @@ export class ArtAssetBank {
     if (!tex) {
       tex = makeThreeTexture(`${BASE}/hero_${pose}.png`, { srgb: true, repeatX: false });
       this.heroTexCache[pose] = tex;
+    }
+    return tex;
+  }
+
+  getRigTexture(part: HeroRigPartKey): THREE.Texture {
+    let tex = this.rigTexCache[part];
+    if (!tex) {
+      tex = makeThreeTexture(`${BASE}/rig/${part}.png`, { srgb: true, repeatX: false });
+      this.rigTexCache[part] = tex;
     }
     return tex;
   }
@@ -143,14 +164,14 @@ export class ArtAssetBank {
 
   preloadThreeTextures(): void {
     const worlds: WorldId[] = ['dunes', 'sanctum', 'observatory'];
-    const poses: HeroPoseKey[] = ['idle', 'run1', 'run2', 'jump', 'slash', 'slide'];
+    const rigParts: HeroRigPartKey[] = ['head', 'torso', 'arm_back', 'arm_sword', 'thigh', 'shin'];
     const enemies: EnemySpriteKey[] = ['drone', 'scarab', 'golemAstral', 'golemWinged'];
     for (const w of worlds) {
       this.getBgTexture(w);
       this.getStoneTexture(w);
       this.getStoneNormalTexture(w);
     }
-    for (const p of poses) this.getHeroTexture(p);
+    for (const rp of rigParts) this.getRigTexture(rp);
     for (const e of enemies) this.getEnemyTexture(e);
   }
 }

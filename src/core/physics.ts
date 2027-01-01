@@ -301,8 +301,11 @@ export function createStageRun(
     runner: {
       x: startX,
       y: startY,
-      vx: fasterBase,
+      vx: 0,
       vy: 0,
+      facing: 1,
+      safeX: startX,
+      safeY: startY,
       grounded: true,
       groundSlope: startTerrain.slope,
       sliding: false,
@@ -432,8 +435,11 @@ export function createEndlessRun(
     runner: {
       x: startX,
       y: startY,
-      vx: speed,
+      vx: isTitleDemo ? speed : 0,
       vy: 0,
+      facing: 1,
+      safeX: startX,
+      safeY: startY,
       grounded: true,
       groundSlope: 0,
       sliding: false,
@@ -524,9 +530,12 @@ function computeDemoInput(state: RunState): InputState {
       break;
     }
   }
+  const ahead = sampleTerrain(state.spans, r.x + 2.6);
+  const shouldJump = r.grounded && !ahead.solid;
   return {
-    jumpHeld: false,
-    jumpPressed: false,
+    moveX: 1,
+    jumpHeld: shouldJump || !r.grounded,
+    jumpPressed: shouldJump,
     diveHeld: shouldSlide,
     dashPressed: false,
   };
@@ -795,7 +804,13 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     }
   }
 
-  // --- Standalone Snappy Sunblade Slash & Parry (3-Hit Combo, zero dash cooldown lock!) ---
+  // --- Direct Facing Direction Update from Player Input ---
+  const moveX = input.moveX ?? 0;
+  if (moveX > 0.1) r.facing = 1;
+  else if (moveX < -0.1) r.facing = -1;
+  const facing = r.facing || 1;
+
+  // --- Standalone Snappy Sunblade Slash & Parry (3-Hit Combo, bidirectional!) ---
   if (r.slashBufferTimer > 0 && r.slashCooldown <= 0 && !r.dashing) {
     r.slashBufferTimer = 0;
     r.slashTimer = 0.24;
@@ -803,22 +818,25 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     r.slashCombo = (r.slashCombo % 3) + 1;
     r.attackKind = 'slash';
     r.sliding = false;
-    r.vx = Math.max(r.vx, state.baseSpeed + 3.2);
+    // Crisp forward micro-lunge in facing direction (Dead Cells / Hollow Knight combat feel)
+    const lungeSpeed = Math.max(Math.abs(r.vx), 6.2);
+    r.vx = facing * Math.min(lungeSpeed + 2.4, 18.0);
     if (!r.grounded) {
-      r.vy = Math.max(r.vy, 3.8);
+      r.vy = Math.max(r.vy, 4.0);
     }
-    r.squashX = 1.24;
-    r.squashY = 0.84;
-    const arcAngle = r.slashCombo === 1 ? -0.25 : r.slashCombo === 2 ? 0.22 : -0.05;
-    const arcRad = r.slashCombo === 3 ? 2.65 : 2.25;
+    r.squashX = 1.22;
+    r.squashY = 0.86;
+    const baseArcAngle = r.slashCombo === 1 ? -0.25 : r.slashCombo === 2 ? 0.24 : -0.05;
+    const arcAngle = facing > 0 ? baseArcAngle : Math.PI - baseArcAngle;
+    const arcRad = r.slashCombo === 3 ? 2.75 : 2.30;
     state.events.push({ type: 'slash' });
-    spawnSlashArc(state, r.x + 1.35, r.y + 1.05, arcAngle, arcRad, 'slash', palette.accentGlow);
+    spawnSlashArc(state, r.x + facing * 1.4, r.y + 1.08, arcAngle, arcRad, 'slash', palette.accentGlow);
     for (let i = 0; i < 8; i++) {
       spawnParticle(
         state,
-        r.x + 0.85,
-        r.y + 0.95 + (Math.random() - 0.5) * 0.6,
-        3.5 + Math.random() * 6.5,
+        r.x + facing * 0.9,
+        r.y + 0.98 + (Math.random() - 0.5) * 0.6,
+        facing * (3.5 + Math.random() * 6.5),
         (Math.random() - 0.5) * 3.8,
         0.15 + Math.random() * 0.10,
         0.30,
@@ -828,12 +846,12 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     }
   }
 
-  // --- Blade Dash-Strike Activation ---
+  // --- Bidirectional Shadow Dash-Strike ---
   if (r.dashBufferTimer > 0 && r.dashCooldown <= 0 && !r.dashing) {
     r.dashing = true;
     r.dashTimer = DASH_DURATION;
     r.dashCooldown = DASH_COOLDOWN;
-    r.slashTimer = 0.26;
+    r.slashTimer = 0.24;
     r.attackKind = 'slash';
     r.dashBufferTimer = 0;
     r.diving = false;
@@ -841,21 +859,29 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     r.grinding = false;
     r.grindStructureId = null;
     r.vy = Math.max(0, r.vy * 0.15);
-    r.vx = Math.max(r.vx, state.baseSpeed + DASH_SPEED_BONUS);
+    r.vx = facing * Math.max(24.5, Math.abs(r.vx) + DASH_SPEED_BONUS * 0.65);
     r.squashX = 1.32;
     r.squashY = 0.74;
-    state.camera.warp = Math.max(state.camera.warp, 0.55);
+    state.camera.warp = Math.max(state.camera.warp, 0.52);
     state.events.push({ type: 'dash' });
     state.events.push({ type: 'slash' });
-    spawnSlashArc(state, r.x + 1.25, r.y + 1.0, -0.18, 2.25, 'slash', palette.accentGlow);
+    spawnSlashArc(
+      state,
+      r.x + facing * 1.3,
+      r.y + 1.05,
+      facing > 0 ? -0.18 : Math.PI + 0.18,
+      2.3,
+      'slash',
+      palette.accentGlow
+    );
     spawnAfterimage(state);
     spawnParticle(state, r.x, r.y + 0.85, 0, 0, 0.35, 0.32, palette.accentGlow, 'ring');
     for (let i = 0; i < 12; i++) {
       spawnParticle(
         state,
-        r.x - 0.2,
+        r.x - facing * 0.2,
         r.y + 0.8 + (Math.random() - 0.5) * 0.7,
-        -5 - Math.random() * 7,
+        -facing * (5 + Math.random() * 7),
         (Math.random() - 0.5) * 2.4,
         0.17 + Math.random() * 0.12,
         0.38,
@@ -909,7 +935,7 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     r.vy -= 56.0 * dt;
   }
 
-  // --- Slide, Momentum Dive, Cloak Glide & Multi-Flip Sky Somersaults ---
+  // --- Slide / Crouch, Momentum Dive, Cloak Glide & Multi-Flip Sky Somersaults ---
   if (r.grounded && !r.dashing) {
     r.sliding = input.diveHeld;
     r.diving = false;
@@ -931,7 +957,7 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
         if (Math.random() < dt * 26) {
           spawnParticle(
             state,
-            r.x - 0.35,
+            r.x - facing * 0.35,
             r.y + 1.05,
             -r.vx * 0.24,
             (Math.random() - 0.5) * 0.6,
@@ -957,47 +983,70 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     }
   }
 
-  // --- Active Horizontal Speed Control (A/Left Brake, D/Right Sprint Surge) & Slope Momentum ---
-  const endlessPaceBonus =
-    state.mode === 'endless' && !state.isTitleDemo
-      ? Math.min(7.5, state.distance * 0.005)
-      : 0;
-  const flowBonus = state.flow * 4.2 + (state.overdrive ? 3.8 : 0);
-  const baseCruise = state.baseSpeed + endlessPaceBonus + flowBonus;
-  const moveX = state.isTitleDemo ? 0 : (input.moveX ?? 0);
-  const targetCruise =
-    moveX > 0.1
-      ? baseCruise * 1.24
-      : moveX < -0.1
-        ? Math.max(5.2, baseCruise * 0.38)
-        : baseCruise;
+  // --- Full-Control Direct Horizontal Movement (Dead Cells / Hollow Knight feel) ---
+  const flowBonus = state.flow * 3.2 + (state.overdrive ? 2.6 : 0);
+  const runMaxSpeed = (state.isTitleDemo ? 14.5 : 14.8) + flowBonus;
+  const targetCruise = runMaxSpeed;
 
   if (r.dashing) {
     r.dashTimer -= dt;
     r.vy = 0;
     if (r.dashTimer <= 0) {
       r.dashing = false;
+      // Smoothly clamp post-dash speed back toward responsive control speed
+      r.vx = Math.sign(r.vx) * Math.min(Math.abs(r.vx), runMaxSpeed + 2.5);
     }
   } else {
-    if (r.grounded && r.groundSlope < -0.05) {
-      const slopeBoost = -r.groundSlope * (r.sliding ? 32.0 : 17.0);
-      r.vx += slopeBoost * dt;
-      if (r.sliding) {
-        addFlow(state, dt * 0.18);
-      }
+    const desiredVx =
+      r.sliding && Math.abs(moveX) > 0.1
+        ? facing * Math.max(runMaxSpeed * 0.92, Math.abs(r.vx))
+        : r.sliding && Math.abs(r.vx) > 2.0
+          ? Math.sign(r.vx) * Math.max(0, Math.abs(r.vx) - 18.0 * dt)
+          : moveX * runMaxSpeed;
+
+    const reversing = r.grounded && moveX !== 0 && moveX * r.vx < -1.5;
+    if (reversing && Math.random() < dt * 32) {
+      spawnParticle(
+        state,
+        r.x + facing * 0.25,
+        r.y + 0.08,
+        -facing * (2.5 + Math.random() * 2.5),
+        0.8 + Math.random() * 1.4,
+        0.16,
+        0.34,
+        palette.terrainCrest,
+        'dust'
+      );
     }
-    if (r.gliding && r.vx < targetCruise + 3.0) {
-      r.vx += 5.0 * dt;
+
+    const rate = r.grounded
+      ? reversing
+        ? 145.0
+        : Math.abs(moveX) > 0.1
+          ? 92.0
+          : r.sliding
+            ? 14.0
+            : 84.0
+      : Math.abs(moveX) > 0.1
+        ? 64.0
+        : 18.0;
+
+    const delta = desiredVx - r.vx;
+    const maxStep = rate * dt;
+    if (Math.abs(delta) <= maxStep) {
+      r.vx = desiredVx;
+    } else {
+      r.vx += Math.sign(delta) * maxStep;
     }
-    const maxAllowed = baseCruise + 15.0;
-    const accelRate = moveX !== 0 ? 8.5 : 4.8;
-    const decelRate = moveX < -0.1 ? 9.5 : 1.45;
-    if (r.vx < targetCruise) {
-      r.vx += (targetCruise - r.vx) * Math.min(1, dt * accelRate);
-    } else if (r.vx > targetCruise) {
-      r.vx -= (r.vx - targetCruise) * Math.min(1, dt * decelRate);
+
+    // Subtle downhill slide momentum bonus when actively sliding on slopes
+    if (r.grounded && r.sliding && r.groundSlope * facing < -0.05) {
+      r.vx += facing * Math.abs(r.groundSlope) * 18.0 * dt;
+      addFlow(state, dt * 0.14);
     }
-    r.vx = Math.min(r.vx, maxAllowed);
+
+    const hardCap = runMaxSpeed + 12.0;
+    r.vx = Math.max(-hardCap, Math.min(hardCap, r.vx));
   }
 
   if (!state.isTitleDemo && !state.overdrive) {
@@ -1050,21 +1099,34 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
   const prevX = r.x;
   const prevY = r.y;
   r.x += r.vx * dt;
+  if (!state.isTitleDemo && r.x < 1.2) {
+    r.x = 1.2;
+    r.vx = Math.max(0, r.vx);
+  }
 
   if (r.grinding && r.grindStructureId !== null) {
     const rail = state.structures.find((s) => s.id === r.grindStructureId);
-    if (rail && rail.kind === 'ribbon' && r.x <= rail.x + rail.width + 0.15) {
+    if (
+      rail &&
+      rail.kind === 'ribbon' &&
+      r.x >= rail.x - 0.15 &&
+      r.x <= rail.x + rail.width + 0.15
+    ) {
       const endY = rail.endY ?? rail.y;
       const sample = sampleRibbonY(rail.x, rail.y, rail.width, endY, r.x);
       r.y = sample.y;
       r.vy = 0;
       r.groundSlope = sample.slope;
+      // Keep crisp glide speed along the glowing rail in travel direction
+      if (Math.abs(r.vx) < 11.5) {
+        r.vx = facing * 13.5;
+      }
       addFlow(state, dt * 0.26);
       state.comboPoints += Math.round(dt * 120);
       if (Math.random() < 0.65) {
         spawnParticle(
           state,
-          r.x - 0.15,
+          r.x - facing * 0.15,
           r.y + 0.06,
           -r.vx * 0.28,
           1.4 + Math.random() * 2.0,
@@ -1106,7 +1168,7 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
       r.vy <= 4 &&
       prevY < terrain.y &&
       terrain.y - r.y <= 0.85 &&
-      r.x - terrain.span!.startX < 2.2;
+      (r.x - terrain.span!.startX < 2.2 || terrain.span!.endX - r.x < 2.2);
     if (wasOnGround || crossedDown || ledgeMantle) {
       landedY = terrain.y;
       landedSlope = terrain.slope;
@@ -1155,6 +1217,17 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
       r.jumpsUsed = 0;
       r.gliding = false;
       r.dashCooldown = Math.min(r.dashCooldown, 0.05);
+      // Record safe checkpoint whenever standing cleanly on solid terrain away from chasm edge
+      if (
+        terrain.solid &&
+        terrain.span &&
+        Math.abs(landedY - terrain.y) < 0.25 &&
+        r.x > terrain.span.startX + 1.1 &&
+        r.x < terrain.span.endX - 1.1
+      ) {
+        r.safeX = r.x;
+        r.safeY = terrain.y;
+      }
 
       if (landedBridge && !landedBridge.triggered) {
         landedBridge.triggered = true;
@@ -1628,31 +1701,33 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     }
   }
 
-  if (r.grounded && !r.sliding) {
-    r.runPhase += dxStep * 1.45;
-    if (Math.random() < dt * 20) {
+  const moveAbs = Math.abs(r.x - prevX);
+  if (r.grounded && !r.sliding && Math.abs(r.vx) > 0.7) {
+    r.runPhase += moveAbs * 1.85;
+    if (Math.random() < dt * 18) {
       spawnParticle(
         state,
-        r.x - 0.15,
+        r.x - facing * 0.18,
         r.y + 0.06,
-        -r.vx * 0.16 - Math.random() * 1.4,
-        0.3 + Math.random() * 1.0,
-        0.15 + Math.random() * 0.08,
-        0.44,
+        -r.vx * 0.16 - facing * Math.random() * 1.2,
+        0.3 + Math.random() * 0.9,
+        0.14 + Math.random() * 0.07,
+        0.40,
         palette.terrainCrest,
         'dust'
       );
     }
   }
+  const speedRatioLean = Math.min(1, Math.abs(r.vx) / 14.0);
   const targetLean = r.dashing
-    ? 0.44
+    ? 0.38
     : r.gliding
-      ? 0.6
+      ? 0.45
       : r.sliding
         ? -0.22
         : r.grounded
-          ? Math.atan(r.groundSlope) * 0.78 + 0.18
-          : Math.max(-0.36, Math.min(0.36, -r.vy * 0.018));
+          ? Math.atan(r.groundSlope) * 0.55 * facing + 0.16 * speedRatioLean
+          : Math.max(-0.30, Math.min(0.30, -r.vy * 0.015));
   r.leanAngle += (targetLean - r.leanAngle) * Math.min(1, dt * 12);
   r.squashX += (1 - r.squashX) * Math.min(1, dt * 12);
   r.squashY += (1 - r.squashY) * Math.min(1, dt * 12);
@@ -1685,7 +1760,7 @@ function shatterStructure(
       state,
       s.x + s.width * 0.5,
       s.y + Math.random() * s.height,
-      state.runner.vx * 0.55 + 3 + Math.random() * 9,
+      state.runner.vx * 0.55 + (state.runner.facing || 1) * (3 + Math.random() * 9),
       (Math.random() - 0.25) * 10,
       0.24 + Math.random() * 0.16,
       0.62,
@@ -1702,6 +1777,30 @@ function handleHazardOrFall(
 ): boolean {
   const r = state.runner;
   const palette = WORLD_PALETTES[state.worldId];
+
+  // Forgiving Ledge Rescue on chasm fall while player still holds >1 shield pip!
+  if (fromChasm && !state.zenMode && r.shieldPips > 1) {
+    r.shieldPips = Math.max(0, r.shieldPips - 1);
+    r.hasShield = r.shieldPips > 0;
+    r.x = r.safeX;
+    r.y = r.safeY + 0.65;
+    r.vx = 0;
+    r.vy = 2.0;
+    r.grounded = false;
+    r.diving = false;
+    r.dashing = false;
+    r.sliding = false;
+    r.grinding = false;
+    r.grindStructureId = null;
+    r.invulnTimer = 1.45;
+    r.dashCooldown = 0;
+    state.camera.shake = 0.35;
+    state.lightPulse = 0.52;
+    state.events.push({ type: 'shieldBreak' });
+    spawnWhisper(state, 'LEDGE RESCUE', r.x, r.y + 2.4);
+    spawnParticle(state, r.x, r.y + 0.9, 0, 0, 0.85, 0.48, palette.accentGlow, 'ring');
+    return false;
+  }
 
   // 3-Pip Armor Shield absorbs 2 non-chasm hits (3 -> 2 -> 1 -> 0 = fallen)
   if (!fromChasm && !state.zenMode && r.shieldPips > 0) {

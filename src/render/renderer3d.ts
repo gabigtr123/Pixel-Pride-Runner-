@@ -53,6 +53,7 @@ export class Monument3DRenderer {
   private cssW = 0;
   private cssH = 0;
   private dpr = 0;
+  private camAngleOffset = -0.75;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -61,38 +62,38 @@ export class Monument3DRenderer {
       powerPreference: 'high-performance',
     });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMappingExposure = 1.04;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2('#B85A34', 0.0045);
+    this.scene.fog = new THREE.FogExp2('#B85A34', 0.0052);
 
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
     this.envRT = this.pmrem.fromScene(new RoomEnvironment(), 0.04);
     this.scene.environment = this.envRT.texture;
-    this.scene.environmentIntensity = 0.22;
+    this.scene.environmentIntensity = 0.24;
 
-    this.camera = new THREE.PerspectiveCamera(34, 16 / 9, 0.5, 220);
+    this.camera = new THREE.PerspectiveCamera(35, 16 / 9, 0.5, 220);
 
     // Rich split-tone warm-sun / cool-shadow lighting for normal-mapped stone & painted sprites
-    this.hemiLight = new THREE.HemisphereLight('#FFE0B8', '#1C182B', 0.85);
+    this.hemiLight = new THREE.HemisphereLight('#FFE0B8', '#1C182B', 0.88);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight('#FFE5BC', 1.90);
+    this.sunLight = new THREE.DirectionalLight('#FFE5BC', 1.95);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(1024, 1024);
     this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 65;
-    this.sunLight.shadow.camera.left = -22;
-    this.sunLight.shadow.camera.right = 22;
-    this.sunLight.shadow.camera.top = 16;
-    this.sunLight.shadow.camera.bottom = -16;
+    this.sunLight.shadow.camera.far = 60;
+    this.sunLight.shadow.camera.left = -18;
+    this.sunLight.shadow.camera.right = 18;
+    this.sunLight.shadow.camera.top = 14;
+    this.sunLight.shadow.camera.bottom = -14;
     this.sunLight.shadow.bias = -0.0005;
     this.scene.add(this.sunLight, this.sunLight.target);
 
-    this.heroLight = new THREE.PointLight('#FFBE0B', 1.1, 11, 1.8);
+    this.heroLight = new THREE.PointLight('#FFBE0B', 1.25, 13, 1.7);
     this.scene.add(this.heroLight);
 
     this.vfxTextures = createSharedVfxTextures();
@@ -114,7 +115,7 @@ export class Monument3DRenderer {
     const h = Math.max(1, canvas.clientHeight || 720);
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.28, 0.34, 0.94);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.30, 0.36, 0.92);
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
@@ -150,35 +151,39 @@ export class Monument3DRenderer {
       this.activeWorldId = state.worldId;
     }
 
-    // Subtle atmospheric fog strictly on foreground 3D geometry (panorama has fog: false)
+    // Subtle atmospheric fog strictly on 3D architectural planes (panorama has fog: false)
     if (this.scene.fog instanceof THREE.FogExp2) {
       if (state.worldId === 'observatory') {
         this.scene.fog.color.set('#0B1833');
-        this.scene.fog.density = 0.0052;
+        this.scene.fog.density = 0.0064;
       } else if (state.worldId === 'dunes') {
         this.scene.fog.color.set('#C4673B');
-        this.scene.fog.density = 0.0042;
+        this.scene.fog.density = 0.0052;
       } else {
         this.scene.fog.color.set('#3A7E99');
-        this.scene.fog.density = 0.0040;
+        this.scene.fog.density = 0.0048;
       }
     }
 
-    this.hemiLight.color.set(state.worldId === 'observatory' ? '#689EC4' : '#FFE4BD');
+    this.hemiLight.color.set(state.worldId === 'observatory' ? '#6CA6CE' : '#FFE4BD');
     this.hemiLight.groundColor.set(palette.terrainDeep);
-    this.hemiLight.intensity = state.worldId === 'observatory' ? 0.68 : 0.88;
+    this.hemiLight.intensity = state.worldId === 'observatory' ? 0.72 : 0.90;
     this.sunLight.color.set(state.worldId === 'observatory' ? '#A6E8FF' : '#FFE5BA');
-    this.sunLight.intensity = state.worldId === 'observatory' ? 1.55 : 1.95;
+    this.sunLight.intensity = state.worldId === 'observatory' ? 1.62 : 2.02;
 
-    // 2.5D lateral perspective camera with subtle elevated angle so top stone walkway reads in 3D!
+    // 2.5D lateral perspective camera with gentle elevated angle & smooth facing yaw reveal
     const cam = state.camera;
+    const r = state.runner;
+    const targetAngleOffset = -r.facing * 0.95;
+    this.camAngleOffset += (targetAngleOffset - this.camAngleOffset) * 0.07;
+
     const fovRad = THREE.MathUtils.degToRad(this.camera.fov);
     const distZ = (cam.viewHeight * 0.5) / Math.tan(fovRad * 0.5);
     const shakeX = cam.shake > 0 ? Math.sin(state.time * 58) * cam.shake * 0.25 : 0;
     const shakeY = cam.shake > 0 ? Math.cos(state.time * 67) * cam.shake * 0.18 : 0;
 
-    this.camera.position.set(cam.x - 0.85 + shakeX, cam.y + 0.92 + shakeY, distZ);
-    this.camera.lookAt(cam.x + 0.15 + shakeX, cam.y + 0.18 + shakeY, 0);
+    this.camera.position.set(cam.x + this.camAngleOffset + shakeX, cam.y + 1.08 + shakeY, distZ);
+    this.camera.lookAt(cam.x + r.facing * 0.22 + shakeX, cam.y + 0.14 + shakeY, 0);
     this.camera.rotateZ(cam.roll);
 
     this.sunLight.position.set(
@@ -189,12 +194,11 @@ export class Monument3DRenderer {
     this.sunLight.target.position.set(cam.x, cam.y, 0);
     this.sunLight.target.updateMatrixWorld();
 
-    // Dynamic warm Sunblade light illuminating the normal-mapped viaduct stone & hero!
-    const r = state.runner;
-    this.heroLight.position.set(r.x + 0.95, r.y + 1.2, 2.2);
+    // Dynamic warm Sunblade light illuminating the normal-mapped viaduct stone & hero in facing dir!
+    this.heroLight.position.set(r.x + r.facing * 1.1, r.y + 1.25, 2.35);
     this.heroLight.color.set(palette.accentGlow);
     this.heroLight.intensity =
-      r.slashTimer > 0 ? 4.2 : state.overdrive ? 3.2 : 1.15 + state.lightPulse * 2.0;
+      r.slashTimer > 0 ? 4.4 : state.overdrive ? 3.4 : 1.3 + state.lightPulse * 2.1;
 
     const halfW = cam.viewHeight * this.camera.aspect * 0.5;
     const worldLeft = cam.x - halfW - 6;

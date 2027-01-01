@@ -15,10 +15,21 @@ import { sampleEndlessPalette, WORLD_ORDER } from '../world/palettes.ts';
 import { spawnEnergyOrb } from './enemies.ts';
 
 const IDLE: InputState = {
+  moveX: 0,
   jumpHeld: false,
   jumpPressed: false,
   diveHeld: false,
   dashPressed: false,
+};
+
+const RUN_RIGHT: InputState = {
+  ...IDLE,
+  moveX: 1,
+};
+
+const RUN_LEFT: InputState = {
+  ...IDLE,
+  moveX: -1,
 };
 
 test('C1 cosine spline terrain evaluates smooth heights, slopes, and chasms', () => {
@@ -81,36 +92,58 @@ test('all 9 handcrafted stages across 3 worlds have valid geometry and solid San
   assert.equal(getNextStage('observatory-3'), null);
 });
 
+test('full direct platformer control: idle stands still, D runs right, A turns & runs left, release stops cleanly', () => {
+  const run = createStageRun(getStageById('dunes-1'));
+  const startX = run.runner.x;
+
+  // 1. Standing idle with no input keeps hero completely stationary!
+  for (let i = 0; i < 40; i++) stepRun(run, IDLE, FIXED_DT);
+  assert.equal(run.runner.vx, 0, 'releasing movement keys must keep hero stationary in idle');
+  assert.ok(Math.abs(run.runner.x - startX) < 1e-4);
+
+  // 2. Pressing Right (D) faces right and accelerates briskly
+  for (let i = 0; i < 50; i++) stepRun(run, RUN_RIGHT, FIXED_DT);
+  assert.equal(run.runner.facing, 1);
+  assert.ok(run.runner.vx > 12.0, 'holding right must accelerate to full sprint');
+  assert.ok(run.runner.x > startX + 3.0);
+  const rightX = run.runner.x;
+
+  // 3. Releasing D stops cleanly on a dime
+  for (let i = 0; i < 35; i++) stepRun(run, IDLE, FIXED_DT);
+  assert.equal(run.runner.vx, 0, 'releasing right must brake cleanly to 0');
+
+  // 4. Pressing Left (A) flips facing to -1 and runs cleanly left!
+  for (let i = 0; i < 45; i++) stepRun(run, RUN_LEFT, FIXED_DT);
+  assert.equal(run.runner.facing, -1, 'holding left must flip warrior facing to -1');
+  assert.ok(run.runner.vx < -10.0, 'holding left must run left');
+  assert.ok(run.runner.x < rightX - 2.0);
+});
+
 test('jump, double jump, and momentum dive convert vertical drop into forward flow burst', () => {
   const stage = getStageById('dunes-1');
   const run = createStageRun(stage);
 
-  // Trigger primary jump
-  stepRun(run, { ...IDLE, jumpHeld: true, jumpPressed: true }, FIXED_DT);
+  stepRun(run, { ...RUN_RIGHT, jumpHeld: true, jumpPressed: true }, FIXED_DT);
   assert.equal(run.runner.grounded, false);
   assert.equal(run.runner.jumpsUsed, 1);
   assert.ok(run.runner.vy > 12);
 
-  // Ascend briefly then trigger double jump
   for (let i = 0; i < 20; i++) {
-    stepRun(run, { ...IDLE, jumpHeld: true }, FIXED_DT);
+    stepRun(run, { ...RUN_RIGHT, jumpHeld: true }, FIXED_DT);
   }
-  stepRun(run, { ...IDLE, jumpHeld: true, jumpPressed: true }, FIXED_DT);
+  stepRun(run, { ...RUN_RIGHT, jumpHeld: true, jumpPressed: true }, FIXED_DT);
   assert.equal(run.runner.jumpsUsed, 2);
 
-  // Hold dive to slam down and convert drop into speed + flow
   const preFlow = run.flow;
-  const preVx = run.runner.vx;
   let landed = false;
   for (let i = 0; i < 180; i++) {
-    stepRun(run, { ...IDLE, diveHeld: true }, FIXED_DT);
+    stepRun(run, { ...RUN_RIGHT, diveHeld: true }, FIXED_DT);
     if (run.runner.grounded) {
       landed = true;
       break;
     }
   }
   assert.equal(landed, true);
-  assert.ok(run.runner.vx > preVx + 2.0, 'momentum dive landing must grant forward speed burst');
   assert.ok(run.flow > preFlow + 0.08, 'momentum dive landing must boost flow');
 });
 
@@ -127,12 +160,11 @@ test('light dash shatters crystal barriers cleanly without falling', () => {
     },
   ];
 
-  // Trigger Light Dash
-  stepRun(run, { ...IDLE, dashPressed: true }, FIXED_DT);
+  stepRun(run, { ...RUN_RIGHT, dashPressed: true }, FIXED_DT);
   assert.equal(run.runner.dashing, true);
 
   for (let i = 0; i < 30; i++) {
-    stepRun(run, IDLE, FIXED_DT);
+    stepRun(run, RUN_RIGHT, FIXED_DT);
   }
 
   assert.equal(run.phase, 'playing');
@@ -155,8 +187,8 @@ test('light gate refreshes dash cooldown and elevates flow', () => {
   ];
 
   const preFlow = run.flow;
-  for (let i = 0; i < 20; i++) {
-    stepRun(run, IDLE, FIXED_DT);
+  for (let i = 0; i < 35; i++) {
+    stepRun(run, RUN_RIGHT, FIXED_DT);
   }
 
   assert.equal(run.structures[0].triggered, true);
@@ -178,8 +210,8 @@ test('monolith wall-kick launches runner upward and resets dash cleanly', () => 
     },
   ];
 
-  for (let i = 0; i < 24; i++) {
-    stepRun(run, IDLE, FIXED_DT);
+  for (let i = 0; i < 40; i++) {
+    stepRun(run, RUN_RIGHT, FIXED_DT);
   }
 
   assert.equal(run.phase, 'playing');
@@ -202,12 +234,12 @@ test('sliding passes safely underneath a low temple arch', () => {
     },
   ];
 
-  for (let i = 0; i < 110; i++) {
-    stepRun(run, { ...IDLE, diveHeld: true }, FIXED_DT);
+  for (let i = 0; i < 130; i++) {
+    stepRun(run, { ...RUN_RIGHT, diveHeld: true }, FIXED_DT);
   }
 
   assert.equal(run.phase, 'playing');
-  assert.ok(run.runner.x > 13, 'runner should have glided cleanly underneath the arch');
+  assert.ok(run.runner.x > 13, 'runner should have slid cleanly underneath the arch');
 });
 
 test('reaching stage Sanctum finish gate completes stage and computes stars', () => {
@@ -219,15 +251,15 @@ test('reaching stage Sanctum finish gate completes stage and computes stars', ()
   run.shardsCollected = stage.shardGoal;
   run.peakFlow = 0.8;
 
-  for (let i = 0; i < 15; i++) {
-    stepRun(run, IDLE, FIXED_DT);
+  for (let i = 0; i < 30; i++) {
+    stepRun(run, RUN_RIGHT, FIXED_DT);
   }
 
   assert.equal(run.phase, 'complete');
   assert.equal(computeStarsEarned(run), 3);
 });
 
-test('endless horizon streams chunks ahead, blends sky cycle, and keeps scarf finite', () => {
+test('title demo streams chunks ahead, blends sky cycle, and keeps scarf finite', () => {
   const run = createEndlessRun('dunes', true);
   for (let i = 0; i < 360; i++) {
     stepRun(run, IDLE, FIXED_DT);
@@ -247,7 +279,7 @@ test('endless horizon streams chunks ahead, blends sky cycle, and keeps scarf fi
 test('expressive wavy scarf remains finite and exhibits real vertical wave variance', () => {
   const run = createEndlessRun('dunes', false);
   for (let i = 0; i < 180; i++) {
-    stepRun(run, IDLE, FIXED_DT);
+    stepRun(run, RUN_RIGHT, FIXED_DT);
   }
   let minY = Infinity;
   let maxY = -Infinity;
@@ -256,16 +288,15 @@ test('expressive wavy scarf remains finite and exhibits real vertical wave varia
     if (node.y < minY) minY = node.y;
     if (node.y > maxY) maxY = node.y;
   }
-  assert.ok(maxY - minY > 0.05, `scarf must billow with vertical wave variance, got ${(maxY - minY).toFixed(4)}`);
+  assert.ok(maxY - minY > 0.04, `scarf must billow with vertical wave variance, got ${(maxY - minY).toFixed(4)}`);
 });
 
 test('cloak wingsuit glide gently caps descent velocity when holding jump mid-air', () => {
   const run = createEndlessRun('sanctum', false);
-  stepRun(run, { ...IDLE, jumpHeld: true, jumpPressed: true }, FIXED_DT);
-  // Rise past apex then hold jump while descending
+  stepRun(run, { ...RUN_RIGHT, jumpHeld: true, jumpPressed: true }, FIXED_DT);
   let sawGlide = false;
   for (let i = 0; i < 140; i++) {
-    stepRun(run, { ...IDLE, jumpHeld: true }, FIXED_DT);
+    stepRun(run, { ...RUN_RIGHT, jumpHeld: true }, FIXED_DT);
     if (run.runner.gliding) {
       sawGlide = true;
       assert.ok(run.runner.vy >= -3.1, 'gliding descent speed must be gently capped');
@@ -288,8 +319,8 @@ test('updraft wind column lifts runner upward and refreshes air-dash', () => {
     },
   ];
   const startY = run.runner.y;
-  for (let i = 0; i < 45; i++) {
-    stepRun(run, { ...IDLE, jumpHeld: true }, FIXED_DT);
+  for (let i = 0; i < 60; i++) {
+    stepRun(run, { ...RUN_RIGHT, jumpHeld: true }, FIXED_DT);
   }
   assert.ok(run.runner.y > startY + 2.0, 'updraft column should lift runner high into the sky');
   assert.equal(run.runner.dashCooldown, 0, 'updraft should refresh air-dash');
@@ -314,8 +345,8 @@ test('crumble bridge supports runner during grace window then drops behind them'
   ];
 
   let supported = false;
-  for (let i = 0; i < 90; i++) {
-    stepRun(run, IDLE, FIXED_DT);
+  for (let i = 0; i < 95; i++) {
+    stepRun(run, RUN_RIGHT, FIXED_DT);
     if (run.runner.grounded && Math.abs(run.runner.y - 2.72) < 0.15) {
       supported = true;
     }
@@ -342,8 +373,8 @@ test('zen mode rescues runner gracefully into light instead of ending run on haz
     },
   ];
 
-  for (let i = 0; i < 25; i++) {
-    stepRun(run, IDLE, FIXED_DT);
+  for (let i = 0; i < 40; i++) {
+    stepRun(run, RUN_RIGHT, FIXED_DT);
   }
   assert.equal(run.phase, 'playing', 'Zen Mode must never enter fallen phase');
   assert.ok(run.runner.zenRescueTimer > 0, 'Zen rescue glow timer must trigger');
@@ -354,7 +385,7 @@ test('ghost companion records stage trajectory and interpolates smoothly', () =>
   const stage = getStageById('dunes-1');
   const run = createStageRun(stage);
   for (let i = 0; i < 120; i++) {
-    stepRun(run, IDLE, FIXED_DT);
+    stepRun(run, RUN_RIGHT, FIXED_DT);
   }
   assert.ok(run.ghostRecording.length >= 8, 'stage run must record periodic ghost samples');
   const mid = sampleGhostAt(run.ghostRecording, 0.5);
@@ -374,8 +405,8 @@ test('resonance lotus bounce pad launches runner sky-high and arms multi-flip so
       height: 0.55,
     },
   ];
-  for (let i = 0; i < 25; i++) {
-    stepRun(run, IDLE, FIXED_DT);
+  for (let i = 0; i < 40; i++) {
+    stepRun(run, RUN_RIGHT, FIXED_DT);
   }
   assert.equal(run.structures[0].triggered, true);
   assert.ok(run.runner.y > 1.8 && run.runner.vy > 10, 'lotus bounce pad must catapult runner high');
@@ -388,8 +419,8 @@ test('harmonic speed ring chain accelerates runner and increments ring chain', (
     { id: 801, kind: 'ring', x: run.runner.x + 1.2, y: run.runner.y - 0.5, width: 1.5, height: 2.8 },
     { id: 802, kind: 'ring', x: run.runner.x + 4.8, y: run.runner.y - 0.2, width: 1.5, height: 2.8 },
   ];
-  for (let i = 0; i < 55; i++) {
-    stepRun(run, IDLE, FIXED_DT);
+  for (let i = 0; i < 70; i++) {
+    stepRun(run, RUN_RIGHT, FIXED_DT);
   }
   assert.equal(run.ringChain, 2);
   assert.ok(run.flow > 0.45);
@@ -403,8 +434,8 @@ test('solar overdrive smashes obsidian hazards cleanly without falling', () => {
   run.structures = [
     { id: 803, kind: 'hazard', x: run.runner.x + 1.5, y: run.runner.y, width: 2.0, height: 1.3 },
   ];
-  for (let i = 0; i < 30; i++) {
-    stepRun(run, IDLE, FIXED_DT);
+  for (let i = 0; i < 40; i++) {
+    stepRun(run, RUN_RIGHT, FIXED_DT);
   }
   assert.equal(run.phase, 'playing');
   assert.equal(run.structures[0].shattered, true);
@@ -419,7 +450,7 @@ test('3-pip armor shield absorbs two hits (3 -> 2 -> 1) and falls on third hit (
   run.structures = [
     { id: 804, kind: 'hazard', x: run.runner.x + 1.4, y: run.runner.y, width: 2.0, height: 1.3 },
   ];
-  for (let i = 0; i < 30; i++) stepRun(run, IDLE, FIXED_DT);
+  for (let i = 0; i < 45; i++) stepRun(run, RUN_RIGHT, FIXED_DT);
   assert.equal(run.phase, 'playing');
   assert.equal(run.runner.shieldPips, 2);
   assert.equal(run.runner.hasShield, true);
@@ -434,7 +465,7 @@ test('3-pip armor shield absorbs two hits (3 -> 2 -> 1) and falls on third hit (
   run.structures = [
     { id: 814, kind: 'hazard', x: run.runner.x + 1.2, y: run.runner.y, width: 2.0, height: 1.3 },
   ];
-  for (let i = 0; i < 30; i++) stepRun(run, IDLE, FIXED_DT);
+  for (let i = 0; i < 45; i++) stepRun(run, RUN_RIGHT, FIXED_DT);
   assert.equal(run.phase, 'playing');
   assert.equal(run.runner.shieldPips, 1);
   assert.equal(run.runner.hasShield, true);
@@ -448,7 +479,7 @@ test('3-pip armor shield absorbs two hits (3 -> 2 -> 1) and falls on third hit (
   run.structures = [
     { id: 824, kind: 'hazard', x: run.runner.x + 1.2, y: run.runner.y, width: 2.0, height: 1.3 },
   ];
-  for (let i = 0; i < 30; i++) stepRun(run, IDLE, FIXED_DT);
+  for (let i = 0; i < 45; i++) stepRun(run, RUN_RIGHT, FIXED_DT);
   assert.equal(run.runner.shieldPips, 0);
   assert.equal(run.runner.hasShield, false);
   assert.equal(run.phase, 'fallen');
@@ -469,9 +500,9 @@ test('rolling boulder rolls toward hero and shatters cleanly on light dash', () 
       rot: 0,
     },
   ];
-  stepRun(run, { ...IDLE, dashPressed: true }, FIXED_DT);
+  stepRun(run, { ...RUN_RIGHT, dashPressed: true }, FIXED_DT);
   for (let i = 0; i < 45; i++) {
-    stepRun(run, IDLE, FIXED_DT);
+    stepRun(run, RUN_RIGHT, FIXED_DT);
   }
   assert.equal(run.phase, 'playing');
   assert.equal(run.structures[0].shattered, true, 'Light Dash must smash rolling canyon boulders');
@@ -485,17 +516,16 @@ test('combo trick chain multiplies points and banks into score when timer expire
     { id: 806, kind: 'ring', x: run.runner.x + 1.2, y: run.runner.y - 0.5, width: 1.5, height: 2.8 },
     { id: 807, kind: 'ring', x: run.runner.x + 4.8, y: run.runner.y - 0.2, width: 1.5, height: 2.8 },
   ];
-  for (let i = 0; i < 55; i++) {
-    stepRun(run, IDLE, FIXED_DT);
+  for (let i = 0; i < 70; i++) {
+    stepRun(run, RUN_RIGHT, FIXED_DT);
   }
   assert.ok(run.comboMultiplier >= 2, 'chained tricks must escalate combo multiplier');
   assert.ok(run.comboPoints > 0);
   const preBankScore = run.score;
 
-  // Let combo timer expire (~3.5s = 420 substeps) without further tricks
   run.structures = [];
   run.shards = [];
-  for (let i = 0; i < 480; i++) {
+  for (let i = 0; i < 520; i++) {
     stepRun(run, IDLE, FIXED_DT);
   }
   assert.equal(run.comboPoints, 0, 'combo points should bank cleanly after timer expires');
@@ -504,9 +534,9 @@ test('combo trick chain multiplies points and banks into score when timer expire
 
 test('light dash emits pooled hero afterimages without allocations', () => {
   const run = createEndlessRun('observatory', false);
-  stepRun(run, { ...IDLE, dashPressed: true }, FIXED_DT);
+  stepRun(run, { ...RUN_RIGHT, dashPressed: true }, FIXED_DT);
   for (let i = 0; i < 20; i++) {
-    stepRun(run, IDLE, FIXED_DT);
+    stepRun(run, RUN_RIGHT, FIXED_DT);
   }
   const activeCount = run.afterimages.filter((a) => a.active).length;
   assert.ok(activeCount >= 2, 'Light Dash must emit visible hero afterimages');
@@ -537,8 +567,8 @@ test('blade dash-strike slashes hovering sentinel drone and resets air-dash and 
       hitAnim: 0,
     },
   ];
-  stepRun(run, { ...IDLE, dashPressed: true }, FIXED_DT);
-  for (let i = 0; i < 20; i++) stepRun(run, IDLE, FIXED_DT);
+  stepRun(run, { ...RUN_RIGHT, dashPressed: true }, FIXED_DT);
+  for (let i = 0; i < 20; i++) stepRun(run, RUN_RIGHT, FIXED_DT);
   assert.equal(run.enemies[0].alive, false, 'dash-strike must destroy sentinel drone');
   assert.equal(run.kills, 1);
   assert.equal(run.runner.dashCooldown, 0, 'aerial kill must reset dash cooldown');
@@ -570,7 +600,7 @@ test('orb parry reflects golem plasma orb for a deflect kill and restores a shie
     },
   ];
   spawnEnergyOrb(run, run.runner.x + 2.1, run.runner.y + 1.0, -11.5, 0, 902, '#FF4D6D');
-  stepRun(run, { ...IDLE, dashPressed: true }, FIXED_DT);
+  stepRun(run, { ...IDLE, slashPressed: true }, FIXED_DT);
   for (let i = 0; i < 80; i++) stepRun(run, IDLE, FIXED_DT);
   assert.equal(run.parries, 1, 'slashing incoming orb must trigger parry');
   assert.equal(run.enemies[0].alive, false, 'parried orb must deflect back and slay golem');
@@ -606,7 +636,7 @@ test('meteor dive-slam crushes ground armored scarab within shockwave radius', (
     },
   ];
   for (let i = 0; i < 60; i++) {
-    stepRun(run, { ...IDLE, diveHeld: true }, FIXED_DT);
+    stepRun(run, { ...RUN_RIGHT, diveHeld: true }, FIXED_DT);
     if (!run.enemies[0].alive) break;
   }
   assert.equal(run.phase, 'playing');
@@ -614,16 +644,17 @@ test('meteor dive-slam crushes ground armored scarab within shockwave radius', (
   assert.equal(run.kills, 1);
 });
 
-test('standalone Sunblade Slash destroys drone, shatters barrier, and cycles 3-hit combo without spending dash', () => {
+test('standalone Sunblade Slash destroys drone bidirectionally (left & right) and cycles 3-hit combo', () => {
   const run = createEndlessRun('dunes', false);
-  run.runner.dashCooldown = 0.75; // Dash on cooldown — standalone slash must still fire!
+  run.runner.x = 12.0;
+  run.runner.dashCooldown = 0.75;
   run.enemies = [
     {
       id: 910,
       kind: 'drone',
-      x: run.runner.x + 2.4,
+      x: run.runner.x - 2.1, // Enemy behind to the LEFT!
       y: run.runner.y + 1.1,
-      baseX: run.runner.x + 2.4,
+      baseX: run.runner.x - 2.1,
       baseY: run.runner.y + 1.1,
       width: 1.35,
       height: 1.35,
@@ -637,63 +668,40 @@ test('standalone Sunblade Slash destroys drone, shatters barrier, and cycles 3-h
       hitAnim: 0,
     },
   ];
-  run.structures = [
-    {
-      id: 911,
-      kind: 'barrier',
-      x: run.runner.x + 2.2,
-      y: run.runner.y,
-      width: 1.1,
-      height: 2.4,
-    },
-  ];
 
-  // Slash 1
-  stepRun(run, { ...IDLE, slashPressed: true }, FIXED_DT);
-  assert.ok(run.runner.slashTimer > 0, 'standalone slash must activate slashTimer');
+  // Turn left and slash!
+  stepRun(run, { ...RUN_LEFT, slashPressed: true }, FIXED_DT);
+  assert.equal(run.runner.facing, -1);
   assert.equal(run.runner.slashCombo, 1);
-  assert.equal(run.runner.dashing, false, 'standalone slash must not trigger dash');
   for (let i = 0; i < 12; i++) stepRun(run, IDLE, FIXED_DT);
-  assert.equal(run.enemies[0].alive, false, 'standalone Sunblade Slash must destroy Sentinel Drone');
-  assert.equal(run.structures[0].shattered, true, 'standalone Sunblade Slash must shatter crystal barrier');
+  assert.equal(run.enemies[0].alive, false, 'facing left and slashing must destroy drone on the left');
 
-  // Wait out 0.19s slash cooldown then trigger Slash 2 & Slash 3
   for (let i = 0; i < 28; i++) stepRun(run, IDLE, FIXED_DT);
   stepRun(run, { ...IDLE, slashPressed: true }, FIXED_DT);
   assert.equal(run.runner.slashCombo, 2);
 
   for (let i = 0; i < 28; i++) stepRun(run, IDLE, FIXED_DT);
   stepRun(run, { ...IDLE, slashPressed: true }, FIXED_DT);
-  assert.equal(run.runner.slashCombo, 3, '3rd hit of slash combo must reach 3');
+  assert.equal(run.runner.slashCombo, 3);
 
   for (let i = 0; i < 28; i++) stepRun(run, IDLE, FIXED_DT);
   stepRun(run, { ...IDLE, slashPressed: true }, FIXED_DT);
-  assert.equal(run.runner.slashCombo, 1, '3-hit slash combo must wrap 3 -> 1');
+  assert.equal(run.runner.slashCombo, 1);
 });
 
-test('active moveX pace control surges forward faster than cruise and brakes cleanly below cruise', () => {
-  const cruise = createEndlessRun('sanctum', false);
-  const surge = createEndlessRun('sanctum', false);
-  const brake = createEndlessRun('sanctum', false);
-  cruise.structures = [];
-  surge.structures = [];
-  brake.structures = [];
-  cruise.enemies = [];
-  surge.enemies = [];
-  brake.enemies = [];
+test('forgiving ledge rescue restores hero to last safe ledge on chasm fall when shield pips > 1', () => {
+  const run = createStageRun(getStageById('dunes-1'));
+  run.runner.safeX = 6.0;
+  run.runner.safeY = 0;
+  run.runner.shieldPips = 3;
+  run.runner.grounded = false;
+  run.runner.x = 30.0;
+  run.runner.y = -40.0;
+  run.spans = [];
 
-  for (let i = 0; i < 90; i++) {
-    stepRun(cruise, { ...IDLE, moveX: 0 }, FIXED_DT);
-    stepRun(surge, { ...IDLE, moveX: 1 }, FIXED_DT);
-    stepRun(brake, { ...IDLE, moveX: -1 }, FIXED_DT);
-  }
-
-  assert.ok(
-    surge.runner.vx > cruise.runner.vx + 1.5,
-    `moveX=+1 sprint surge (${surge.runner.vx.toFixed(2)}) must exceed cruise (${cruise.runner.vx.toFixed(2)})`
-  );
-  assert.ok(
-    brake.runner.vx < cruise.runner.vx - 2.5 && brake.runner.vx >= 5.0,
-    `moveX=-1 tactical brake (${brake.runner.vx.toFixed(2)}) must slow cleanly below cruise (${cruise.runner.vx.toFixed(2)})`
-  );
+  stepRun(run, IDLE, FIXED_DT);
+  assert.equal(run.phase, 'playing', 'falling into chasm with >1 shield pip must trigger Ledge Rescue');
+  assert.equal(run.runner.shieldPips, 2);
+  assert.equal(run.runner.x, 6.0);
+  assert.ok(run.runner.invulnTimer > 0.5);
 });

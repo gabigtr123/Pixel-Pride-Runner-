@@ -1,7 +1,5 @@
 export type WorldId = 'dunes' | 'sanctum' | 'observatory';
 
-export type RenderDimension = '2d' | '3d';
-
 export type GameMode = 'stage' | 'endless';
 
 export type RunPhase = 'title' | 'playing' | 'paused' | 'complete' | 'fallen';
@@ -129,13 +127,13 @@ export interface GhostSample {
 }
 
 export interface InputState {
-  /** Optional active speed control: -1 tactical brake, 0 cruise flow, +1 sprint surge */
+  /** Direct horizontal movement input: -1 Left, 0 Stop/Idle, +1 Right */
   moveX?: number;
   jumpHeld: boolean;
   jumpPressed: boolean;
   diveHeld: boolean;
   dashPressed: boolean;
-  /** Standalone snappy Sunblade Slash & Parry (J / Z / Click) independent of Dash cooldown */
+  /** Standalone snappy Sunblade Slash & Parry (J / Z / F / Left-Click) independent of Dash cooldown */
   slashPressed?: boolean;
 }
 
@@ -192,6 +190,11 @@ export interface RunnerState {
   y: number;
   vx: number;
   vy: number;
+  /** Horizontal facing direction: +1 Right, -1 Left */
+  facing: 1 | -1;
+  /** Last safe solid ledge position for forgiving chasm rescue */
+  safeX: number;
+  safeY: number;
   grounded: boolean;
   groundSlope: number;
   sliding: boolean;
@@ -384,7 +387,6 @@ export interface StageRecord {
 }
 
 export interface SaveData {
-  dimension: RenderDimension;
   muted: boolean;
   zenMode: boolean;
   lastWorldId: WorldId;

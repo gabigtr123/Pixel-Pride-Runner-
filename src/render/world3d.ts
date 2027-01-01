@@ -23,15 +23,43 @@ function createTaperedWingGeo(span: number, rootChord: number): THREE.BufferGeom
   return new THREE.ShapeGeometry(s, 8);
 }
 
+function createSunbeamTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    const hGrad = ctx.createLinearGradient(0, 0, 128, 0);
+    hGrad.addColorStop(0.0, 'rgba(255,255,255,0)');
+    hGrad.addColorStop(0.32, 'rgba(255,255,255,0.45)');
+    hGrad.addColorStop(0.5, 'rgba(255,255,255,0.92)');
+    hGrad.addColorStop(0.68, 'rgba(255,255,255,0.45)');
+    hGrad.addColorStop(1.0, 'rgba(255,255,255,0)');
+    ctx.fillStyle = hGrad;
+    ctx.fillRect(0, 0, 128, 256);
+
+    ctx.globalCompositeOperation = 'destination-in';
+    const vGrad = ctx.createLinearGradient(0, 0, 0, 256);
+    vGrad.addColorStop(0.0, 'rgba(255,255,255,0)');
+    vGrad.addColorStop(0.18, 'rgba(255,255,255,0.85)');
+    vGrad.addColorStop(0.75, 'rgba(255,255,255,0.45)');
+    vGrad.addColorStop(1.0, 'rgba(255,255,255,0)');
+    ctx.fillStyle = vGrad;
+    ctx.fillRect(0, 0, 128, 256);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /**
- * Painted 2.5D World Layer:
- * - Full-bleed hand-painted 16:9 world panoramas (Sunlit Dunes canyon sunset, Azure Sanctum
- *   waterfalls & ivory temples, Twilight Observatory ringed planet & aurora mirror sea)
- * - Extruded 2.5D curved viaduct decks with true see-through semicircular stone arches
- *   mapped with `stone_*.png` + tangent-space `stone_norm_*.webp` so the painted vista
- *   shines directly through every arch bay with real front/rear 3D depth parallax!
- * - Interactive gameplay structures (glowing grind rails, rune monoliths, bounce pads,
- *   speed rings, crystal barriers, rolling boulders, finish gate, gliding birds & glowing motes)
+ * Pure 2.5D Atmospheric Diorama World Layer:
+ * - Plane 1 (z = -54): Full-bleed hand-painted 16:9 world panoramas
+ * - Plane 2 (z = -12): Fog-bathed 3D mid-background temple colonnades & obelisks
+ * - Plane 3 (z = -4.6): Volumetric diagonal sunbeams / mist shafts / aurora rays
+ * - Plane 4 (z = [-1.85, +1.85]): Extruded 2.5D curved viaduct decks with open arches,
+ *   tangent-space normal maps, rear arch depth, and glowing bronze fire braziers
+ * - Plane 5 (z = +4.6): Low-edge foreground silhouette ruin columns for true 2.5D parallax
  */
 export class World3DLayer {
   readonly group = new THREE.Group();
@@ -41,6 +69,9 @@ export class World3DLayer {
   private readonly panoramaMesh: THREE.Mesh;
   private readonly hazeMat: THREE.MeshBasicMaterial;
   private readonly hazeMesh: THREE.Mesh;
+  private readonly sunbeamTex: THREE.CanvasTexture;
+  private readonly sunbeamMat: THREE.MeshBasicMaterial;
+  private readonly sunbeamMeshes: THREE.Mesh[] = [];
 
   private readonly spanGroup = new THREE.Group();
   private readonly structureGroup = new THREE.Group();
@@ -50,6 +81,7 @@ export class World3DLayer {
   private readonly particleMesh: THREE.InstancedMesh;
 
   private readonly spanCache = new Map<number, THREE.Group>();
+  private readonly brazierFlamesBySpan = new Map<number, THREE.Mesh[]>();
   private readonly structCache = new Map<number, THREE.Group>();
   private readonly shardCache = new Map<number, THREE.Mesh>();
   private readonly birdMeshes: Array<{ root: THREE.Group; lWing: THREE.Mesh; rWing: THREE.Mesh }> = [];
@@ -66,8 +98,14 @@ export class World3DLayer {
   private readonly hazardMat: THREE.MeshStandardMaterial;
   private readonly bronzeMat: THREE.MeshStandardMaterial;
   private readonly bannerMat: THREE.MeshStandardMaterial;
+  private readonly flameMat: THREE.MeshBasicMaterial;
+  private readonly flameHaloMat: THREE.MeshBasicMaterial;
 
   private readonly shardGeo = new THREE.OctahedronGeometry(0.32, 0);
+  private readonly brazierBaseGeo = new THREE.CylinderGeometry(0.24, 0.34, 0.62, 8);
+  private readonly brazierBowlGeo = new THREE.CylinderGeometry(0.42, 0.20, 0.22, 8);
+  private readonly brazierFlameGeo = new THREE.OctahedronGeometry(0.20, 0);
+  private readonly brazierHaloGeo = new THREE.SphereGeometry(0.46, 8, 8);
   private readonly dummyObj = new THREE.Object3D();
   private readonly tempColor = new THREE.Color();
 
@@ -84,17 +122,50 @@ export class World3DLayer {
     this.panoramaMesh.renderOrder = -20;
     this.group.add(this.panoramaMesh);
 
-    // Subtle mid-depth atmospheric depth veil separating panorama from foreground stone
+    // Subtle mid-depth atmospheric depth veil separating panorama from 3D viaduct planes
     this.hazeMat = new THREE.MeshBasicMaterial({
       color: '#F5A562',
       transparent: true,
-      opacity: 0.06,
+      opacity: 0.05,
       depthWrite: false,
       fog: false,
     });
     this.hazeMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.hazeMat);
     this.hazeMesh.renderOrder = -12;
     this.group.add(this.hazeMesh);
+
+    // Volumetric diagonal light shafts (soft additive feathered rays drifting behind viaduct)
+    this.sunbeamTex = createSunbeamTexture();
+    this.sunbeamMat = new THREE.MeshBasicMaterial({
+      map: this.sunbeamTex,
+      color: '#FFD998',
+      transparent: true,
+      opacity: 0.11,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    const beamGeo = new THREE.PlaneGeometry(4.8, 22);
+    for (let i = 0; i < 5; i++) {
+      const m = new THREE.Mesh(beamGeo, this.sunbeamMat);
+      m.rotation.z = -0.34;
+      m.renderOrder = -4;
+      this.group.add(m);
+      this.sunbeamMeshes.push(m);
+    }
+
+    this.flameMat = new THREE.MeshBasicMaterial({
+      color: '#FFF0B0',
+      transparent: true,
+      opacity: 0.96,
+    });
+    this.flameHaloMat = new THREE.MeshBasicMaterial({
+      color: '#FFB84D',
+      transparent: true,
+      opacity: 0.24,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
 
     // Painted transparent arched viaduct stone + tangent-space normal map
     this.viaductFrontMat = new THREE.MeshStandardMaterial({
@@ -267,6 +338,7 @@ export class World3DLayer {
   private clearCaches(): void {
     for (const g of this.spanCache.values()) this.spanGroup.remove(g);
     this.spanCache.clear();
+    this.brazierFlamesBySpan.clear();
     for (const g of this.structCache.values()) this.structureGroup.remove(g);
     this.structCache.clear();
     for (const m of this.shardCache.values()) this.shardGroup.remove(m);
@@ -364,6 +436,26 @@ export class World3DLayer {
     cap0.position.set(span.startX + 0.16, sy0 - VIADUCT_WALL_H * 0.5, 0);
     const cap1 = new THREE.Mesh(capGeo, this.stoneSolidMat);
     cap1.position.set(span.endX - 0.16, sy1 - VIADUCT_WALL_H * 0.5, 0);
+
+    // Sculpted 3D back-edge temple braziers every 14.5m along the viaduct for warm depth rhythm
+    const flames: THREE.Mesh[] = [];
+    const brazierStep = 14.5;
+    const firstBx = Math.ceil((span.startX + 4.0) / brazierStep) * brazierStep;
+    for (let bx = firstBx; bx <= span.endX - 4.0; bx += brazierStep) {
+      const by = sampleSpan(span, bx).y;
+      const base = new THREE.Mesh(this.brazierBaseGeo, this.crestMat);
+      base.position.set(bx, by + 0.31, -1.68);
+      const bowl = new THREE.Mesh(this.brazierBowlGeo, this.bronzeMat);
+      bowl.position.set(bx, by + 0.72, -1.68);
+      const flame = new THREE.Mesh(this.brazierFlameGeo, this.flameMat);
+      flame.position.set(bx, by + 1.02, -1.68);
+      flame.scale.set(0.85, 1.45, 0.85);
+      const halo = new THREE.Mesh(this.brazierHaloGeo, this.flameHaloMat);
+      halo.position.set(bx, by + 1.04, -1.68);
+      g.add(base, bowl, flame, halo);
+      flames.push(flame);
+    }
+    this.brazierFlamesBySpan.set(span.id, flames);
 
     g.add(backMesh, topMesh, frontMesh, cap0, cap1);
     return g;
@@ -585,6 +677,29 @@ export class World3DLayer {
     );
     this.hazeMat.opacity = state.overdrive ? 0.10 : 0.05;
 
+    // Volumetric diagonal light shafts drifting across the 2.5D depth space
+    this.sunbeamMat.color.set(
+      palette.id === 'observatory' ? '#6EE7F8' : palette.id === 'sanctum' ? '#B8F6FF' : '#FFE09E'
+    );
+    this.sunbeamMat.opacity = state.overdrive ? 0.15 : palette.id === 'observatory' ? 0.09 : 0.11;
+    const beamSpacing = 13.5;
+    const baseBeamIdx = Math.floor(cam.x / beamSpacing) - 2;
+    for (let i = 0; i < this.sunbeamMeshes.length; i++) {
+      const slot = baseBeamIdx + i;
+      const bm = this.sunbeamMeshes[i];
+      const sway = Math.sin(state.time * 0.45 + slot * 1.3) * 0.85;
+      bm.position.set(slot * beamSpacing + sway, cam.y + 3.4, -4.8 - (i % 2) * 1.6);
+      bm.scale.set(0.85 + (Math.abs(slot) % 3) * 0.28, 1.0, 1.0);
+    }
+
+    // Brazier flame & halo color sync
+    this.flameMat.color.set(
+      palette.id === 'observatory' ? '#B8FFFF' : palette.id === 'sanctum' ? '#D6FCFF' : '#FFF1B8'
+    );
+    this.flameHaloMat.color.set(
+      palette.id === 'observatory' ? '#38F2FF' : palette.id === 'sanctum' ? '#5CE6FF' : '#FFAD33'
+    );
+
     // Sync Terrain Spans
     const seenSpans = new Set<number>();
     for (let i = 0; i < state.spans.length; i++) {
@@ -596,11 +711,25 @@ export class World3DLayer {
         this.spanCache.set(sp.id, mesh);
         this.spanGroup.add(mesh);
       }
+      const flames = this.brazierFlamesBySpan.get(sp.id);
+      if (flames) {
+        for (let f = 0; f < flames.length; f++) {
+          const fl = flames[f];
+          const phase = state.time * 9.5 + fl.position.x * 0.7;
+          fl.rotation.y = state.time * 2.2 + f;
+          fl.scale.set(
+            0.78 + Math.sin(phase) * 0.12,
+            1.35 + Math.cos(phase * 1.3) * 0.28,
+            0.78 + Math.sin(phase) * 0.12
+          );
+        }
+      }
     }
     for (const [id, g] of this.spanCache.entries()) {
       if (!seenSpans.has(id)) {
         this.spanGroup.remove(g);
         this.spanCache.delete(id);
+        this.brazierFlamesBySpan.delete(id);
       }
     }
 
@@ -726,6 +855,10 @@ export class World3DLayer {
     this.clearCaches();
     this.panoramaMat.dispose();
     this.hazeMat.dispose();
+    this.sunbeamTex.dispose();
+    this.sunbeamMat.dispose();
+    this.flameMat.dispose();
+    this.flameHaloMat.dispose();
     this.viaductFrontMat.dispose();
     this.viaductBackMat.dispose();
     this.stoneSolidMat.dispose();
@@ -737,5 +870,9 @@ export class World3DLayer {
     this.bronzeMat.dispose();
     this.bannerMat.dispose();
     this.shardGeo.dispose();
+    this.brazierBaseGeo.dispose();
+    this.brazierBowlGeo.dispose();
+    this.brazierFlameGeo.dispose();
+    this.brazierHaloGeo.dispose();
   }
 }

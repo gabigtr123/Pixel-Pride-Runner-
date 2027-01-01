@@ -5,17 +5,17 @@ export const SCARF_NODES = 14;
 export function createScarf(anchorX: number, anchorY: number): ScarfNode[] {
   const nodes: ScarfNode[] = [];
   for (let i = 0; i < SCARF_NODES; i++) {
-    const x = anchorX - i * 0.16;
-    const y = anchorY + Math.sin(i * 0.55) * 0.08;
+    const x = anchorX - i * 0.14;
+    const y = anchorY + Math.sin(i * 0.55) * 0.06;
     nodes.push({ x, y, prevX: x, prevY: y });
   }
   return nodes;
 }
 
-export function resetScarf(scarf: ScarfNode[], anchorX: number, anchorY: number): void {
+export function resetScarf(scarf: ScarfNode[], anchorX: number, anchorY: number, facing: 1 | -1 = 1): void {
   for (let i = 0; i < scarf.length; i++) {
-    const x = anchorX - i * 0.16;
-    const y = anchorY + Math.sin(i * 0.55) * 0.08;
+    const x = anchorX - facing * i * 0.14;
+    const y = anchorY + Math.sin(i * 0.55) * 0.06;
     scarf[i].x = x;
     scarf[i].y = y;
     scarf[i].prevX = x;
@@ -24,9 +24,8 @@ export function resetScarf(scarf: ScarfNode[], anchorX: number, anchorY: number)
 }
 
 /**
- * Flowing Verlet silk cloth ribbon for the warrior's scarf.
- * Uses time-normalized damping and expressive travelling S-wave impulses
- * so the cloth billows gracefully instead of turning into a stiff horizontal plank.
+ * Bidirectional Verlet silk scarf that whips cleanly behind the warrior
+ * whether sprinting left, sprinting right, standing in an idle breeze, or leaping.
  */
 export function updateScarf(
   scarf: ScarfNode[],
@@ -37,8 +36,9 @@ export function updateScarf(
 ): void {
   if (scarf.length === 0) return;
 
-  const shoulderHeight = runner.sliding ? 0.62 : 1.32;
-  const anchorX = runner.x - 0.12;
+  const facing = runner.facing || 1;
+  const shoulderHeight = runner.sliding ? 0.72 : 1.38;
+  const anchorX = runner.x - facing * 0.14;
   const anchorY = runner.y + shoulderHeight;
 
   scarf[0].x = anchorX;
@@ -46,9 +46,11 @@ export function updateScarf(
   scarf[0].prevX = anchorX;
   scarf[0].prevY = anchorY;
 
-  const segLen = 0.17 + flow * 0.11 + (runner.dashing ? 0.06 : 0);
-  const windPush = -Math.max(9.0, runner.vx * 0.85);
-  const damp = Math.pow(0.06, dt);
+  const speedAbs = Math.abs(runner.vx);
+  const segLen = 0.13 + Math.min(0.08, speedAbs * 0.0045) + (runner.dashing ? 0.05 : 0);
+  // Gentle desert breeze even at idle, whipping back opposite facing/velocity when moving
+  const windPush = -facing * Math.max(4.8, speedAbs * 0.85) - runner.vx * 0.25;
+  const damp = Math.pow(0.05, dt);
   const dtSq = dt * dt;
 
   for (let i = 1; i < scarf.length; i++) {
@@ -59,12 +61,14 @@ export function updateScarf(
     n.prevY = n.y;
 
     const tailWeight = i / scarf.length;
+    const breeze = speedAbs < 1.0 ? 0.55 : 1.0;
     const wave =
-      Math.sin(time * (8.5 + flow * 3.5) - i * 0.62) * (18.0 + flow * 12.0) * (0.35 + tailWeight) +
-      Math.cos(time * 5.2 - i * 1.15) * 9.0 * tailWeight;
-    const lift = runner.dashing ? 4.2 : runner.gliding ? 6.5 : 1.6;
+      Math.sin(time * (7.2 + flow * 3.0) - i * 0.58) * (13.0 + flow * 9.0) * breeze * (0.25 + tailWeight) +
+      Math.cos(time * 4.8 - i * 1.05) * 6.5 * tailWeight * breeze;
+    const gravitySag = speedAbs < 1.5 && runner.grounded ? -5.2 : 0.8;
+    const lift = runner.dashing ? 3.5 : runner.gliding ? 5.5 : gravitySag;
 
-    n.x += vx + windPush * dtSq * 3.4;
+    n.x += vx + windPush * dtSq * 3.6;
     n.y += vy + (lift + wave) * dtSq;
   }
 
@@ -90,9 +94,8 @@ export function updateScarf(
     }
   }
 
-  // Artistic travelling S-curve billow so the silhouette always reads silky and alive
   for (let i = 1; i < scarf.length; i++) {
     const t = i / scarf.length;
-    scarf[i].y += Math.sin(time * 7.8 - i * 0.55) * 0.018 * t;
+    scarf[i].y += Math.sin(time * 7.4 - i * 0.52) * 0.014 * t;
   }
 }

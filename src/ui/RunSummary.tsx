@@ -12,6 +12,16 @@ interface RunSummaryProps {
   onReturnTitle: () => void;
 }
 
+function getPeakRank(peakCombo: number): string {
+  if (peakCombo >= 10) return 'SSS';
+  if (peakCombo >= 7) return 'SS';
+  if (peakCombo >= 5) return 'S';
+  if (peakCombo >= 4) return 'A';
+  if (peakCombo >= 3) return 'B';
+  if (peakCombo >= 2) return 'C';
+  return 'D';
+}
+
 export const RunSummary: React.FC<RunSummaryProps> = ({
   hud,
   nextStage,
@@ -29,21 +39,24 @@ export const RunSummary: React.FC<RunSummaryProps> = ({
   if (!isPaused && !isComplete && !isFallen) return null;
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/28 p-6 animate-fade-in">
-      <div className="glass-panel flex w-full max-w-md flex-col items-center rounded-3xl px-8 py-9 text-center text-[#FBF7F0] shadow-[0_24px_80px_rgba(0,0,0,0.45)]">
-        <p className="text-[10px] uppercase tracking-[0.3em] text-[#FBF7F0]/60">
-          {isPaused ? hud.stageName : isComplete ? 'Sanctum Reached' : hud.stageName}
-        </p>
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#04060E]/68 p-5 backdrop-blur-sm animate-fade-in">
+      <div className="aaa-panel flex w-full max-w-lg flex-col items-center rounded-2xl px-7 py-8 text-center text-[#FBF4E4] sm:px-9">
+        {/* Top Emblem */}
+        <div className="flex items-center gap-2">
+          <span className="h-px w-8 bg-gradient-to-r from-transparent to-[#E6BD73]/75" />
+          <p className="text-[10px] font-bold uppercase tracking-[0.28em] text-[#E6BD73]">
+            {isPaused ? hud.stageName : isComplete ? 'Sanctum Reached' : hud.stageName}
+          </p>
+          <span className="h-px w-8 bg-gradient-to-l from-transparent to-[#E6BD73]/75" />
+        </div>
 
-        <h2 className="font-display mt-2 text-4xl font-normal tracking-[0.18em] uppercase">
-          {isPaused ? 'Paused' : isComplete ? hud.stageName : 'Into the Mist'}
+        <h2 className="font-display mt-2 text-4xl font-semibold tracking-[0.16em] text-[#FFF8E8] uppercase">
+          {isPaused ? 'Paused' : isComplete ? 'Victory' : 'Fallen'}
         </h2>
 
-        <div className="my-4 h-px w-16 bg-gradient-to-r from-transparent via-white/40 to-transparent" />
-
-        {/* Stage Complete Diamond Stars */}
+        {/* Stage Complete 3-Star Medallion Reveal */}
         {isComplete && (
-          <div className="mb-5 flex items-center gap-4">
+          <div className="mt-5 mb-2 flex items-center gap-5">
             {[
               { n: 1, label: 'Sanctum' },
               { n: 2, label: `${hud.shardGoal} Shards` },
@@ -53,13 +66,13 @@ export const RunSummary: React.FC<RunSummaryProps> = ({
               return (
                 <div key={item.n} className="flex flex-col items-center gap-2">
                   <span
-                    className={`inline-block h-3.5 w-3.5 rotate-45 border transition ${
+                    className={`inline-block h-4 w-4 rotate-45 border transition ${
                       earned
-                        ? 'border-amber-200 bg-amber-200 shadow-[0_0_16px_rgba(255,224,138,0.85)]'
-                        : 'border-white/25 bg-transparent'
+                        ? 'border-[#FFF6CE] bg-[#FFD369] shadow-[0_0_18px_rgba(255,211,105,0.95)]'
+                        : 'border-[#E6BD73]/30 bg-[#0A0C16]'
                     }`}
                   />
-                  <span className="text-[10px] uppercase tracking-[0.16em] text-[#FBF7F0]/60">
+                  <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#FBF4E4]/65">
                     {item.label}
                   </span>
                 </div>
@@ -68,47 +81,83 @@ export const RunSummary: React.FC<RunSummaryProps> = ({
           </div>
         )}
 
-        {/* Combat & Score Metrics Row */}
+        {/* Controls Reference Grid when Paused */}
+        {isPaused && (
+          <div className="my-5 grid w-full grid-cols-2 gap-2.5 rounded-xl border border-[#E6BD73]/22 bg-[#090B14]/75 p-4 text-left text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[#FBF4E4]/70">Move Left / Right</span>
+              <span className="flex gap-1">
+                <kbd className="aaa-keycap">A</kbd>
+                <kbd className="aaa-keycap">D</kbd>
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[#FBF4E4]/70">Jump / Double Jump</span>
+              <kbd className="aaa-keycap">SPACE</kbd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[#FBF4E4]/70">3-Hit Slash & Parry</span>
+              <kbd className="aaa-keycap">J / LMB</kbd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[#FBF4E4]/70">Shadow Dash</span>
+              <kbd className="aaa-keycap">SHIFT</kbd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[#FBF4E4]/70">Slide / Dive-Slam</span>
+              <kbd className="aaa-keycap">S</kbd>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[#FBF4E4]/70">Toggle HUD Hints</span>
+              <kbd className="aaa-keycap">H</kbd>
+            </div>
+          </div>
+        )}
+
+        {/* Combat Report Grid on Victory / Defeat */}
         {!isPaused && (
-          <div className="mb-7 grid grid-cols-3 gap-x-6 gap-y-4 text-xs sm:grid-cols-5">
+          <div className="my-6 grid w-full grid-cols-3 gap-3 rounded-xl border border-[#E6BD73]/24 bg-[#090B14]/78 p-4 sm:grid-cols-5">
             <div className="flex flex-col items-center">
-              <span className="text-[10px] uppercase tracking-[0.2em] text-[#FBF7F0]/55">Score</span>
-              <span className="mt-1 text-base font-medium tracking-[0.06em] text-[#FFE08A] tabular-nums">
+              <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#E6BD73]/75">Score</span>
+              <span className="mt-1 text-base font-bold text-[#FFE08A] tabular-nums">
                 {hud.score.toLocaleString()}
               </span>
             </div>
             <div className="flex flex-col items-center">
-              <span className="text-[10px] uppercase tracking-[0.2em] text-[#FBF7F0]/55">Kills</span>
-              <span className="mt-1 text-base font-light tabular-nums">{hud.kills}</span>
+              <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#E6BD73]/75">Slain</span>
+              <span className="mt-1 text-base font-semibold tabular-nums">{hud.kills}</span>
             </div>
             <div className="flex flex-col items-center">
-              <span className="text-[10px] uppercase tracking-[0.2em] text-[#FBF7F0]/55">Parries</span>
-              <span className="mt-1 text-base font-light tabular-nums">{hud.parries}</span>
+              <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#E6BD73]/75">Parries</span>
+              <span className="mt-1 text-base font-semibold tabular-nums">{hud.parries}</span>
             </div>
             <div className="flex flex-col items-center">
-              <span className="text-[10px] uppercase tracking-[0.2em] text-[#FBF7F0]/55">Max Combo</span>
-              <span className="mt-1 text-base font-light tabular-nums">×{hud.peakCombo}</span>
+              <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#E6BD73]/75">Rank</span>
+              <span className="font-display mt-0.5 text-xl font-bold italic text-[#FFE08A]">
+                {getPeakRank(hud.peakCombo)}
+              </span>
             </div>
             <div className="flex flex-col items-center">
-              <span className="text-[10px] uppercase tracking-[0.2em] text-[#FBF7F0]/55">
+              <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#E6BD73]/75">
                 {hud.mode === 'endless' && endlessBest > 0 ? 'Best' : 'Shards'}
               </span>
-              <span className="mt-1 text-base font-light tabular-nums">
-                {hud.mode === 'endless' && endlessBest > 0 ? `${endlessBest} m` : hud.shardsCollected}
+              <span className="mt-1 text-base font-semibold tabular-nums">
+                {hud.mode === 'endless' && endlessBest > 0 ? `${endlessBest}m` : hud.shardsCollected}
               </span>
             </div>
           </div>
         )}
 
-        {/* Action Buttons */}
+        {/* Action Buttons with Keyboard Shortcuts */}
         <div className="flex w-full flex-col gap-2.5">
           {isPaused && (
             <button
               type="button"
               onClick={onResume}
-              className="w-full rounded-full bg-[#FBF7F0] py-3 text-xs font-semibold uppercase tracking-[0.24em] text-[#181628] transition hover:bg-white cursor-pointer"
+              className="aaa-btn-primary flex w-full items-center justify-center gap-3 rounded-lg py-3 text-xs font-extrabold uppercase tracking-[0.22em] cursor-pointer"
             >
-              Resume
+              <span>Resume</span>
+              <span className="aaa-keycap-dark">ESC</span>
             </button>
           )}
 
@@ -116,38 +165,42 @@ export const RunSummary: React.FC<RunSummaryProps> = ({
             <button
               type="button"
               onClick={onNextStage}
-              className="w-full rounded-full bg-[#FBF7F0] py-3 text-xs font-semibold uppercase tracking-[0.24em] text-[#181628] transition hover:bg-white cursor-pointer"
+              className="aaa-btn-primary flex w-full items-center justify-center gap-3 rounded-lg py-3 text-xs font-extrabold uppercase tracking-[0.22em] cursor-pointer"
             >
-              Next · {nextStage.name}
+              <span>Next · {nextStage.name}</span>
+              <span className="aaa-keycap-dark">SPACE</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={onRestart}
-            className={`w-full rounded-full py-3 text-xs uppercase tracking-[0.24em] transition cursor-pointer ${
+            className={`flex w-full items-center justify-center gap-3 rounded-lg py-3 text-xs uppercase tracking-[0.22em] cursor-pointer ${
               isFallen || (isComplete && !nextStage)
-                ? 'bg-[#FBF7F0] font-semibold text-[#181628] hover:bg-white'
-                : 'glass-pill font-medium text-[#FBF7F0] hover:bg-white/15'
+                ? 'aaa-btn-primary font-extrabold'
+                : 'aaa-btn-secondary font-semibold'
             }`}
           >
-            {isFallen ? 'Try Again' : 'Replay'}
+            <span>{isFallen ? 'Try Again' : 'Restart Stage'}</span>
+            <span className={isFallen || (isComplete && !nextStage) ? 'aaa-keycap-dark' : 'aaa-keycap'}>
+              R
+            </span>
           </button>
 
           <div className="mt-1 flex items-center justify-center gap-3">
             <button
               type="button"
               onClick={onOpenWorlds}
-              className="glass-pill flex-1 rounded-full py-2.5 text-[11px] uppercase tracking-[0.2em] text-[#FBF7F0]/85 transition hover:bg-white/15 cursor-pointer"
+              className="aaa-btn-secondary flex-1 rounded-lg py-2.5 text-[11px] font-semibold uppercase tracking-[0.2em] cursor-pointer"
             >
-              Worlds
+              World Atlas
             </button>
             <button
               type="button"
               onClick={onReturnTitle}
-              className="glass-pill flex-1 rounded-full py-2.5 text-[11px] uppercase tracking-[0.2em] text-[#FBF7F0]/85 transition hover:bg-white/15 cursor-pointer"
+              className="aaa-btn-secondary flex-1 rounded-lg py-2.5 text-[11px] font-semibold uppercase tracking-[0.2em] cursor-pointer"
             >
-              Title
+              Title Screen
             </button>
           </div>
         </div>

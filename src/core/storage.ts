@@ -4,7 +4,6 @@ const STORAGE_KEY = 'stride_v10_save_v1';
 
 export function createDefaultSave(): SaveData {
   return {
-    dimension: '3d',
     muted: false,
     zenMode: false,
     lastWorldId: 'dunes',
@@ -25,7 +24,6 @@ export function loadSaveData(): SaveData {
     if (!raw) return createDefaultSave();
     const parsed = JSON.parse(raw) as Partial<SaveData>;
     return {
-      dimension: parsed.dimension === '2d' ? '2d' : '3d',
       muted: Boolean(parsed.muted),
       zenMode: Boolean(parsed.zenMode),
       lastWorldId:

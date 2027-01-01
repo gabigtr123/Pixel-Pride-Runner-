@@ -17,24 +17,30 @@ import {
 import type {
   HudSnapshot,
   InputState,
-  RenderDimension,
   RunState,
   SaveData,
   StageDefinition,
   WorldId,
 } from './core/types.ts';
-import { Minimalist2DRenderer } from './render/renderer2d.ts';
 import { Monument3DRenderer } from './render/renderer3d.ts';
 import { getViewportMetrics, worldToScreenX, worldToScreenY } from './render/camera.ts';
-import { GameHud, type ProjectedWhisper } from './ui/GameHud.tsx';
+import { GameHud, type ActiveControlHints, type ProjectedWhisper } from './ui/GameHud.tsx';
 import { RunSummary } from './ui/RunSummary.tsx';
 import { TitleOverlay } from './ui/TitleOverlay.tsx';
 import { WorldSelect } from './ui/WorldSelect.tsx';
 import { getNextStage, getStageById, getStagesForWorld } from './world/stages.ts';
 
+const EMPTY_KEYS: ActiveControlHints = {
+  left: false,
+  right: false,
+  jump: false,
+  slash: false,
+  dash: false,
+  slide: false,
+};
+
 export function App(): React.ReactElement {
   const [save, setSave] = useState<SaveData>(() => loadSaveData());
-  const [dimension, setDimension] = useState<RenderDimension>(() => loadSaveData().dimension);
   const [muted, setMuted] = useState<boolean>(() => loadSaveData().muted);
   const [previewWorldId, setPreviewWorldId] = useState<WorldId>(() => loadSaveData().lastWorldId);
   const [showWorlds, setShowWorlds] = useState<boolean>(false);
@@ -43,16 +49,14 @@ export function App(): React.ReactElement {
   const runRef = useRef<RunState>(createEndlessRun(save.lastWorldId, true));
   const [hud, setHud] = useState<HudSnapshot>(() => getHudSnapshot(runRef.current));
   const [whispers, setWhispers] = useState<ProjectedWhisper[]>([]);
-  const [showHint, setShowHint] = useState<boolean>(false);
+  const [showHint, setShowHint] = useState<boolean>(true);
+  const [damageFlash, setDamageFlash] = useState<boolean>(false);
+  const [activeKeys, setActiveKeys] = useState<ActiveControlHints>(EMPTY_KEYS);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const canvas2dRef = useRef<HTMLCanvasElement | null>(null);
   const canvas3dRef = useRef<HTMLCanvasElement | null>(null);
-  const renderer2dRef = useRef<Minimalist2DRenderer | null>(null);
   const renderer3dRef = useRef<Monument3DRenderer | null>(null);
   const soundRef = useRef<AmbientSoundscape | null>(null);
-  const dimensionRef = useRef<RenderDimension>(dimension);
-  dimensionRef.current = dimension;
 
   const inputRef = useRef<InputState>({
     jumpHeld: false,
@@ -64,38 +68,55 @@ export function App(): React.ReactElement {
   });
   const leftHeldRef = useRef<boolean>(false);
   const rightHeldRef = useRef<boolean>(false);
+  const prevShieldPipsRef = useRef<number>(3);
+  const prevPadButtonsRef = useRef<{ jump: boolean; slash: boolean; dash: boolean; pause: boolean }>({
+    jump: false,
+    slash: false,
+    dash: false,
+    pause: false,
+  });
 
-  // Track completion/fall recording once per run
   const recordedOutcomeRef = useRef<boolean>(false);
 
-  // Initialize renderers & ambient audio once on mount
+  const clearHeldInputs = useCallback((): void => {
+    leftHeldRef.current = false;
+    rightHeldRef.current = false;
+    inputRef.current.moveX = 0;
+    inputRef.current.jumpHeld = false;
+    inputRef.current.diveHeld = false;
+    setActiveKeys(EMPTY_KEYS);
+  }, []);
+
+  const syncMoveX = useCallback((): void => {
+    const l = leftHeldRef.current;
+    const r = rightHeldRef.current;
+    inputRef.current.moveX = (r ? 1 : 0) - (l ? 1 : 0);
+    setActiveKeys((prev) => (prev.left === l && prev.right === r ? prev : { ...prev, left: l, right: r }));
+  }, []);
+
+  // Initialize dedicated 2.5D WebGL renderer & ambient audio once on mount
   useEffect(() => {
     soundRef.current = new AmbientSoundscape(muted);
 
-    if (canvas2dRef.current) {
-      renderer2dRef.current = new Minimalist2DRenderer(canvas2dRef.current);
-    }
     if (canvas3dRef.current) {
       try {
         renderer3dRef.current = new Monument3DRenderer(canvas3dRef.current);
       } catch (err) {
-        console.warn('[STRIDE 3D fallback]', err);
+        console.warn('[STRIDE 2.5D WebGL unavailable]', err);
         setWebglAvailable(false);
-        setDimension('2d');
       }
     }
 
     const handleResize = (): void => {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      renderer2dRef.current?.resize(w, h);
-      renderer3dRef.current?.resize(w, h);
+      renderer3dRef.current?.resize(window.innerWidth, window.innerHeight);
     };
     handleResize();
     window.addEventListener('resize', handleResize);
+    window.addEventListener('blur', clearHeldInputs);
 
     return () => {
       window.removeEventListener('resize', handleResize);
+      window.removeEventListener('blur', clearHeldInputs);
       renderer3dRef.current?.dispose();
       soundRef.current?.dispose();
     };
@@ -118,15 +139,18 @@ export function App(): React.ReactElement {
 
   const startStage = useCallback(
     (stage: StageDefinition) => {
+      clearHeldInputs();
       focusViewport();
       soundRef.current?.unlock();
       soundRef.current?.setWorld(stage.worldId);
       const savedGhost = save.ghosts[stage.id] ?? null;
       runRef.current = createStageRun(stage, savedGhost);
+      prevShieldPipsRef.current = runRef.current.runner.shieldPips;
       recordedOutcomeRef.current = false;
       setPreviewWorldId(stage.worldId);
       setShowWorlds(false);
-      setShowHint(stage.id === 'dunes-1');
+      setShowHint(true);
+      setDamageFlash(false);
       setHud(getHudSnapshot(runRef.current));
       syncSave((prev) => ({
         ...prev,
@@ -134,25 +158,29 @@ export function App(): React.ReactElement {
         lastStageId: stage.id,
       }));
     },
-    [focusViewport, save.ghosts, syncSave]
+    [clearHeldInputs, focusViewport, save.ghosts, syncSave]
   );
 
   const startEndless = useCallback(
     (zenMode = false) => {
+      clearHeldInputs();
       focusViewport();
       soundRef.current?.unlock();
       soundRef.current?.setWorld(previewWorldId);
       runRef.current = createEndlessRun(previewWorldId, false, zenMode);
+      prevShieldPipsRef.current = runRef.current.runner.shieldPips;
       recordedOutcomeRef.current = false;
       setShowWorlds(false);
-      setShowHint(false);
+      setShowHint(true);
+      setDamageFlash(false);
       setHud(getHudSnapshot(runRef.current));
       syncSave((prev) => ({ ...prev, zenMode }));
     },
-    [focusViewport, previewWorldId, syncSave]
+    [clearHeldInputs, focusViewport, previewWorldId, syncSave]
   );
 
   const returnToTitle = useCallback(() => {
+    clearHeldInputs();
     focusViewport();
     const wId = runRef.current.worldId;
     runRef.current = createEndlessRun(wId, true);
@@ -160,8 +188,9 @@ export function App(): React.ReactElement {
     setPreviewWorldId(wId);
     setShowWorlds(false);
     setShowHint(false);
+    setDamageFlash(false);
     setHud(getHudSnapshot(runRef.current));
-  }, [focusViewport]);
+  }, [clearHeldInputs, focusViewport]);
 
   const handlePreviewWorld = useCallback((worldId: WorldId) => {
     setPreviewWorldId(worldId);
@@ -170,16 +199,6 @@ export function App(): React.ReactElement {
       runRef.current = createEndlessRun(worldId, true);
     }
   }, []);
-
-  const handleToggleDimension = useCallback(() => {
-    focusViewport();
-    if (!webglAvailable) return;
-    setDimension((prev) => {
-      const next: RenderDimension = prev === '3d' ? '2d' : '3d';
-      syncSave((s) => ({ ...s, dimension: next }));
-      return next;
-    });
-  }, [focusViewport, syncSave, webglAvailable]);
 
   const handleToggleMute = useCallback(() => {
     focusViewport();
@@ -202,6 +221,7 @@ export function App(): React.ReactElement {
   }, [focusViewport, startEndless, startStage]);
 
   const handlePauseToggle = useCallback(() => {
+    clearHeldInputs();
     focusViewport();
     const cur = runRef.current;
     if (cur.phase === 'playing') {
@@ -211,12 +231,18 @@ export function App(): React.ReactElement {
       cur.phase = 'playing';
       setHud(getHudSnapshot(cur));
     }
-  }, [focusViewport]);
+  }, [clearHeldInputs, focusViewport]);
 
-  // Keyboard Controls
+  const nextStage = hud.stageId ? getNextStage(hud.stageId) : null;
+  const continueStage = getStageById(save.lastStageId);
+  const titlePlayStage =
+    continueStage.worldId === previewWorldId
+      ? continueStage
+      : getStagesForWorld(previewWorldId)[0];
+
+  // Keyboard Controls (Full Direct Action-Platformer + Menu Shortcuts)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.repeat) return;
       const code = e.code;
 
       if (
@@ -228,6 +254,7 @@ export function App(): React.ReactElement {
         e.key === 'p' ||
         e.key === 'P'
       ) {
+        if (e.repeat) return;
         e.preventDefault();
         e.stopPropagation();
         if (showWorlds) {
@@ -238,12 +265,28 @@ export function App(): React.ReactElement {
         return;
       }
 
-      if (code === 'KeyV') {
-        handleToggleDimension();
+      if (e.repeat) return;
+
+      if (code === 'KeyH' || e.key === '?') {
+        setShowHint((prev) => !prev);
         return;
       }
 
       const cur = runRef.current;
+
+      // Instant Enter/Space start right from Title Screen
+      if (cur.phase === 'title' && !showWorlds && (code === 'Enter' || code === 'Space')) {
+        e.preventDefault();
+        startStage(titlePlayStage);
+        return;
+      }
+
+      if (cur.phase === 'paused' && code === 'KeyR') {
+        e.preventDefault();
+        handleRestart();
+        return;
+      }
+
       if (cur.phase === 'fallen' && (code === 'Space' || code === 'Enter' || code === 'KeyR')) {
         e.preventDefault();
         handleRestart();
@@ -264,21 +307,26 @@ export function App(): React.ReactElement {
         soundRef.current?.unlock();
         inputRef.current.jumpHeld = true;
         inputRef.current.jumpPressed = true;
+        setActiveKeys((prev) => ({ ...prev, jump: true }));
       } else if (code === 'ArrowDown' || code === 'KeyS') {
         e.preventDefault();
         inputRef.current.diveHeld = true;
+        setActiveKeys((prev) => ({ ...prev, slide: true }));
       } else if (code === 'KeyA' || code === 'ArrowLeft') {
         e.preventDefault();
+        soundRef.current?.unlock();
         leftHeldRef.current = true;
-        inputRef.current.moveX = (rightHeldRef.current ? 1 : 0) - 1;
+        syncMoveX();
       } else if (code === 'KeyD' || code === 'ArrowRight') {
         e.preventDefault();
+        soundRef.current?.unlock();
         rightHeldRef.current = true;
-        inputRef.current.moveX = 1 - (leftHeldRef.current ? 1 : 0);
+        syncMoveX();
       } else if (code === 'KeyJ' || code === 'KeyZ' || code === 'KeyF') {
         e.preventDefault();
         soundRef.current?.unlock();
         inputRef.current.slashPressed = true;
+        setActiveKeys((prev) => ({ ...prev, slash: true }));
       } else if (
         code === 'ShiftLeft' ||
         code === 'ShiftRight' ||
@@ -288,6 +336,7 @@ export function App(): React.ReactElement {
         e.preventDefault();
         soundRef.current?.unlock();
         inputRef.current.dashPressed = true;
+        setActiveKeys((prev) => ({ ...prev, dash: true }));
       } else if (code === 'KeyR') {
         handleRestart();
       }
@@ -297,14 +346,25 @@ export function App(): React.ReactElement {
       const code = e.code;
       if (code === 'Space' || code === 'ArrowUp' || code === 'KeyW') {
         inputRef.current.jumpHeld = false;
+        setActiveKeys((prev) => ({ ...prev, jump: false }));
       } else if (code === 'ArrowDown' || code === 'KeyS') {
         inputRef.current.diveHeld = false;
+        setActiveKeys((prev) => ({ ...prev, slide: false }));
       } else if (code === 'KeyA' || code === 'ArrowLeft') {
         leftHeldRef.current = false;
-        inputRef.current.moveX = rightHeldRef.current ? 1 : 0;
+        syncMoveX();
       } else if (code === 'KeyD' || code === 'ArrowRight') {
         rightHeldRef.current = false;
-        inputRef.current.moveX = leftHeldRef.current ? -1 : 0;
+        syncMoveX();
+      } else if (code === 'KeyJ' || code === 'KeyZ' || code === 'KeyF') {
+        setActiveKeys((prev) => ({ ...prev, slash: false }));
+      } else if (
+        code === 'ShiftLeft' ||
+        code === 'ShiftRight' ||
+        code === 'KeyK' ||
+        code === 'KeyX'
+      ) {
+        setActiveKeys((prev) => ({ ...prev, dash: false }));
       }
     };
 
@@ -314,14 +374,15 @@ export function App(): React.ReactElement {
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp, true);
     };
-  }, [handlePauseToggle, handleRestart, handleToggleDimension, showWorlds, startStage]);
+  }, [handlePauseToggle, handleRestart, showWorlds, startStage, syncMoveX, titlePlayStage]);
 
-  // Fixed-Step 120Hz Simulation + 60–120fps Render Loop
+  // Fixed-Step 120Hz Simulation + Gamepad Polling + 60-120fps Render Loop
   useEffect(() => {
     let rafId = 0;
     let lastTs = performance.now();
     let acc = 0;
     let hudTimer = 0;
+    let flashTimeout = 0;
 
     const frame = (ts: number): void => {
       const elapsed = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
@@ -330,16 +391,66 @@ export function App(): React.ReactElement {
 
       const state = runRef.current;
 
+      // Optional Gamepad API Support (Stick/D-pad Move, A Jump, X/RB Slash, B/RT Dash, Start Pause)
+      if (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') {
+        const pads = navigator.getGamepads();
+        const pad = pads?.[0];
+        if (pad) {
+          const ax = pad.axes[0] ?? 0;
+          const padLeft = ax < -0.28 || Boolean(pad.buttons[14]?.pressed);
+          const padRight = ax > 0.28 || Boolean(pad.buttons[15]?.pressed);
+          const padJump = Boolean(pad.buttons[0]?.pressed);
+          const padSlash = Boolean(pad.buttons[2]?.pressed || pad.buttons[5]?.pressed);
+          const padDash = Boolean(pad.buttons[1]?.pressed || pad.buttons[7]?.pressed);
+          const padSlide = Boolean(pad.buttons[13]?.pressed || (pad.axes[1] ?? 0) > 0.5);
+          const padPause = Boolean(pad.buttons[9]?.pressed);
+
+          if (padPause && !prevPadButtonsRef.current.pause) {
+            handlePauseToggle();
+          }
+          if (state.phase === 'playing') {
+            if (padLeft || padRight || (!leftHeldRef.current && !rightHeldRef.current)) {
+              inputRef.current.moveX = (padRight ? 1 : 0) - (padLeft ? 1 : 0);
+            }
+            if (padJump && !prevPadButtonsRef.current.jump) {
+              inputRef.current.jumpPressed = true;
+            }
+            if (padJump || prevPadButtonsRef.current.jump) {
+              inputRef.current.jumpHeld = padJump;
+            }
+            if (padSlash && !prevPadButtonsRef.current.slash) {
+              inputRef.current.slashPressed = true;
+            }
+            if (padDash && !prevPadButtonsRef.current.dash) {
+              inputRef.current.dashPressed = true;
+            }
+            if (padSlide) inputRef.current.diveHeld = true;
+          }
+          prevPadButtonsRef.current = {
+            jump: padJump,
+            slash: padSlash,
+            dash: padDash,
+            pause: padPause,
+          };
+        }
+      }
+
       while (acc >= FIXED_DT) {
         stepRun(state, inputRef.current, FIXED_DT);
-        // Edge-triggered presses consume on the first fixed substep
         inputRef.current.jumpPressed = false;
         inputRef.current.dashPressed = false;
         inputRef.current.slashPressed = false;
         acc -= FIXED_DT;
       }
 
-      // Process soundscape events & 124 BPM dynamic groove
+      // Trigger crimson damage vignette pulse whenever shield pips drop
+      if (state.phase === 'playing' && state.runner.shieldPips < prevShieldPipsRef.current) {
+        setDamageFlash(true);
+        window.clearTimeout(flashTimeout);
+        flashTimeout = window.setTimeout(() => setDamageFlash(false), 320);
+      }
+      prevShieldPipsRef.current = state.runner.shieldPips;
+
       if (soundRef.current) {
         soundRef.current.setPlaying(state.phase === 'playing' && !state.isTitleDemo);
         soundRef.current.setFlow(state.flow, state.overdrive);
@@ -348,9 +459,9 @@ export function App(): React.ReactElement {
         state.events.length = 0;
       }
 
-      // Record Stage Complete / Endless Best once when run ends
       if (!recordedOutcomeRef.current && (state.phase === 'complete' || state.phase === 'fallen')) {
         recordedOutcomeRef.current = true;
+        clearHeldInputs();
         if (state.phase === 'complete' && state.stageId) {
           const stars = computeStarsEarned(state);
           setSave((prev) =>
@@ -369,14 +480,8 @@ export function App(): React.ReactElement {
         setHud(getHudSnapshot(state));
       }
 
-      // Render active dimension (exact 1:1 camera & world state!)
-      if (dimensionRef.current === '3d' && renderer3dRef.current) {
-        renderer3dRef.current.render(state);
-      } else if (renderer2dRef.current) {
-        renderer2dRef.current.render(state);
-      }
+      renderer3dRef.current?.render(state);
 
-      // Throttle React HUD & Calligraphic Whispers sync to ~18Hz while playing
       hudTimer += elapsed;
       if (hudTimer >= 0.055) {
         hudTimer = 0;
@@ -401,7 +506,6 @@ export function App(): React.ReactElement {
               age: w.maxLife - w.life,
             });
           }
-          // Keep at most the 2 freshest whispers and stagger vertically so callouts never overlap
           rawWhispers.sort((a, b) => a.age - b.age);
           const nextWhispers: ProjectedWhisper[] = [];
           for (let i = 0; i < Math.min(2, rawWhispers.length); i++) {
@@ -418,9 +522,6 @@ export function App(): React.ReactElement {
             });
           }
           setWhispers(nextWhispers);
-          if (state.time > 4.8) {
-            setShowHint(false);
-          }
         }
       }
 
@@ -428,10 +529,13 @@ export function App(): React.ReactElement {
     };
 
     rafId = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(rafId);
-  }, []);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(flashTimeout);
+    };
+  }, [clearHeldInputs, handlePauseToggle]);
 
-  // Mouse Left-Click = Sunblade Slash & Parry, Right-Click = Shadow Dash; Touch Tap = Jump/Glide
+  // Desktop Mouse Left-Click = Sunblade Slash & Parry, Right-Click = Shadow Dash
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
     if (runRef.current.phase !== 'playing') return;
     if ((e.target as HTMLElement).closest('button')) return;
@@ -442,15 +546,6 @@ export function App(): React.ReactElement {
       } else if (e.button === 0) {
         inputRef.current.slashPressed = true;
       }
-      return;
-    }
-    inputRef.current.jumpHeld = true;
-    inputRef.current.jumpPressed = true;
-  };
-
-  const handleStagePointerUp = (e: React.PointerEvent<HTMLDivElement>): void => {
-    if (e.pointerType !== 'mouse') {
-      inputRef.current.jumpHeld = false;
     }
   };
 
@@ -460,43 +555,38 @@ export function App(): React.ReactElement {
     }
   };
 
-  const nextStage = hud.stageId ? getNextStage(hud.stageId) : null;
-  const continueStage = getStageById(save.lastStageId);
-  const titlePlayStage =
-    continueStage.worldId === previewWorldId
-      ? continueStage
-      : getStagesForWorld(previewWorldId)[0];
-
   return (
     <div
       ref={rootRef}
       tabIndex={-1}
-      className="relative h-full w-full overflow-hidden bg-[#141322] outline-none"
+      className="relative h-full w-full overflow-hidden bg-[#0A0C16] outline-none"
       onPointerDown={handleStagePointerDown}
-      onPointerUp={handleStagePointerUp}
-      onPointerCancel={handleStagePointerUp}
       onContextMenu={handleContextMenu}
     >
-      {/* Unified Dual-Dimension Viewport (Exact 1:1 World & Camera Framing) */}
-      <canvas
-        ref={canvas2dRef}
-        id="stride-canvas-2d"
-        className={`fixed inset-0 h-full w-full transition-opacity duration-300 ${
-          dimension === '2d' ? 'opacity-100' : 'pointer-events-none opacity-0'
-        }`}
-      />
+      {/* Dedicated 2.5D WebGL Viewport */}
       <canvas
         ref={canvas3dRef}
         id="stride-canvas-3d"
-        className={`fixed inset-0 h-full w-full transition-opacity duration-300 ${
-          dimension === '3d' ? 'opacity-100' : 'pointer-events-none opacity-0'
-        }`}
+        className="fixed inset-0 h-full w-full"
       />
 
-      {/* Full-Bleed Live-World Title Screen */}
+      {!webglAvailable && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#060812]/92 p-6 text-center text-[#FBF4E4]">
+          <div className="aaa-panel max-w-md rounded-2xl p-8">
+            <h1 className="font-display text-2xl font-semibold tracking-[0.14em] text-[#FFE08A] uppercase">
+              WebGL Required
+            </h1>
+            <p className="mt-3 text-sm leading-relaxed text-[#FBF4E4]/75">
+              STRIDE is a dedicated 2.5D WebGL action-platformer. Please enable hardware acceleration
+              or open the game in a WebGL-capable browser.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Full-Bleed Live-World AAA Title Screen */}
       {hud.phase === 'title' && !showWorlds && (
         <TitleOverlay
-          dimension={dimension}
           muted={muted}
           previewWorldId={previewWorldId}
           save={save}
@@ -504,22 +594,48 @@ export function App(): React.ReactElement {
           onOpenWorlds={() => setShowWorlds(true)}
           onStartEndless={() => startEndless(false)}
           onSelectPreviewWorld={handlePreviewWorld}
-          onToggleDimension={handleToggleDimension}
           onToggleMute={handleToggleMute}
         />
       )}
 
-      {/* Whisper-Quiet In-Run HUD */}
+      {/* AAA Diegetic-Inspired Combat HUD */}
       {hud.phase === 'playing' && !showWorlds && (
         <GameHud
           hud={hud}
           whispers={whispers}
-          dimension={dimension}
           muted={muted}
           showHint={showHint}
-          onToggleDimension={handleToggleDimension}
+          damageFlash={damageFlash}
+          activeKeys={activeKeys}
           onToggleMute={handleToggleMute}
+          onToggleHint={() => setShowHint((prev) => !prev)}
           onPause={handlePauseToggle}
+          onTouchMoveLeftStart={() => {
+            soundRef.current?.unlock();
+            leftHeldRef.current = true;
+            syncMoveX();
+          }}
+          onTouchMoveLeftEnd={() => {
+            leftHeldRef.current = false;
+            syncMoveX();
+          }}
+          onTouchMoveRightStart={() => {
+            soundRef.current?.unlock();
+            rightHeldRef.current = true;
+            syncMoveX();
+          }}
+          onTouchMoveRightEnd={() => {
+            rightHeldRef.current = false;
+            syncMoveX();
+          }}
+          onTouchJumpStart={() => {
+            soundRef.current?.unlock();
+            inputRef.current.jumpHeld = true;
+            inputRef.current.jumpPressed = true;
+          }}
+          onTouchJumpEnd={() => {
+            inputRef.current.jumpHeld = false;
+          }}
           onTouchDash={() => {
             soundRef.current?.unlock();
             inputRef.current.dashPressed = true;
@@ -537,7 +653,7 @@ export function App(): React.ReactElement {
         />
       )}
 
-      {/* Pause / Stage Complete / Gentle Retry Overlay */}
+      {/* Pause / Victory / Defeat AAA Modal */}
       {!showWorlds && (hud.phase === 'paused' || hud.phase === 'complete' || hud.phase === 'fallen') && (
         <RunSummary
           hud={hud}
@@ -551,7 +667,7 @@ export function App(): React.ReactElement {
         />
       )}
 
-      {/* 3-World / 9-Stage Journey Atlas */}
+      {/* 3-Realm / 9-Stage Illustrated World Atlas */}
       {showWorlds && (
         <WorldSelect
           save={save}

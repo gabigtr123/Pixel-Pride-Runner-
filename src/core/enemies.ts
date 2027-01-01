@@ -86,8 +86,8 @@ export function spawnEnergyOrb(
   orb.radius = 0.42;
   orb.parried = false;
   orb.ownerEnemyId = ownerEnemyId;
-  orb.life = 3.2;
-  orb.maxLife = 3.2;
+  orb.life = 3.4;
+  orb.maxLife = 3.4;
   orb.color = color;
 }
 
@@ -121,13 +121,13 @@ function killEnemy(
   e.alive = false;
   e.hitAnim = 0.01;
   state.kills++;
-  state.hitstopTimer = Math.max(state.hitstopTimer, 0.045);
-  state.camera.shake = Math.max(state.camera.shake, 0.32);
-  state.camera.warp = Math.max(state.camera.warp, 0.56);
-  state.lightPulse = Math.max(state.lightPulse, 0.42);
+  state.hitstopTimer = Math.max(state.hitstopTimer, 0.048);
+  state.camera.shake = Math.max(state.camera.shake, 0.34);
+  state.camera.warp = Math.max(state.camera.warp, 0.52);
+  state.lightPulse = Math.max(state.lightPulse, 0.45);
   state.events.push({ type: 'enemyKill' });
 
-  // Combat resets dash & double-jump for exhilarating aerial combo chains!
+  // Combat resets dash & double-jump for fluid aerial chains!
   r.dashCooldown = 0;
   r.jumpsUsed = Math.min(r.jumpsUsed, 1);
   if (bounceHero && !r.grounded) {
@@ -140,7 +140,8 @@ function killEnemy(
 
   const cx = e.x;
   const cy = e.y + e.height * 0.5;
-  spawnSlashArc(state, cx, cy, slashKind === 'slam' ? 0 : -0.35, slashKind === 'slam' ? 2.6 : 2.1, slashKind, palette.accentGlow);
+  const slashAng = slashKind === 'slam' ? 0 : r.facing > 0 ? -0.35 : Math.PI + 0.35;
+  spawnSlashArc(state, cx, cy, slashAng, slashKind === 'slam' ? 2.6 : 2.15, slashKind, palette.accentGlow);
   cb.registerTrick(state, label, 0.22, pts);
 
   cb.spawnParticle(state, cx, cy, 0, 0, 0.72, 0.42, palette.accentGlow, 'ring');
@@ -151,7 +152,7 @@ function killEnemy(
       state,
       cx,
       cy,
-      Math.cos(a) * spd + r.vx * 0.2,
+      Math.cos(a) * spd + r.vx * 0.18,
       Math.sin(a) * spd + 1.5,
       k % 2 === 0 ? 0.20 : 0.16,
       0.50 + Math.random() * 0.22,
@@ -183,7 +184,6 @@ export function updateEnemiesAndOrbs(
   palette: WorldPalette,
   cb: EnemyCallbacks
 ): boolean {
-  // Tick active slash/parry/slam VFX arcs
   for (let i = 0; i < state.slashes.length; i++) {
     const sl = state.slashes[i];
     if (!sl.active) continue;
@@ -192,9 +192,10 @@ export function updateEnemiesAndOrbs(
   }
 
   const r = state.runner;
+  const facing = r.facing || 1;
   const heroSlashing = r.slashTimer > 0 || r.dashing || state.overdrive;
 
-  // 1. Update Enemies
+  // 1. Update Enemies (bidirectional tracking!)
   for (let i = 0; i < state.enemies.length; i++) {
     const e = state.enemies[i];
     if (!e.alive) {
@@ -204,8 +205,8 @@ export function updateEnemiesAndOrbs(
 
     if (e.kind === 'drone') {
       e.y = e.baseY + Math.sin(state.time * 3.0 + e.phase) * 0.45;
-      const dx = e.x - r.x;
-      e.telegraphTimer = dx > 0 && dx < 14 ? Math.max(0, 1 - dx / 14) : 0;
+      const dist = Math.abs(e.x - r.x);
+      e.telegraphTimer = dist < 14 ? Math.max(0, 1 - dist / 14) : 0;
     } else if (e.kind === 'scarab') {
       e.x += e.vx * dt;
       if (e.x > e.baseX + e.patrolRange) {
@@ -219,15 +220,16 @@ export function updateEnemiesAndOrbs(
       if (g.solid) e.y = g.y;
     } else if (e.kind === 'golem') {
       e.y = e.baseY + Math.sin(state.time * 2.2 + e.phase) * 0.34;
-      const dx = e.x - r.x;
-      if (!state.isTitleDemo && dx > 7.5 && dx < 28.0) {
+      const dist = Math.abs(e.x - r.x);
+      if (!state.isTitleDemo && dist > 4.5 && dist < 26.0) {
         e.fireCooldown -= dt;
         e.telegraphTimer = e.fireCooldown <= 0.55 ? 1 - Math.max(0, e.fireCooldown) / 0.55 : 0;
         if (e.fireCooldown <= 0) {
-          e.fireCooldown = 2.3;
+          e.fireCooldown = 2.4;
           e.telegraphTimer = 0;
           state.events.push({ type: 'orbFire' });
-          spawnEnergyOrb(state, e.x - 1.15, e.y + 1.15, -11.5, 0, e.id, palette.hazardGlow);
+          const dirToHero = r.x >= e.x ? 1 : -1;
+          spawnEnergyOrb(state, e.x + dirToHero * 1.15, e.y + 1.15, dirToHero * 11.5, 0, e.id, palette.hazardGlow);
         }
       } else {
         e.telegraphTimer = 0;
@@ -235,7 +237,11 @@ export function updateEnemiesAndOrbs(
     }
   }
 
-  // 2. Update Energy Orbs (Parry window & Deflect Kill!)
+  // Bidirectional slash reach in front of hero
+  const slashMinX = facing > 0 ? r.x - 0.75 : r.x - 3.45;
+  const slashMaxX = facing > 0 ? r.x + 3.45 : r.x + 0.75;
+
+  // 2. Update Energy Orbs (Bidirectional Parry & Deflect Kill!)
   for (let i = 0; i < state.orbs.length; i++) {
     const orb = state.orbs[i];
     if (!orb.active) continue;
@@ -255,7 +261,7 @@ export function updateEnemiesAndOrbs(
         if (!e.alive) continue;
         const dx = orb.x - e.x;
         const dy = orb.y - (e.y + e.height * 0.5);
-        if (dx * dx + dy * dy <= 2.15 * 2.15) {
+        if (dx * dx + dy * dy <= 2.2 * 2.2) {
           orb.active = false;
           killEnemy(state, e, palette, cb, 'DEFLECT KILL', 500, 'parry', false);
           break;
@@ -264,21 +270,23 @@ export function updateEnemiesAndOrbs(
       continue;
     }
 
-    // Incoming enemy orb vs. Hero Parry Window
+    // Incoming enemy orb vs. Hero Parry Window (left OR right!)
     if (
       heroSlashing &&
-      orb.x >= r.x - 0.8 &&
-      orb.x <= r.x + 3.4 &&
-      Math.abs(orb.y - (r.y + 1.0)) <= 1.75
+      orb.x >= slashMinX &&
+      orb.x <= slashMaxX &&
+      Math.abs(orb.y - (r.y + 1.0)) <= 1.8
     ) {
       orb.parried = true;
-      orb.vx = 36.0;
+      // Reflect straight back toward shooter or in facing direction
+      const deflectDir = orb.vx !== 0 ? -Math.sign(orb.vx) : facing;
+      orb.vx = deflectDir * 36.0;
       orb.vy = 0;
       orb.life = 2.0;
       orb.maxLife = 2.0;
       orb.color = palette.accentGlow;
       state.hitstopTimer = 0.055;
-      state.camera.shake = Math.max(state.camera.shake, 0.35);
+      state.camera.shake = Math.max(state.camera.shake, 0.36);
       state.camera.warp = Math.max(state.camera.warp, 0.72);
       state.lightPulse = 0.65;
       state.parries++;
@@ -317,20 +325,19 @@ export function updateEnemiesAndOrbs(
     }
   }
 
-  // 3. Hero vs. Enemies (Blade Slash, Stomp/Dive-Slam, Body Damage)
+  // 3. Hero vs. Enemies (Bidirectional Blade Slash, Aerial Stomp/Dive-Slam, Body Damage)
   if (state.isTitleDemo) return false;
 
   for (let i = 0; i < state.enemies.length; i++) {
     const e = state.enemies[i];
     if (!e.alive) continue;
 
-    // Blade Dash-Strike / Overdrive Slash hitbox
     if (
       heroSlashing &&
-      e.x >= r.x - 0.6 &&
-      e.x <= r.x + 3.2 &&
+      e.x >= slashMinX &&
+      e.x <= slashMaxX &&
       e.y + e.height >= r.y - 0.25 &&
-      e.y <= r.y + 2.45
+      e.y <= r.y + 2.5
     ) {
       const label =
         e.kind === 'golem'
@@ -342,7 +349,6 @@ export function updateEnemiesAndOrbs(
       continue;
     }
 
-    // Aerial Stomp / Dive-Slam hitbox
     if (
       !r.grounded &&
       (r.diving || r.vy < -1.5) &&
@@ -355,7 +361,6 @@ export function updateEnemiesAndOrbs(
       continue;
     }
 
-    // Body hazard collision
     const eLeft = e.x - e.width * 0.42;
     const eRight = e.x + e.width * 0.42;
     const hLeft = r.x - 0.28;
