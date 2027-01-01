@@ -5,13 +5,13 @@ import type { CameraState, RunnerState } from '../core/types.ts';
  * Hero reads ~35% larger on screen so every stride, cloak billow, backflip,
  * crystal shatter, and steep downhill dive feels immediate and exhilarating.
  */
-export const BASE_VIEW_HEIGHT = 11.6;
-export const MAX_VIEW_HEIGHT = 17.5;
+export const BASE_VIEW_HEIGHT = 12.6;
+export const MAX_VIEW_HEIGHT = 17.8;
 
 export function createCamera(startX: number, startY: number): CameraState {
   return {
-    x: startX + 5.2,
-    y: startY + 2.2,
+    x: startX + 4.8,
+    y: startY + 1.85,
     viewHeight: BASE_VIEW_HEIGHT,
     shake: 0,
     warp: 0,
@@ -26,42 +26,41 @@ export function updateCamera(
   groundReferenceY: number,
   dt: number
 ): void {
-  const speedRatio = Math.max(0, Math.min(1, (runner.vx - 16) / 16));
+  const speedRatio = Math.max(0, Math.min(1, (runner.vx - 13) / 16));
   const altitudeAboveGround = Math.max(0, runner.y - groundReferenceY);
 
   const targetViewHeight = Math.min(
     MAX_VIEW_HEIGHT,
     BASE_VIEW_HEIGHT +
-      speedRatio * 2.4 +
-      flow * 1.1 +
-      cam.warp * 1.7 +
-      Math.min(3.6, altitudeAboveGround * 0.42)
+      speedRatio * 2.1 +
+      flow * 0.9 +
+      cam.warp * 1.4 +
+      Math.min(3.2, altitudeAboveGround * 0.36)
   );
 
-  const lookAheadX = targetViewHeight * 0.42 + speedRatio * 2.1 + cam.warp * 1.4;
+  const lookAheadX = targetViewHeight * 0.36 + speedRatio * 1.5 + cam.warp * 1.1;
   const targetX = runner.x + lookAheadX;
-  const targetY = runner.y + 1.85 + Math.min(2.4, altitudeAboveGround * 0.16);
+  const targetY = runner.y + 1.48 + Math.min(2.1, altitudeAboveGround * 0.14);
 
-  // Subtle heroic camera roll on steep downhill carves, grinds & dives
   const targetRoll = runner.grinding
-    ? -0.025
+    ? -0.020
     : runner.grounded
-      ? Math.max(-0.04, Math.min(0.04, runner.groundSlope * 0.08))
+      ? Math.max(-0.032, Math.min(0.032, runner.groundSlope * 0.06))
       : runner.dashing
-        ? -0.028
+        ? -0.022
         : 0;
 
-  const lerpX = 1 - Math.exp(-10.5 * dt);
-  const lerpY = 1 - Math.exp(-6.2 * dt);
-  const lerpZoom = 1 - Math.exp(-3.6 * dt);
-  const lerpRoll = 1 - Math.exp(-5.0 * dt);
+  const lerpX = 1 - Math.exp(-11.0 * dt);
+  const lerpY = 1 - Math.exp(-6.8 * dt);
+  const lerpZoom = 1 - Math.exp(-3.8 * dt);
+  const lerpRoll = 1 - Math.exp(-5.2 * dt);
 
   cam.x += (targetX - cam.x) * lerpX;
   cam.y += (targetY - cam.y) * lerpY;
   cam.viewHeight += (targetViewHeight - cam.viewHeight) * lerpZoom;
   cam.roll += (targetRoll - cam.roll) * lerpRoll;
-  cam.shake = Math.max(0, cam.shake - dt * 3.0);
-  cam.warp = Math.max(0, cam.warp - dt * 1.9);
+  cam.shake = Math.max(0, cam.shake - dt * 3.2);
+  cam.warp = Math.max(0, cam.warp - dt * 2.0);
 }
 
 export interface ViewportMetrics {

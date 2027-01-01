@@ -270,13 +270,14 @@ function buildCrestTextures(worldId: WorldId, seed: number): {
   const [albedoC, aCtx] = makeCanvas(S);
   const [bumpC, bCtx] = makeCanvas(S);
 
-  const baseCrest = worldId === 'observatory' ? hexShift(p.terrainCrest, -0.18) : hexShift(p.terrainCrest, -0.06);
-  aCtx.fillStyle = baseCrest;
+  const baseDelta = worldId === 'observatory' ? -0.18 : -0.05;
+  const baseCrest = hexShift(p.terrainCrest, baseDelta);
+  aCtx.fillStyle = hexShift(p.archShade, -0.04);
   aCtx.fillRect(0, 0, S, S);
-  bCtx.fillStyle = '#8C8C8C';
+  bCtx.fillStyle = '#707070';
   bCtx.fillRect(0, 0, S, S);
 
-  // Soft weathered flagstones
+  // Warm sunlit weathered flagstones matching the carved viaduct cornice
   const cols = 4;
   const rows = 4;
   const cw = S / cols;
@@ -284,16 +285,17 @@ function buildCrestTextures(worldId: WorldId, seed: number): {
   for (let r = 0; r < rows; r++) {
     const off = r % 2 === 1 ? cw * 0.5 : 0;
     for (let c = -1; c <= cols; c++) {
-      const j = (hash2(c + 5, r + 3, seed + 11) - 0.5) * 0.06;
-      aCtx.fillStyle = hexShift(baseCrest, j);
-      aCtx.fillRect(c * cw + off + 2, r * rh + 2, cw - 4, rh - 4);
-      aCtx.strokeStyle = 'rgba(18,14,22,0.22)';
+      const j = (hash2(c + 5, r + 3, seed + 11) - 0.5) * 0.05;
+      aCtx.fillStyle = hexShift(p.terrainCrest, baseDelta + j);
+      aCtx.fillRect(c * cw + off + 3, r * rh + 3, cw - 6, rh - 6);
+      aCtx.strokeStyle = 'rgba(255,244,225,0.16)';
       aCtx.lineWidth = 2;
-      aCtx.strokeRect(c * cw + off + 1, r * rh + 1, cw - 2, rh - 2);
-      bCtx.fillStyle = `rgb(${150 + Math.round(j * 200)},${150 + Math.round(j * 200)},${150 + Math.round(j * 200)})`;
-      bCtx.fillRect(c * cw + off + 2, r * rh + 2, cw - 4, rh - 4);
+      aCtx.strokeRect(c * cw + off + 4, r * rh + 4, cw - 8, rh - 8);
+      bCtx.fillStyle = `rgb(${156 + Math.round(j * 180)},${156 + Math.round(j * 180)},${156 + Math.round(j * 180)})`;
+      bCtx.fillRect(c * cw + off + 3, r * rh + 3, cw - 6, rh - 6);
     }
   }
+  void baseCrest;
 
   // World surface character: golden sand drifts, temple moss, or subtle gold astral inlay
   if (worldId === 'dunes') {

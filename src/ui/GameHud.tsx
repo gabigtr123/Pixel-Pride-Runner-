@@ -19,6 +19,7 @@ interface GameHudProps {
   onToggleMute: () => void;
   onPause: () => void;
   onTouchDash: () => void;
+  onTouchSlash?: () => void;
   onTouchSlideStart: () => void;
   onTouchSlideEnd: () => void;
 }
@@ -33,6 +34,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onToggleMute,
   onPause,
   onTouchDash,
+  onTouchSlash,
   onTouchSlideStart,
   onTouchSlideEnd,
 }) => {
@@ -215,25 +217,39 @@ export const GameHud: React.FC<GameHudProps> = ({
         </button>
 
         {showHint ? (
-          <div className="mx-auto hidden rounded-full bg-black/40 px-4 py-1.5 text-[10px] font-medium uppercase tracking-[0.22em] text-[#FBF7F0]/90 sm:block animate-fade-in">
-            Space Jump / Glide · Shift / D / J Slash & Parry · Down Slide / Slam · Esc Pause
+          <div className="mx-auto hidden rounded-full bg-black/45 px-4 py-1.5 text-[10px] font-medium uppercase tracking-[0.20em] text-[#FBF7F0]/90 sm:block animate-fade-in">
+            A/D Pace · Space Jump/Glide · J / Click Slash & Parry · Shift / K Dash · S Slide/Slam · Esc Pause
           </div>
         ) : (
           <div />
         )}
 
-        <button
-          type="button"
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            onTouchDash();
-          }}
-          className={`pointer-events-auto glass-pill flex h-12 w-14 items-center justify-center rounded-full text-[10px] font-semibold uppercase tracking-[0.14em] transition sm:hidden ${
-            hud.dashReady ? 'text-[#FFE08A] border-amber-300/60' : 'text-[#FBF7F0]/40'
-          }`}
-        >
-          Slash
-        </button>
+        <div className="pointer-events-auto flex items-center gap-2 sm:hidden">
+          {onTouchSlash && (
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onTouchSlash();
+              }}
+              className="glass-pill flex h-12 w-14 items-center justify-center rounded-full border-amber-300/60 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#FFE08A] transition"
+            >
+              Slash
+            </button>
+          )}
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onTouchDash();
+            }}
+            className={`glass-pill flex h-12 w-14 items-center justify-center rounded-full text-[10px] font-semibold uppercase tracking-[0.14em] transition ${
+              hud.dashReady ? 'text-[#7FEAE0] border-teal-300/60' : 'text-[#FBF7F0]/40'
+            }`}
+          >
+            Dash
+          </button>
+        </div>
       </div>
     </div>
   );

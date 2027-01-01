@@ -614,5 +614,86 @@ test('meteor dive-slam crushes ground armored scarab within shockwave radius', (
   assert.equal(run.kills, 1);
 });
 
+test('standalone Sunblade Slash destroys drone, shatters barrier, and cycles 3-hit combo without spending dash', () => {
+  const run = createEndlessRun('dunes', false);
+  run.runner.dashCooldown = 0.75; // Dash on cooldown — standalone slash must still fire!
+  run.enemies = [
+    {
+      id: 910,
+      kind: 'drone',
+      x: run.runner.x + 2.4,
+      y: run.runner.y + 1.1,
+      baseX: run.runner.x + 2.4,
+      baseY: run.runner.y + 1.1,
+      width: 1.35,
+      height: 1.35,
+      patrolRange: 0,
+      vx: 0,
+      vy: 0,
+      alive: true,
+      phase: 0,
+      fireCooldown: 99,
+      telegraphTimer: 0,
+      hitAnim: 0,
+    },
+  ];
+  run.structures = [
+    {
+      id: 911,
+      kind: 'barrier',
+      x: run.runner.x + 2.2,
+      y: run.runner.y,
+      width: 1.1,
+      height: 2.4,
+    },
+  ];
 
+  // Slash 1
+  stepRun(run, { ...IDLE, slashPressed: true }, FIXED_DT);
+  assert.ok(run.runner.slashTimer > 0, 'standalone slash must activate slashTimer');
+  assert.equal(run.runner.slashCombo, 1);
+  assert.equal(run.runner.dashing, false, 'standalone slash must not trigger dash');
+  for (let i = 0; i < 12; i++) stepRun(run, IDLE, FIXED_DT);
+  assert.equal(run.enemies[0].alive, false, 'standalone Sunblade Slash must destroy Sentinel Drone');
+  assert.equal(run.structures[0].shattered, true, 'standalone Sunblade Slash must shatter crystal barrier');
 
+  // Wait out 0.19s slash cooldown then trigger Slash 2 & Slash 3
+  for (let i = 0; i < 28; i++) stepRun(run, IDLE, FIXED_DT);
+  stepRun(run, { ...IDLE, slashPressed: true }, FIXED_DT);
+  assert.equal(run.runner.slashCombo, 2);
+
+  for (let i = 0; i < 28; i++) stepRun(run, IDLE, FIXED_DT);
+  stepRun(run, { ...IDLE, slashPressed: true }, FIXED_DT);
+  assert.equal(run.runner.slashCombo, 3, '3rd hit of slash combo must reach 3');
+
+  for (let i = 0; i < 28; i++) stepRun(run, IDLE, FIXED_DT);
+  stepRun(run, { ...IDLE, slashPressed: true }, FIXED_DT);
+  assert.equal(run.runner.slashCombo, 1, '3-hit slash combo must wrap 3 -> 1');
+});
+
+test('active moveX pace control surges forward faster than cruise and brakes cleanly below cruise', () => {
+  const cruise = createEndlessRun('sanctum', false);
+  const surge = createEndlessRun('sanctum', false);
+  const brake = createEndlessRun('sanctum', false);
+  cruise.structures = [];
+  surge.structures = [];
+  brake.structures = [];
+  cruise.enemies = [];
+  surge.enemies = [];
+  brake.enemies = [];
+
+  for (let i = 0; i < 90; i++) {
+    stepRun(cruise, { ...IDLE, moveX: 0 }, FIXED_DT);
+    stepRun(surge, { ...IDLE, moveX: 1 }, FIXED_DT);
+    stepRun(brake, { ...IDLE, moveX: -1 }, FIXED_DT);
+  }
+
+  assert.ok(
+    surge.runner.vx > cruise.runner.vx + 1.5,
+    `moveX=+1 sprint surge (${surge.runner.vx.toFixed(2)}) must exceed cruise (${cruise.runner.vx.toFixed(2)})`
+  );
+  assert.ok(
+    brake.runner.vx < cruise.runner.vx - 2.5 && brake.runner.vx >= 5.0,
+    `moveX=-1 tactical brake (${brake.runner.vx.toFixed(2)}) must slow cleanly below cruise (${cruise.runner.vx.toFixed(2)})`
+  );
+});

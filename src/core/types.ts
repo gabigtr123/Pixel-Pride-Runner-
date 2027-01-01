@@ -129,10 +129,14 @@ export interface GhostSample {
 }
 
 export interface InputState {
+  /** Optional active speed control: -1 tactical brake, 0 cruise flow, +1 sprint surge */
+  moveX?: number;
   jumpHeld: boolean;
   jumpPressed: boolean;
   diveHeld: boolean;
   dashPressed: boolean;
+  /** Standalone snappy Sunblade Slash & Parry (J / Z / Click) independent of Dash cooldown */
+  slashPressed?: boolean;
 }
 
 export type EnemyKind = 'drone' | 'scarab' | 'golem';
@@ -198,6 +202,9 @@ export interface RunnerState {
   dashTimer: number;
   dashCooldown: number;
   slashTimer: number;
+  slashCooldown: number;
+  slashBufferTimer: number;
+  slashCombo: number;
   attackKind: 'none' | 'slash' | 'slam' | 'parry';
   grinding: boolean;
   grindStructureId: number | null;

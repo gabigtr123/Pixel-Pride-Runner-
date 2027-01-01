@@ -313,6 +313,9 @@ export function createStageRun(
       dashTimer: 0,
       dashCooldown: 0,
       slashTimer: 0,
+      slashCooldown: 0,
+      slashBufferTimer: 0,
+      slashCombo: 0,
       attackKind: 'none',
       grinding: false,
       grindStructureId: null,
@@ -441,6 +444,9 @@ export function createEndlessRun(
       dashTimer: 0,
       dashCooldown: 0,
       slashTimer: 0,
+      slashCooldown: 0,
+      slashBufferTimer: 0,
+      slashCombo: 0,
       attackKind: 'none',
       grinding: false,
       grindStructureId: null,
@@ -714,6 +720,7 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
   // --- Timers & Input Buffers ---
   r.dashCooldown = Math.max(0, r.dashCooldown - dt * (state.overdrive ? 1.9 : 1.0));
   r.slashTimer = Math.max(0, r.slashTimer - dt);
+  r.slashCooldown = Math.max(0, r.slashCooldown - dt);
   if (r.slashTimer === 0 && !r.dashing) {
     r.attackKind = 'none';
   }
@@ -741,6 +748,12 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     r.dashBufferTimer = DASH_BUFFER_TIME;
   } else {
     r.dashBufferTimer = Math.max(0, r.dashBufferTimer - dt);
+  }
+
+  if (input.slashPressed) {
+    r.slashBufferTimer = 0.12;
+  } else {
+    r.slashBufferTimer = Math.max(0, r.slashBufferTimer - dt);
   }
 
   if (r.grounded || r.grinding) {
@@ -779,6 +792,39 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
         }
         s.rot = (s.rot ?? 0) - (bvx / Math.max(0.4, s.width * 0.5)) * dt;
       }
+    }
+  }
+
+  // --- Standalone Snappy Sunblade Slash & Parry (3-Hit Combo, zero dash cooldown lock!) ---
+  if (r.slashBufferTimer > 0 && r.slashCooldown <= 0 && !r.dashing) {
+    r.slashBufferTimer = 0;
+    r.slashTimer = 0.24;
+    r.slashCooldown = 0.19;
+    r.slashCombo = (r.slashCombo % 3) + 1;
+    r.attackKind = 'slash';
+    r.sliding = false;
+    r.vx = Math.max(r.vx, state.baseSpeed + 3.2);
+    if (!r.grounded) {
+      r.vy = Math.max(r.vy, 3.8);
+    }
+    r.squashX = 1.24;
+    r.squashY = 0.84;
+    const arcAngle = r.slashCombo === 1 ? -0.25 : r.slashCombo === 2 ? 0.22 : -0.05;
+    const arcRad = r.slashCombo === 3 ? 2.65 : 2.25;
+    state.events.push({ type: 'slash' });
+    spawnSlashArc(state, r.x + 1.35, r.y + 1.05, arcAngle, arcRad, 'slash', palette.accentGlow);
+    for (let i = 0; i < 8; i++) {
+      spawnParticle(
+        state,
+        r.x + 0.85,
+        r.y + 0.95 + (Math.random() - 0.5) * 0.6,
+        3.5 + Math.random() * 6.5,
+        (Math.random() - 0.5) * 3.8,
+        0.15 + Math.random() * 0.10,
+        0.30,
+        palette.accentGlow,
+        'spark'
+      );
     }
   }
 
@@ -860,7 +906,7 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
   }
 
   if (!input.jumpHeld && r.vy > 6.5 && !r.dashing && r.wallKickTimer <= 0 && !r.inUpdraft) {
-    r.vy -= 48.0 * dt;
+    r.vy -= 56.0 * dt;
   }
 
   // --- Slide, Momentum Dive, Cloak Glide & Multi-Flip Sky Somersaults ---
@@ -911,13 +957,20 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     }
   }
 
-  // --- Horizontal Speed & Slope Momentum ---
+  // --- Active Horizontal Speed Control (A/Left Brake, D/Right Sprint Surge) & Slope Momentum ---
   const endlessPaceBonus =
     state.mode === 'endless' && !state.isTitleDemo
       ? Math.min(7.5, state.distance * 0.005)
       : 0;
-  const flowBonus = state.flow * 4.8 + (state.overdrive ? 3.8 : 0);
-  const targetCruise = state.baseSpeed + endlessPaceBonus + flowBonus;
+  const flowBonus = state.flow * 4.2 + (state.overdrive ? 3.8 : 0);
+  const baseCruise = state.baseSpeed + endlessPaceBonus + flowBonus;
+  const moveX = state.isTitleDemo ? 0 : (input.moveX ?? 0);
+  const targetCruise =
+    moveX > 0.1
+      ? baseCruise * 1.24
+      : moveX < -0.1
+        ? Math.max(5.2, baseCruise * 0.38)
+        : baseCruise;
 
   if (r.dashing) {
     r.dashTimer -= dt;
@@ -936,11 +989,13 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     if (r.gliding && r.vx < targetCruise + 3.0) {
       r.vx += 5.0 * dt;
     }
-    const maxAllowed = targetCruise + 14.0;
+    const maxAllowed = baseCruise + 15.0;
+    const accelRate = moveX !== 0 ? 8.5 : 4.8;
+    const decelRate = moveX < -0.1 ? 9.5 : 1.45;
     if (r.vx < targetCruise) {
-      r.vx += (targetCruise - r.vx) * Math.min(1, dt * 4.8);
+      r.vx += (targetCruise - r.vx) * Math.min(1, dt * accelRate);
     } else if (r.vx > targetCruise) {
-      r.vx -= (r.vx - targetCruise) * Math.min(1, dt * 1.35);
+      r.vx -= (r.vx - targetCruise) * Math.min(1, dt * decelRate);
     }
     r.vx = Math.min(r.vx, maxAllowed);
   }
@@ -1347,13 +1402,14 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
     }
 
     if (s.kind === 'barrier') {
+      const slashReach = r.slashTimer > 0 ? 1.85 : 0;
       if (
-        heroRight >= s.x + 0.1 &&
+        heroRight + slashReach >= s.x + 0.1 &&
         heroLeft <= s.x + s.width - 0.1 &&
         heroTop >= s.y + 0.1 &&
         heroBottom <= s.y + s.height - 0.15
       ) {
-        if (r.dashing || state.overdrive || r.invulnTimer > 0) {
+        if (r.dashing || r.slashTimer > 0 || state.overdrive || r.invulnTimer > 0) {
           shatterStructure(state, s, 'CRYSTAL SHATTER', palette.accent, 22, 0.038);
         } else if (!state.isTitleDemo) {
           if (handleHazardOrFall(state, false, s)) return;
@@ -1367,9 +1423,9 @@ export function stepRun(state: RunState, rawInput: InputState, dt: number): void
       const bCy = s.y + s.height * 0.5;
       const dx = r.x - bCx;
       const dy = r.y + heroH * 0.5 - bCy;
-      const hitR = s.width * 0.44 + RUNNER_HALF_W;
+      const hitR = s.width * 0.44 + RUNNER_HALF_W + (r.slashTimer > 0 ? 1.45 : 0);
       if (dx * dx + dy * dy <= hitR * hitR) {
-        if (r.dashing || state.overdrive || r.invulnTimer > 0) {
+        if (r.dashing || r.slashTimer > 0 || state.overdrive || r.invulnTimer > 0) {
           shatterStructure(state, s, 'BOULDER SMASH', palette.archFace, 20, 0.036);
         } else {
           if (handleHazardOrFall(state, false, s)) return;

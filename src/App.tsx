@@ -59,7 +59,11 @@ export function App(): React.ReactElement {
     jumpPressed: false,
     diveHeld: false,
     dashPressed: false,
+    slashPressed: false,
+    moveX: 0,
   });
+  const leftHeldRef = useRef<boolean>(false);
+  const rightHeldRef = useRef<boolean>(false);
 
   // Track completion/fall recording once per run
   const recordedOutcomeRef = useRef<boolean>(false);
@@ -263,12 +267,22 @@ export function App(): React.ReactElement {
       } else if (code === 'ArrowDown' || code === 'KeyS') {
         e.preventDefault();
         inputRef.current.diveHeld = true;
+      } else if (code === 'KeyA' || code === 'ArrowLeft') {
+        e.preventDefault();
+        leftHeldRef.current = true;
+        inputRef.current.moveX = (rightHeldRef.current ? 1 : 0) - 1;
+      } else if (code === 'KeyD' || code === 'ArrowRight') {
+        e.preventDefault();
+        rightHeldRef.current = true;
+        inputRef.current.moveX = 1 - (leftHeldRef.current ? 1 : 0);
+      } else if (code === 'KeyJ' || code === 'KeyZ' || code === 'KeyF') {
+        e.preventDefault();
+        soundRef.current?.unlock();
+        inputRef.current.slashPressed = true;
       } else if (
         code === 'ShiftLeft' ||
         code === 'ShiftRight' ||
-        code === 'ArrowRight' ||
-        code === 'KeyD' ||
-        code === 'KeyJ' ||
+        code === 'KeyK' ||
         code === 'KeyX'
       ) {
         e.preventDefault();
@@ -285,6 +299,12 @@ export function App(): React.ReactElement {
         inputRef.current.jumpHeld = false;
       } else if (code === 'ArrowDown' || code === 'KeyS') {
         inputRef.current.diveHeld = false;
+      } else if (code === 'KeyA' || code === 'ArrowLeft') {
+        leftHeldRef.current = false;
+        inputRef.current.moveX = rightHeldRef.current ? 1 : 0;
+      } else if (code === 'KeyD' || code === 'ArrowRight') {
+        rightHeldRef.current = false;
+        inputRef.current.moveX = leftHeldRef.current ? -1 : 0;
       }
     };
 
@@ -315,6 +335,7 @@ export function App(): React.ReactElement {
         // Edge-triggered presses consume on the first fixed substep
         inputRef.current.jumpPressed = false;
         inputRef.current.dashPressed = false;
+        inputRef.current.slashPressed = false;
         acc -= FIXED_DT;
       }
 
@@ -410,17 +431,33 @@ export function App(): React.ReactElement {
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  // Touch Tap-to-Jump on Viewport Surface
+  // Mouse Left-Click = Sunblade Slash & Parry, Right-Click = Shadow Dash; Touch Tap = Jump/Glide
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
     if (runRef.current.phase !== 'playing') return;
     if ((e.target as HTMLElement).closest('button')) return;
     soundRef.current?.unlock();
+    if (e.pointerType === 'mouse') {
+      if (e.button === 2) {
+        inputRef.current.dashPressed = true;
+      } else if (e.button === 0) {
+        inputRef.current.slashPressed = true;
+      }
+      return;
+    }
     inputRef.current.jumpHeld = true;
     inputRef.current.jumpPressed = true;
   };
 
-  const handleStagePointerUp = (): void => {
-    inputRef.current.jumpHeld = false;
+  const handleStagePointerUp = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (e.pointerType !== 'mouse') {
+      inputRef.current.jumpHeld = false;
+    }
+  };
+
+  const handleContextMenu = (e: React.MouseEvent<HTMLDivElement>): void => {
+    if (runRef.current.phase === 'playing') {
+      e.preventDefault();
+    }
   };
 
   const nextStage = hud.stageId ? getNextStage(hud.stageId) : null;
@@ -438,6 +475,7 @@ export function App(): React.ReactElement {
       onPointerDown={handleStagePointerDown}
       onPointerUp={handleStagePointerUp}
       onPointerCancel={handleStagePointerUp}
+      onContextMenu={handleContextMenu}
     >
       {/* Unified Dual-Dimension Viewport (Exact 1:1 World & Camera Framing) */}
       <canvas
@@ -485,6 +523,10 @@ export function App(): React.ReactElement {
           onTouchDash={() => {
             soundRef.current?.unlock();
             inputRef.current.dashPressed = true;
+          }}
+          onTouchSlash={() => {
+            soundRef.current?.unlock();
+            inputRef.current.slashPressed = true;
           }}
           onTouchSlideStart={() => {
             inputRef.current.diveHeld = true;
