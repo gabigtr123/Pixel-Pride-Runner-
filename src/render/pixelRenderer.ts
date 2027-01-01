@@ -4,7 +4,8 @@ import { getViewportMetrics } from './camera.ts';
 import { PIXEL_BIOMES, type PixelBiomePalette } from './pixelPalettes.ts';
 import { getPixelSprites, type CompiledSprite, type PixelSpriteLibrary } from './pixelSprites.ts';
 
-const INTERNAL_H = 270;
+// 384x216 (exact 16:9, integer 5x scale to 1080p) for bold Dead Cells / Katana ZERO pixel presence
+const INTERNAL_H = 216;
 
 function hash2(x: number, y: number): number {
   let n = Math.imul(x, 374761393) + Math.imul(y, 668265263);
@@ -12,19 +13,34 @@ function hash2(x: number, y: number): number {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
 }
 
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  const n = parseInt(clean, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function lerpColor(a: string, b: string, t: number): string {
+  const [ar, ag, ab] = hexToRgb(a);
+  const [br, bg, bb] = hexToRgb(b);
+  const r = Math.round(ar + (br - ar) * t);
+  const g = Math.round(ag + (bg - ag) * t);
+  const bl = Math.round(ab + (bb - ab) * t);
+  return `rgb(${r},${g},${bl})`;
+}
+
 /**
- * Pure 2D Handcrafted Pixel-Art Renderer (480x270 native pixel grid).
- * Inspired by Celeste, Dead Cells & Katana ZERO:
- * - Zero Three.js, zero mixels, zero pasted cutouts
- * - Ordered-dithered pixel sky, 5-layer pixel parallax ruins & waterfalls
- * - Autotiled pixel masonry terrain with carved viaduct arches & hanging foliage
- * - Multi-frame pixel-art warrior, scarf physics, enemies, Bosses, katana arcs & pixel lighting
+ * Pure 2D Handcrafted Pixel-Art Renderer (384x216 native pixel grid).
+ * - Smooth atmospheric pixel sky + volumetric sunbeams + multi-tiered pixel clouds
+ * - 4-layer parallax mountains, ruined citadels, stained-glass spires & waterfalls
+ * - Crisp 2px-stepped autotiled stone masonry with recessed keystone arches & hanging ivy
+ * - Independently slope-grounded stone porticos (never floating!), brick-textured lintels
+ * - Neck-anchored crimson pixel scarf, animated ronin, enemies, Bosses & soft stepped lighting
  */
 export class PixelArtRenderer {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly sprites: PixelSpriteLibrary;
-  private width = 480;
+  private width = 384;
   private height = INTERNAL_H;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -39,7 +55,7 @@ export class PixelArtRenderer {
   resize(viewW: number, viewH: number): void {
     const aspect = Math.max(1.2, Math.min(2.4, (viewW || 1280) / Math.max(1, viewH || 720)));
     this.height = INTERNAL_H;
-    this.width = Math.max(360, Math.min(640, Math.round(INTERNAL_H * aspect)));
+    this.width = Math.max(300, Math.min(520, Math.round(INTERNAL_H * aspect)));
     if (this.canvas.width !== this.width || this.canvas.height !== this.height) {
       this.canvas.width = this.width;
       this.canvas.height = this.height;
@@ -55,8 +71,7 @@ export class PixelArtRenderer {
     const H = this.height;
     const biome = PIXEL_BIOMES[state.worldId] ?? PIXEL_BIOMES.dunes;
 
-    // Camera shake in integer pixels
-    const shakePx = state.camera.shake * 5.0;
+    const shakePx = state.camera.shake * 4.5;
     const shakeX = shakePx > 0.2 ? Math.round(Math.sin(state.time * 62) * shakePx) : 0;
     const shakeY = shakePx > 0.2 ? Math.round(Math.cos(state.time * 54) * shakePx * 0.75) : 0;
 
@@ -65,37 +80,39 @@ export class PixelArtRenderer {
     const toX = (wx: number): number => Math.round((wx - metrics.worldLeft) * ppm) + shakeX;
     const toY = (wy: number): number => Math.round((metrics.worldTop - wy) * ppm) + shakeY;
 
-    // 1. Dithered Pixel Sky + Celestial Disc + Stars + Clouds
+    // 1. Rich Atmospheric Pixel Sky + Volumetric Sunbeams + Layered Pixel Clouds
     this.drawSky(ctx, W, H, biome, state.time, state.camera.x);
 
-    // 2. 3-Layer Pixel-Art Parallax Mountains, Ruins, Aqueducts & Waterfalls
+    // 2. 4-Layer Pixel Parallax (Far Peaks, Distant Spires, Mid Aqueducts/Waterfalls, Atmospheric Haze)
     this.drawParallaxWorld(ctx, W, H, biome, state.camera.x, state.camera.y, state.time);
 
-    // 3. Background Structures (Arches back columns, Banners, Braziers, Updrafts, Ribbons, Finish Portal)
+    // 3. Crisp 2px-Stepped Autotiled Stone Viaducts & Recessed Keystone Arches
     this.drawTerrainSpans(ctx, state, biome, metrics.worldLeft, metrics.worldRight, toX, toY, ppm);
+
+    // 4. Grounded Stone Porticos, Sculpted Platforms, Banners, Braziers & Finish Portal
     this.drawStructures(ctx, state, biome, metrics.worldLeft, metrics.worldRight, toX, toY, ppm);
 
-    // 4. Shimmering Pixel Light Shards
+    // 5. Shimmering Light Shards
     this.drawShards(ctx, state, biome, metrics.worldLeft, metrics.worldRight, toX, toY);
 
-    // 5. Enemies, Stage Guardian Bosses & Plasma Orbs
+    // 6. Enemies, Stage Guardian Bosses & Plasma Orbs
     this.drawEnemiesAndOrbs(ctx, state, biome, metrics.worldLeft, metrics.worldRight, toX, toY);
 
-    // 6. Shadow Dash Afterimages, Hero Ronin & Crimson Pixel Scarf
+    // 7. Hero Ronin, Neck-Anchored Crimson Pixel Scarf & Shadow Dash Afterimages
     this.drawHero(ctx, state, biome, toX, toY);
 
-    // 7. Sweeping Pixel Katana Slash Arcs & Shockwave Rings
+    // 8. Sweeping Pixel Katana Slash Arcs & Shockwave Rings
     this.drawSlashes(ctx, state, toX, toY, ppm);
 
-    // 8. Pixel Particles & Foreground Atmospheric Embers/Rain
+    // 9. Crisp 1-3px Pixel Particles & Drifting Atmospheric Embers
     this.drawParticles(ctx, state, biome, toX, toY, W, H);
 
-    // 9. Subtle Warm/Cool Pixel Lighting Pulse & Edge Vignette
+    // 10. Subtle Impact Light Pulse & Cinematic Framing
     this.drawAtmospherePass(ctx, state, biome, W, H);
   }
 
   // ==========================================================================
-  // 1. DITHERED PIXEL SKY & CELESTIAL BODY
+  // 1. SMOOTH ATMOSPHERIC PIXEL SKY, VOLUMETRIC SUNBEAMS & LAYERED CLOUDS
   // ==========================================================================
   private drawSky(
     ctx: CanvasRenderingContext2D,
@@ -105,38 +122,29 @@ export class PixelArtRenderer {
     time: number,
     camX: number
   ): void {
-    const bands = biome.sky;
-    const bandH = Math.ceil(H / bands.length);
-
-    for (let i = 0; i < bands.length; i++) {
-      const y0 = i * bandH;
-      ctx.fillStyle = bands[i];
-      ctx.fillRect(0, y0, W, bandH + 1);
-
-      // Authentic 2px pixel-art Bayer dither band seam
-      if (i < bands.length - 1) {
-        ctx.fillStyle = bands[i + 1];
-        const seamY = y0 + bandH - 4;
-        for (let x = 0; x < W; x += 2) {
-          ctx.fillRect(x, seamY, 1, 1);
-          ctx.fillRect(x + 1, seamY + 2, 1, 1);
-        }
-        for (let x = 0; x < W; x += 4) {
-          ctx.fillRect(x + 2, seamY - 2, 1, 1);
-        }
-      }
+    // 18-step smooth pixel-art gradient (zero ugly horizontal scanline stripes!)
+    const stops = biome.sky;
+    const steps = 18;
+    const stripH = Math.ceil(H / steps);
+    for (let s = 0; s < steps; s++) {
+      const t = s / (steps - 1);
+      const scaled = t * (stops.length - 1);
+      const idx = Math.min(stops.length - 2, Math.floor(scaled));
+      const frac = scaled - idx;
+      ctx.fillStyle = lerpColor(stops[idx], stops[idx + 1], frac);
+      ctx.fillRect(0, s * stripH, W, stripH + 1);
     }
 
-    // Twinkling pixel stars
+    // Twinkling pixel stars in upper sky
     if (biome.hasStars) {
-      for (let i = 0; i < 42; i++) {
+      for (let i = 0; i < 48; i++) {
         const sx = Math.floor(hash2(i, 11) * W);
-        const sy = Math.floor(hash2(i, 23) * (H * 0.52));
-        const twinkle = Math.sin(time * (2.2 + (i % 4)) + i * 1.7);
-        if (twinkle > -0.3) {
+        const sy = Math.floor(hash2(i, 23) * (H * 0.48));
+        const twinkle = Math.sin(time * (2.0 + (i % 4)) + i * 1.7);
+        if (twinkle > -0.25) {
           ctx.fillStyle = twinkle > 0.65 ? '#ffffff' : biome.sunHalo;
           ctx.fillRect(sx, sy, 1, 1);
-          if (i % 7 === 0 && twinkle > 0.7) {
+          if (i % 9 === 0 && twinkle > 0.72) {
             ctx.fillRect(sx - 1, sy, 3, 1);
             ctx.fillRect(sx, sy - 1, 1, 3);
           }
@@ -144,30 +152,59 @@ export class PixelArtRenderer {
       }
     }
 
-    // Stepped Pixel Sun / Moon with concentric dithered halo
-    const sunX = Math.round(W * 0.62 - ((camX * 0.12) % 24));
+    // Celestial Sun / Moon with soft concentric stepped glow
+    const sunX = Math.round(W * 0.64 - ((camX * 0.08) % 20));
     const sunY = Math.round(H * biome.sunYFrac);
-    this.fillPixelCircle(ctx, sunX, sunY, 34, biome.mistColor);
-    this.fillPixelCircle(ctx, sunX, sunY, 22, biome.sunHalo + '44');
-    this.fillPixelCircle(ctx, sunX, sunY, 14, biome.sunHalo);
-    this.fillPixelCircle(ctx, sunX, sunY, 11, biome.sunCore);
+    this.drawSoftGlow(ctx, sunX, sunY, 38, biome.sunHalo, 0.24);
+    this.fillPixelCircle(ctx, sunX, sunY, 12, biome.sunHalo);
+    this.fillPixelCircle(ctx, sunX, sunY, 9, biome.sunCore);
 
-    // Drifting pixel cloud banks
-    const cloudOffset = Math.floor(camX * 0.5 + time * 2.2);
-    for (let c = 0; c < 6; c++) {
-      const spanW = W + 120;
-      const cx = (((c * 105 - cloudOffset) % spanW) + spanW) % spanW - 60;
-      const cy = 22 + (c % 3) * 18 + Math.floor(hash2(c, 5) * 8);
-      const cw = 36 + (c % 3) * 16;
-      ctx.fillStyle = biome.cloudShadow;
-      ctx.fillRect(cx + 4, cy + 5, cw - 8, 5);
-      ctx.fillStyle = biome.cloudMid;
-      ctx.fillRect(cx, cy + 2, cw, 5);
-      ctx.fillRect(cx + 8, cy - 2, cw - 16, 4);
-      ctx.fillStyle = biome.cloudLight;
-      ctx.fillRect(cx + 6, cy + 1, cw - 12, 2);
-      ctx.fillRect(cx + 10, cy - 3, cw - 20, 2);
+    // Subtle diagonal volumetric pixel sunbeams from the sun/moon
+    ctx.save();
+    ctx.globalAlpha = 0.06;
+    ctx.fillStyle = biome.sunCore;
+    for (let b = 0; b < 3; b++) {
+      const bx = sunX - 38 + b * 34;
+      ctx.beginPath();
+      ctx.moveTo(bx, 0);
+      ctx.lineTo(bx + 18, 0);
+      ctx.lineTo(bx - 42, H);
+      ctx.lineTo(bx - 64, H);
+      ctx.closePath();
+      ctx.fill();
     }
+    ctx.restore();
+
+    // Organic multi-tiered pixel cloud puffs (never flat pancakes!)
+    const cloudOffset = Math.floor(camX * 0.45 + time * 1.8);
+    for (let c = 0; c < 6; c++) {
+      const spanW = W + 110;
+      const cx = (((c * 88 - cloudOffset) % spanW) + spanW) % spanW - 55;
+      const cy = 18 + (c % 3) * 14 + Math.floor(hash2(c, 5) * 6);
+      this.drawPixelCloud(ctx, cx, cy, 18 + (c % 3) * 7, biome);
+    }
+  }
+
+  private drawPixelCloud(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    biome: PixelBiomePalette
+  ): void {
+    // Soft underside shadow
+    ctx.fillStyle = biome.cloudShadow;
+    ctx.fillRect(x + 2, y + 6, w + 8, 4);
+    // Main cloud body with rounded organic puffs
+    ctx.fillStyle = biome.cloudMid;
+    ctx.fillRect(x, y + 3, w + 12, 5);
+    ctx.fillRect(x + 4, y, w + 2, 4);
+    ctx.fillRect(x + Math.floor(w * 0.3), y - 3, Math.floor(w * 0.55), 4);
+    // Sunlit top rim
+    ctx.fillStyle = biome.cloudLight;
+    ctx.fillRect(x + 5, y, w, 2);
+    ctx.fillRect(x + Math.floor(w * 0.35), y - 3, Math.floor(w * 0.45), 2);
+    ctx.fillRect(x + 2, y + 3, 5, 1);
   }
 
   private fillPixelCircle(
@@ -190,20 +227,20 @@ export class PixelArtRenderer {
     cy: number,
     r: number,
     hexColor: string,
-    maxAlpha = 0.20
+    maxAlpha = 0.18
   ): void {
     ctx.save();
-    ctx.globalAlpha = maxAlpha * 0.35;
+    ctx.globalAlpha = maxAlpha * 0.30;
     this.fillPixelCircle(ctx, cx, cy, r, hexColor);
-    ctx.globalAlpha = maxAlpha * 0.55;
-    this.fillPixelCircle(ctx, cx, cy, Math.max(2, Math.round(r * 0.65)), hexColor);
+    ctx.globalAlpha = maxAlpha * 0.50;
+    this.fillPixelCircle(ctx, cx, cy, Math.max(2, Math.round(r * 0.66)), hexColor);
     ctx.globalAlpha = maxAlpha;
-    this.fillPixelCircle(ctx, cx, cy, Math.max(1, Math.round(r * 0.35)), hexColor);
+    this.fillPixelCircle(ctx, cx, cy, Math.max(1, Math.round(r * 0.36)), hexColor);
     ctx.restore();
   }
 
   // ==========================================================================
-  // 2. 3-LAYER PIXEL PARALLAX MOUNTAINS, RUINED CITADELS & WATERFALLS
+  // 2. 4-LAYER PIXEL PARALLAX MOUNTAINS, RUINED CITADELS & WATERFALLS
   // ==========================================================================
   private drawParallaxWorld(
     ctx: CanvasRenderingContext2D,
@@ -214,83 +251,84 @@ export class PixelArtRenderer {
     camY: number,
     time: number
   ): void {
-    const horizonY = Math.round(H * 0.62 + Math.max(-18, Math.min(18, camY * 1.1)));
+    const horizonY = Math.round(H * 0.60 + Math.max(-14, Math.min(14, camY * 0.9)));
 
-    // Layer A: Far stepped pixel mountain range (0.08x parallax)
-    const farShift = Math.floor(camX * 1.4);
+    // Layer A: Far jagged mountain range (0.08x parallax) with sunlit rim
+    const farShift = Math.floor(camX * 1.1);
     for (let x = 0; x < W; x += 2) {
       const wx = x + farShift;
       const ridge =
-        Math.sin(wx * 0.016) * 24 +
-        Math.sin(wx * 0.041 + 1.4) * 12 +
-        Math.cos(wx * 0.008) * 14;
-      const topY = Math.round(horizonY - 26 - Math.max(-12, ridge));
+        Math.sin(wx * 0.020) * 20 +
+        Math.sin(wx * 0.052 + 1.4) * 10 +
+        Math.cos(wx * 0.011) * 12;
+      const topY = Math.round(horizonY - 22 - Math.max(-10, ridge));
       ctx.fillStyle = biome.farMountain;
       ctx.fillRect(x, topY, 2, H - topY);
-      // Sunlit rim highlight on right/top edge of mountain crags
-      if (Math.sin(wx * 0.016 + 0.3) > 0.1) {
+      if (Math.sin(wx * 0.020 + 0.35) > 0.15) {
         ctx.fillStyle = biome.farHighlight;
         ctx.fillRect(x, topY, 2, 2);
       }
     }
 
-    // Layer B: Mid-ground ruined pixel-art aqueducts, watchtowers & domed temples (0.22x)
-    const midShift = Math.floor(camX * 4.2);
-    const tileSpan = 128;
-    const startTile = Math.floor((midShift - 64) / tileSpan);
-    const endTile = Math.ceil((midShift + W + 64) / tileSpan);
+    // Layer B: Mid-ground ruined aqueducts, cathedral spires, domes & waterfalls (0.22x)
+    const midShift = Math.floor(camX * 3.4);
+    const tileSpan = 112;
+    const startTile = Math.floor((midShift - 56) / tileSpan);
+    const endTile = Math.ceil((midShift + W + 56) / tileSpan);
 
     for (let t = startTile; t <= endTile; t++) {
       const bx = t * tileSpan - midShift;
       const kind = ((t % 3) + 3) % 3;
-      const baseY = horizonY + 12;
+      const baseY = horizonY + 10;
 
       ctx.fillStyle = biome.midRuins;
       if (kind === 0) {
-        // Ruined Aqueduct with arched openings + waterfalls in Sanctum
-        ctx.fillRect(bx, baseY - 38, tileSpan, 8);
-        ctx.fillRect(bx, baseY - 40, tileSpan, 2);
+        // Ruined Aqueduct with arched bays + waterfalls in Sanctum
+        ctx.fillRect(bx, baseY - 32, tileSpan, 6);
+        ctx.fillStyle = biome.farHighlight;
+        ctx.fillRect(bx, baseY - 33, tileSpan, 1);
+        ctx.fillStyle = biome.midRuins;
         for (let a = 0; a < 4; a++) {
-          const px = bx + a * 32;
-          ctx.fillRect(px, baseY - 30, 8, H - (baseY - 30));
-          // Arch corners
-          ctx.fillRect(px + 8, baseY - 30, 4, 4);
-          ctx.fillRect(px + 20, baseY - 30, 4, 4);
+          const px = bx + a * 28;
+          ctx.fillRect(px, baseY - 26, 7, H - (baseY - 26));
+          ctx.fillRect(px + 7, baseY - 26, 3, 3);
+          ctx.fillRect(px + 18, baseY - 26, 3, 3);
           if (biome.hasWaterfalls && a === 1) {
-            this.drawPixelWaterfall(ctx, px + 10, baseY - 30, 10, H - (baseY - 30), biome, time);
+            this.drawPixelWaterfall(ctx, px + 9, baseY - 26, 8, H - (baseY - 26), biome, time);
           }
         }
       } else if (kind === 1) {
-        // Ancient Watchtower Spire with lit pixel windows
-        const tx = bx + 36;
-        ctx.fillRect(tx, baseY - 72, 28, H - (baseY - 72));
-        ctx.fillRect(tx - 4, baseY - 76, 36, 5);
-        ctx.fillRect(tx + 4, baseY - 86, 20, 10);
-        ctx.fillRect(tx + 10, baseY - 96, 8, 10);
-        ctx.fillRect(tx + 13, baseY - 104, 2, 8);
-        // Glowing pixel windows
+        // Gothic Watchtower Spire with arched glowing windows
+        const tx = bx + 30;
+        ctx.fillRect(tx, baseY - 58, 24, H - (baseY - 58));
+        ctx.fillRect(tx - 3, baseY - 62, 30, 4);
+        ctx.fillRect(tx + 3, baseY - 70, 18, 8);
+        ctx.fillRect(tx + 8, baseY - 79, 8, 9);
+        ctx.fillRect(tx + 11, baseY - 86, 2, 7);
+        ctx.fillStyle = biome.farHighlight;
+        ctx.fillRect(tx - 3, baseY - 62, 30, 1);
         ctx.fillStyle = biome.midWindow;
-        ctx.fillRect(tx + 8, baseY - 64, 3, 6);
-        ctx.fillRect(tx + 17, baseY - 64, 3, 6);
-        ctx.fillRect(tx + 12, baseY - 46, 4, 8);
+        ctx.fillRect(tx + 6, baseY - 52, 3, 5);
+        ctx.fillRect(tx + 15, baseY - 52, 3, 5);
+        ctx.fillRect(tx + 10, baseY - 37, 4, 7);
       } else {
-        // Stepped Temple Dome Silhouette
-        const dx = bx + 20;
-        ctx.fillRect(dx, baseY - 44, 68, H - (baseY - 44));
-        ctx.fillRect(dx + 8, baseY - 54, 52, 10);
-        ctx.fillRect(dx + 18, baseY - 64, 32, 10);
-        ctx.fillRect(dx + 28, baseY - 70, 12, 6);
-        ctx.fillRect(dx + 33, baseY - 78, 2, 8);
+        // Ancient Stepped Temple Dome
+        const dx = bx + 18;
+        ctx.fillRect(dx, baseY - 36, 56, H - (baseY - 36));
+        ctx.fillRect(dx + 6, baseY - 44, 44, 8);
+        ctx.fillRect(dx + 14, baseY - 52, 28, 8);
+        ctx.fillRect(dx + 22, baseY - 57, 12, 5);
+        ctx.fillRect(dx + 27, baseY - 63, 2, 6);
         ctx.fillStyle = biome.midWindow;
         for (let w = 0; w < 3; w++) {
-          ctx.fillRect(dx + 14 + w * 18, baseY - 34, 4, 7);
+          ctx.fillRect(dx + 11 + w * 15, baseY - 28, 3, 6);
         }
       }
     }
 
-    // Soft atmospheric horizon mist band separating background from playable foreground
+    // Soft atmospheric depth mist separating background from playable foreground
     ctx.fillStyle = biome.mistColor;
-    ctx.fillRect(0, horizonY - 6, W, 38);
+    ctx.fillRect(0, horizonY - 4, W, 28);
     ctx.fillRect(0, horizonY + 12, W, H - horizonY);
   }
 
@@ -306,16 +344,16 @@ export class PixelArtRenderer {
     ctx.fillStyle = biome.waterColor;
     ctx.fillRect(x, y, w, h);
     ctx.fillStyle = biome.waterFoam;
-    const scroll = Math.floor(time * 28);
-    for (let fy = 0; fy < h; fy += 6) {
+    const scroll = Math.floor(time * 24);
+    for (let fy = 0; fy < h; fy += 5) {
       const sy = y + ((fy + scroll) % h);
-      ctx.fillRect(x + 2, sy, 2, 3);
-      ctx.fillRect(x + w - 4, y + ((fy + scroll + 3) % h), 2, 2);
+      ctx.fillRect(x + 1, sy, 2, 3);
+      ctx.fillRect(x + w - 3, y + ((fy + scroll + 2) % h), 1, 2);
     }
   }
 
   // ==========================================================================
-  // 3. AUTOTILED PIXEL-ART TERRAIN SPANS WITH CARVED VIADUCT ARCHES
+  // 3. CRISP 2PX-STEPPED AUTOTILED STONE VIADUCTS & RECESSED KEYSTONE ARCHES
   // ==========================================================================
   private drawTerrainSpans(
     ctx: CanvasRenderingContext2D,
@@ -328,7 +366,7 @@ export class PixelArtRenderer {
     ppm: number
   ): void {
     const H = this.height;
-    const stepPx = 4; // Crisp 4px terrain sampling strips aligned to pixel masonry
+    const stepPx = 2; // Crisp 2px strips keep slopes smooth and masonry razor-sharp
 
     for (let i = 0; i < state.spans.length; i++) {
       const span = state.spans[i];
@@ -363,81 +401,94 @@ export class PixelArtRenderer {
       const topY = toY(sample.y);
       if (topY >= H + 4) continue;
 
-      // World-locked tile coordinates so stonework NEVER swims as the camera moves!
-      const worldPixX = Math.floor(wx * 16);
+      const worldPixX = Math.floor(wx * 14);
       const colH = H - topY + 2;
 
-      // Base masonry fill
+      // Base stone masonry fill
       ctx.fillStyle = biome.brickMid;
       ctx.fillRect(px, topY + 4, stepPx, colH);
 
-      // Horizontal brick courses (6px tall bricks, staggered mortar seams)
+      // World-locked staggered pixel brick courses (6px tall bricks)
       const brickH = 6;
       const courseStart = topY + 5;
       for (let by = courseStart; by < H; by += brickH) {
         const courseIdx = Math.floor((by - topY) / brickH);
-        const brickIdx = Math.floor((worldPixX + (courseIdx % 2) * 7) / 14);
+        const shiftX = worldPixX + (courseIdx % 2) * 6;
+        const brickIdx = Math.floor(shiftX / 12);
         const rnd = hash2(brickIdx, courseIdx + 17);
 
-        // Recessed stone arch opening lower down on the bridge!
-        const archCycle = ((worldPixX % 84) + 84) % 84;
-        const archCenterDist = Math.abs(archCycle - 42);
-        const archDepth = by - (topY + 24);
-        const inArchCutout =
-          archDepth > 0 &&
-          archCenterDist < 26 &&
-          (archDepth > 14 || archCenterDist * archCenterDist + (14 - archDepth) * (14 - archDepth) < 26 * 26);
+        // Recessed viaduct arch bay with shadowed inner back-wall (never flat pitch-black void!)
+        const archCycle = ((worldPixX % 76) + 76) % 76;
+        const archCenterDist = Math.abs(archCycle - 38);
+        const archDepth = by - (topY + 22);
+        const archRadius = 22;
+        const archCrownY = 12;
+        const distSq = archCenterDist * archCenterDist + Math.max(0, archCrownY - archDepth) ** 2;
+        const inArch = archDepth > 0 && archCenterDist < archRadius && (archDepth >= archCrownY || distSq < archRadius * archRadius);
+        const isArchRim =
+          archDepth >= -3 &&
+          archCenterDist <= archRadius + 3 &&
+          !inArch &&
+          (archDepth >= archCrownY || distSq <= (archRadius + 4) * (archRadius + 4));
 
-        if (inArchCutout) {
-          // Deep recessed dark stone shadow under arch (lets silhouette read like Dead Cells ramparts)
+        if (inArch) {
+          // Recessed shadowed back-wall bricks (atmospheric depth instead of flat black hole)
           ctx.fillStyle = biome.deepVoid;
           ctx.fillRect(px, by, stepPx, brickH);
-          // Arch rim stone highlight
-          if (Math.abs(archCenterDist - 25) <= 2 || (archDepth >= 0 && archDepth <= 4)) {
-            ctx.fillStyle = biome.brickDark;
-            ctx.fillRect(px, by, stepPx, 2);
+          // Subtle recessed distant pillar/brick hint inside the arch
+          if (archCenterDist < 4 || (courseIdx % 2 === 0 && rnd > 0.6)) {
+            ctx.fillStyle = biome.mortar;
+            ctx.fillRect(px, by, stepPx, brickH - 1);
           }
           continue;
         }
 
-        // Individual hand-varied pixel bricks
+        if (isArchRim) {
+          // Carved voussoir arch rim stones!
+          ctx.fillStyle = archCenterDist < 4 ? biome.capMid : biome.brickLight;
+          ctx.fillRect(px, by, stepPx, brickH - 1);
+          ctx.fillStyle = biome.outline;
+          ctx.fillRect(px, by + brickH - 1, stepPx, 1);
+          continue;
+        }
+
+        // Hand-varied pixel bricks
         ctx.fillStyle =
-          by > topY + 44
+          by > topY + 42
             ? biome.brickDark
             : rnd > 0.72
               ? biome.brickLight
-              : rnd < 0.25
+              : rnd < 0.24
                 ? biome.brickDark
                 : biome.brickMid;
         ctx.fillRect(px, by, stepPx, brickH - 1);
 
-        // Subtle top-edge highlight on lighter upper bricks
-        if (rnd > 0.65 && by < topY + 34) {
+        if (rnd > 0.66 && by < topY + 30) {
           ctx.fillStyle = biome.capShadow;
           ctx.fillRect(px, by, stepPx, 1);
         }
 
-        // Crisp 1px mortar line
+        // Crisp 1px mortar lines
         ctx.fillStyle = biome.mortar;
         ctx.fillRect(px, by + brickH - 1, stepPx, 1);
-        if ((worldPixX + (courseIdx % 2) * 7) % 14 < stepPx) {
+        if (((shiftX % 12) + 12) % 12 < stepPx) {
           ctx.fillRect(px, by, 1, brickH);
         }
       }
 
-      // Decorative carved rune/trim band 14px below deck
+      // Carved ornamental trim frieze 13px below deck
       ctx.fillStyle = biome.mortar;
-      ctx.fillRect(px, topY + 13, stepPx, 1);
+      ctx.fillRect(px, topY + 12, stepPx, 1);
       ctx.fillStyle = biome.brickDark;
-      ctx.fillRect(px, topY + 14, stepPx, 3);
-      if (Math.floor(worldPixX / 6) % 2 === 0) {
+      ctx.fillRect(px, topY + 13, stepPx, 3);
+      if (Math.floor(worldPixX / 5) % 2 === 0) {
         ctx.fillStyle = biome.trimAccent;
-        ctx.fillRect(px + 1, topY + 15, 2, 1);
+        ctx.fillRect(px, topY + 14, 2, 1);
       }
       ctx.fillStyle = biome.mortar;
-      ctx.fillRect(px, topY + 17, stepPx, 1);
+      ctx.fillRect(px, topY + 16, stepPx, 1);
 
-      // Crisp 4px beveled top ledge cap + 1px dark outline
+      // Crisp 4px beveled top flagstone deck + 1px dark outline
       ctx.fillStyle = biome.outline;
       ctx.fillRect(px, topY - 1, stepPx, 1);
       ctx.fillStyle = biome.capLight;
@@ -447,29 +498,28 @@ export class PixelArtRenderer {
       ctx.fillStyle = biome.capShadow;
       ctx.fillRect(px, topY + 3, stepPx, 2);
 
-      // Organic pixel tufts / hanging moss / weathered pebbles along the ledge
-      const tuftSeed = hash2(Math.floor(worldPixX / 4), 91);
-      if (tuftSeed > 0.78) {
+      // Hanging moss / sandstone tufts & tiny surface pebbles
+      const tuftSeed = hash2(Math.floor(worldPixX / 3), 91);
+      if (tuftSeed > 0.82) {
         ctx.fillStyle = biome.foliageDark;
-        ctx.fillRect(px, topY + 4, 3, 3);
+        ctx.fillRect(px, topY + 4, 2, 3);
         ctx.fillStyle = biome.foliageLight;
-        ctx.fillRect(px + 1, topY + 2, 2, 2);
-      } else if (tuftSeed < 0.08) {
-        // Tiny pixel grass blade / pebble sitting on top of the deck
+        ctx.fillRect(px, topY + 2, 2, 2);
+      } else if (tuftSeed < 0.06) {
         ctx.fillStyle = biome.foliageLight;
-        ctx.fillRect(px + 1, topY - 2, 1, 2);
+        ctx.fillRect(px, topY - 2, 1, 2);
       }
 
-      // Chasm cliff edge vertical 1px outline
-      if (wx - span.startX < 0.28 || span.endX - wx < 0.28) {
+      // Chasm cliff vertical 1px outline
+      if (wx - span.startX < 0.22 || span.endX - wx < 0.22) {
         ctx.fillStyle = biome.outline;
-        ctx.fillRect(wx - span.startX < 0.28 ? px : px + stepPx - 1, topY, 1, colH);
+        ctx.fillRect(wx - span.startX < 0.22 ? px : px + stepPx - 1, topY, 1, colH);
       }
     }
   }
 
   // ==========================================================================
-  // 4. PIXEL-ART ARCHITECTURAL STRUCTURES, TORCHES, BANNERS & FINISH PORTAL
+  // 4. GROUNDED STONE PORTICOS, SCULPTED PLATFORMS, BRAZIERS & FINISH PORTAL
   // ==========================================================================
   private drawStructures(
     ctx: CanvasRenderingContext2D,
@@ -481,7 +531,7 @@ export class PixelArtRenderer {
     toY: (wy: number) => number,
     ppm: number
   ): void {
-    // Periodic atmospheric pixel braziers on solid ground (every 18m)
+    // Periodic atmospheric pixel braziers — SKIP inside arches, barriers, monoliths, or bounce pads!
     const firstBrazier = Math.floor((worldLeft - 4) / 18) * 18;
     const bFrame = Math.floor(state.time * 8) % 3;
     const brazierSprite = this.sprites.brazier[bFrame];
@@ -489,10 +539,17 @@ export class PixelArtRenderer {
       if (bx < 4) continue;
       const g = sampleTerrain(state.spans, bx);
       if (!g.solid) continue;
+      const blocked = state.structures.some(
+        (st) =>
+          !st.shattered &&
+          (st.kind === 'arch' || st.kind === 'barrier' || st.kind === 'monolith' || st.kind === 'bounce') &&
+          bx >= st.x - 1.5 &&
+          bx <= st.x + st.width + 1.5
+      );
+      if (blocked) continue;
       const px = toX(bx);
       const py = toY(g.y);
-      // Warm stepped torch light halo
-      this.drawSoftGlow(ctx, px, py - 12, 18 + (bFrame === 1 ? 2 : 0), biome.torchMid, 0.22);
+      this.drawSoftGlow(ctx, px, py - 12, 18 + (bFrame === 1 ? 2 : 0), biome.torchMid, 0.20);
       ctx.drawImage(brazierSprite.right, px - brazierSprite.anchorX, py - brazierSprite.anchorY);
     }
 
@@ -500,7 +557,7 @@ export class PixelArtRenderer {
       const st = state.structures[i];
       if (st.shattered) continue;
       if (st.x + st.width < worldLeft - 4 || st.x > worldRight + 4) continue;
-      this.drawSingleStructure(ctx, st, biome, state.time, toX, toY, ppm);
+      this.drawSingleStructure(ctx, state, st, biome, state.time, toX, toY, ppm);
     }
 
     // Monumental Sanctum Finish Portal at stage end!
@@ -517,6 +574,7 @@ export class PixelArtRenderer {
 
   private drawSingleStructure(
     ctx: CanvasRenderingContext2D,
+    state: RunState,
     st: WorldStructure,
     biome: PixelBiomePalette,
     time: number,
@@ -529,19 +587,19 @@ export class PixelArtRenderer {
 
     if (st.kind === 'platform' || st.kind === 'bridge') {
       const topY = toY(st.y + st.height);
-      const h = Math.max(8, Math.round(st.height * ppm));
+      const h = Math.max(9, Math.round(st.height * ppm));
       const crumbleShake = st.collapseTimer && st.collapseTimer > 0 ? Math.round(Math.sin(time * 48) * 1.5) : 0;
       const py = topY + crumbleShake;
 
-      // Crisp dark outline
+      // Crisp dark outline + beveled top cap
       ctx.fillStyle = biome.outline;
       ctx.fillRect(x0 - 1, py - 1, w + 2, h + 2);
-      // Top bevel cap
       ctx.fillStyle = biome.capLight;
       ctx.fillRect(x0, py, w, 2);
       ctx.fillStyle = biome.capMid;
       ctx.fillRect(x0, py + 2, w, 2);
-      // Carved stone underside with bricks & glowing rune trim
+
+      // Detailed pixel stone bricks across platform body
       ctx.fillStyle = biome.brickMid;
       ctx.fillRect(x0, py + 4, w, Math.max(2, h - 4));
       ctx.fillStyle = biome.brickDark;
@@ -549,54 +607,126 @@ export class PixelArtRenderer {
       for (let bx = x0 + 6; bx < x0 + w - 4; bx += 10) {
         ctx.fillStyle = biome.mortar;
         ctx.fillRect(bx, py + 4, 1, h - 4);
+        ctx.fillStyle = biome.brickLight;
+        ctx.fillRect(bx + 1, py + 4, 4, 1);
         ctx.fillStyle = biome.trimAccent;
-        ctx.fillRect(bx + 3, py + 5, 3, 1);
+        ctx.fillRect(bx + 3, py + Math.min(h - 3, 6), 3, 1);
       }
-      // Hanging chains / brackets under each end of floating platform
-      ctx.fillStyle = biome.outline;
-      ctx.fillRect(x0 + 3, py + h + 1, 3, 4);
-      ctx.fillRect(x0 + w - 6, py + h + 1, 3, 4);
-      ctx.fillStyle = biome.capShadow;
-      ctx.fillRect(x0 + 4, py + h + 1, 1, 3);
-      ctx.fillRect(x0 + w - 5, py + h + 1, 1, 3);
-    } else if (st.kind === 'arch') {
-      const groundY = toY(st.y);
-      const clearH = Math.round((st.clearance ?? 1.2) * ppm);
-      const roofH = Math.max(14, Math.round((st.height - (st.clearance ?? 1.2)) * ppm));
-      const roofTop = groundY - clearH - roofH;
 
-      // Left & right carved stone pillars
+      // Sculpted stone corbel brackets + hanging pixel vines under platform
       ctx.fillStyle = biome.outline;
-      ctx.fillRect(x0 - 1, roofTop, 9, clearH + roofH);
-      ctx.fillRect(x0 + w - 8, roofTop, 9, clearH + roofH);
-      ctx.fillStyle = biome.brickMid;
-      ctx.fillRect(x0, roofTop + 2, 7, clearH + roofH - 2);
-      ctx.fillRect(x0 + w - 7, roofTop + 2, 7, clearH + roofH - 2);
-      ctx.fillStyle = biome.brickLight;
-      ctx.fillRect(x0 + 1, roofTop + 2, 2, clearH + roofH - 2);
-      ctx.fillRect(x0 + w - 6, roofTop + 2, 2, clearH + roofH - 2);
-
-      // Heavy lintel roof beam (player slides under!)
-      ctx.fillStyle = biome.outline;
-      ctx.fillRect(x0 - 3, roofTop - 1, w + 6, roofH + 2);
-      ctx.fillStyle = biome.capLight;
-      ctx.fillRect(x0 - 2, roofTop, w + 4, 2);
-      ctx.fillStyle = biome.brickMid;
-      ctx.fillRect(x0 - 2, roofTop + 2, w + 4, roofH - 4);
+      ctx.fillRect(x0 + 3, py + h + 1, 5, 4);
+      ctx.fillRect(x0 + w - 8, py + h + 1, 5, 4);
       ctx.fillStyle = biome.brickDark;
-      ctx.fillRect(x0 - 2, roofTop + roofH - 2, w + 4, 2);
-      // Glowing keystone warning trim on underside of lintel
-      ctx.fillStyle = biome.trimAccent;
-      for (let kx = x0 + 6; kx < x0 + w - 6; kx += 8) {
-        ctx.fillRect(kx, roofTop + roofH - 4, 4, 2);
+      ctx.fillRect(x0 + 4, py + h + 1, 3, 3);
+      ctx.fillRect(x0 + w - 7, py + h + 1, 3, 3);
+      // Hanging moss / ivy strands
+      ctx.fillStyle = biome.foliageDark;
+      ctx.fillRect(x0 + 12, py + h + 1, 2, 5);
+      ctx.fillRect(x0 + w - 16, py + h + 1, 2, 4);
+      ctx.fillStyle = biome.foliageLight;
+      ctx.fillRect(x0 + 12, py + h + 1, 1, 3);
+    } else if (st.kind === 'arch') {
+      // Independently sample left and right terrain elevations so pillars NEVER float on slopes!
+      const leftGround = sampleTerrain(state.spans, st.x + 0.3);
+      const rightGround = sampleTerrain(state.spans, st.x + st.width - 0.3);
+      const leftBaseY = toY(leftGround.solid ? leftGround.y : st.y) + 4;
+      const rightBaseY = toY(rightGround.solid ? rightGround.y : st.y) + 4;
+      const midGroundY = toY(st.y);
+      const clearH = Math.round((st.clearance ?? 1.2) * ppm);
+      const roofH = Math.max(16, Math.round((st.height - (st.clearance ?? 1.2)) * ppm));
+      const roofTop = midGroundY - clearH - roofH;
+      const lintelBottom = roofTop + roofH;
+
+      // Left & Right Fluted Carved Stone Columns (firmly rooted into sloped terrain!)
+      const colW = 8;
+      const leftColH = Math.max(10, leftBaseY - lintelBottom);
+      const rightColH = Math.max(10, rightBaseY - lintelBottom);
+
+      // Left column
+      ctx.fillStyle = biome.outline;
+      ctx.fillRect(x0 - 1, lintelBottom, colW + 2, leftColH);
+      ctx.fillStyle = biome.brickMid;
+      ctx.fillRect(x0, lintelBottom, colW, leftColH);
+      ctx.fillStyle = biome.brickLight;
+      ctx.fillRect(x0 + 1, lintelBottom, 2, leftColH);
+      ctx.fillStyle = biome.brickDark;
+      ctx.fillRect(x0 + colW - 2, lintelBottom, 2, leftColH);
+      // Column capital & base stone
+      ctx.fillStyle = biome.capMid;
+      ctx.fillRect(x0 - 2, lintelBottom, colW + 4, 3);
+      ctx.fillRect(x0 - 2, leftBaseY - 5, colW + 4, 3);
+
+      // Right column
+      const rx = x0 + w - colW;
+      ctx.fillStyle = biome.outline;
+      ctx.fillRect(rx - 1, lintelBottom, colW + 2, rightColH);
+      ctx.fillStyle = biome.brickMid;
+      ctx.fillRect(rx, lintelBottom, colW, rightColH);
+      ctx.fillStyle = biome.brickLight;
+      ctx.fillRect(rx + 1, lintelBottom, 2, rightColH);
+      ctx.fillStyle = biome.brickDark;
+      ctx.fillRect(rx + colW - 2, lintelBottom, 2, rightColH);
+      ctx.fillStyle = biome.capMid;
+      ctx.fillRect(rx - 2, lintelBottom, colW + 4, 3);
+      ctx.fillRect(rx - 2, rightBaseY - 5, colW + 4, 3);
+
+      // Detailed Brick-Textured Temple Portico Lintel (ZERO flat brown boxes!)
+      const lx = x0 - 3;
+      const lw = w + 6;
+      ctx.fillStyle = biome.outline;
+      ctx.fillRect(lx - 1, roofTop - 1, lw + 2, roofH + 2);
+      // Base masonry fill
+      ctx.fillStyle = biome.brickMid;
+      ctx.fillRect(lx, roofTop + 3, lw, roofH - 5);
+
+      // Staggered stone brick courses across the entire lintel face!
+      for (let row = 0; row * 5 < roofH - 6; row++) {
+        const by = roofTop + 4 + row * 5;
+        const bh = Math.min(4, roofTop + roofH - 3 - by);
+        if (bh <= 0) break;
+        const offset = (row % 2) * 6;
+        for (let bx = lx + offset; bx < lx + lw; bx += 12) {
+          const bw = Math.min(11, lx + lw - bx);
+          const r = hash2(bx + st.id, row + 3);
+          ctx.fillStyle = r > 0.65 ? biome.brickLight : r < 0.25 ? biome.brickDark : biome.brickMid;
+          ctx.fillRect(bx, by, bw, bh);
+          ctx.fillStyle = biome.mortar;
+          ctx.fillRect(bx + bw, by, 1, bh);
+        }
+        ctx.fillStyle = biome.mortar;
+        ctx.fillRect(lx, by + bh, lw, 1);
       }
+
+      // Stepped cornice cap & battlements along top of temple portico
+      ctx.fillStyle = biome.capLight;
+      ctx.fillRect(lx, roofTop, lw, 2);
+      ctx.fillStyle = biome.capMid;
+      ctx.fillRect(lx, roofTop + 2, lw, 2);
+      for (let mx = lx + 2; mx < lx + lw - 6; mx += 14) {
+        ctx.fillStyle = biome.outline;
+        ctx.fillRect(mx - 1, roofTop - 4, 8, 4);
+        ctx.fillStyle = biome.capMid;
+        ctx.fillRect(mx, roofTop - 3, 6, 3);
+        ctx.fillStyle = biome.capLight;
+        ctx.fillRect(mx, roofTop - 3, 6, 1);
+      }
+
+      // Underside cornice shadow + glowing carved runic keystone in center
+      ctx.fillStyle = biome.brickDark;
+      ctx.fillRect(lx, lintelBottom - 3, lw, 3);
+      const midX = x0 + Math.floor(w * 0.5);
+      ctx.fillStyle = biome.outline;
+      ctx.fillRect(midX - 5, lintelBottom - 6, 10, 8);
+      ctx.fillStyle = biome.capMid;
+      ctx.fillRect(midX - 4, lintelBottom - 5, 8, 6);
+      ctx.fillStyle = biome.trimAccent;
+      ctx.fillRect(midX - 2, lintelBottom - 3, 4, 2);
     } else if (st.kind === 'barrier') {
       const baseY = toY(st.y);
-      const h = Math.max(24, Math.round(st.height * ppm));
+      const h = Math.max(22, Math.round(st.height * ppm));
       const cx = x0 + Math.round(w * 0.5);
-      // Glowing aura behind crystal barrier
-      this.fillPixelCircle(ctx, cx, baseY - Math.round(h * 0.5), 14, biome.torchGlow);
-      // Jagged faceted pixel crystal pillar
+      this.drawSoftGlow(ctx, cx, baseY - Math.round(h * 0.5), 14, biome.crystalMid, 0.22);
       ctx.fillStyle = biome.outline;
       ctx.fillRect(cx - 6, baseY - h, 12, h);
       ctx.fillRect(cx - 4, baseY - h - 4, 8, 4);
@@ -609,14 +739,13 @@ export class PixelArtRenderer {
       ctx.fillRect(cx - 2, baseY - h - 5, 3, h - 2);
     } else if (st.kind === 'monolith') {
       const baseY = toY(st.y);
-      const h = Math.max(48, Math.round(st.height * ppm));
+      const h = Math.max(42, Math.round(st.height * ppm));
       ctx.fillStyle = biome.outline;
       ctx.fillRect(x0 - 1, baseY - h - 1, w + 2, h + 2);
       ctx.fillStyle = biome.brickDark;
       ctx.fillRect(x0, baseY - h, w, h);
       ctx.fillStyle = biome.brickLight;
       ctx.fillRect(x0 + 1, baseY - h, 2, h);
-      // Pulsing vertical wall-kick rune strip
       const pulse = Math.sin(time * 5 + st.id) > 0;
       ctx.fillStyle = pulse ? biome.crystalLight : biome.trimAccent;
       for (let ry = baseY - h + 6; ry < baseY - 6; ry += 8) {
@@ -642,9 +771,8 @@ export class PixelArtRenderer {
     } else if (st.kind === 'gate' || st.kind === 'ring') {
       const cx = x0 + Math.round(w * 0.5);
       const cy = toY(st.y + st.height * 0.5);
-      const rad = Math.max(10, Math.round(st.height * ppm * 0.42));
-      this.fillPixelCircle(ctx, cx, cy, rad + 4, biome.torchGlow);
-      // Pixel diamond/ring portal gate
+      const rad = Math.max(9, Math.round(st.height * ppm * 0.42));
+      this.drawSoftGlow(ctx, cx, cy, rad + 4, biome.portalRing, 0.18);
       ctx.fillStyle = st.triggered ? '#ffffff' : biome.portalRing;
       for (let a = 0; a < 16; a++) {
         const ang = (a / 16) * Math.PI * 2 + time * 1.5;
@@ -674,26 +802,24 @@ export class PixelArtRenderer {
       }
     } else if (st.kind === 'banner') {
       const baseY = toY(st.y);
-      const h = 34;
+      const h = 30;
       const sway = Math.round(Math.sin(time * 4.5 + st.x) * 2 + (st.ripple ?? 0) * 3);
-      // Wooden/iron pole
       ctx.fillStyle = biome.outline;
       ctx.fillRect(x0 - 1, baseY - h - 2, 3, h + 2);
       ctx.fillStyle = biome.capLight;
       ctx.fillRect(x0, baseY - h - 2, 1, h + 2);
-      // Swaying crimson silk banner pennant
-      for (let by = 0; by < 18; by++) {
-        const bw = by > 13 ? 18 - by : 6;
-        const ox = Math.round((by / 18) * sway);
+      for (let by = 0; by < 16; by++) {
+        const bw = by > 11 ? 16 - by : 6;
+        const ox = Math.round((by / 16) * sway);
         ctx.fillStyle = '#120917';
         ctx.fillRect(x0 + 1 + ox, baseY - h + 2 + by, bw + 2, 1);
-        ctx.fillStyle = by % 6 === 0 ? '#ffe08a' : '#d62849';
+        ctx.fillStyle = by % 5 === 0 ? '#ffe08a' : '#d62849';
         ctx.fillRect(x0 + 2 + ox, baseY - h + 2 + by, bw, 1);
       }
     } else if (st.kind === 'boulder') {
       const cx = toX(st.x + st.width * 0.5);
       const cy = toY(st.y + st.height * 0.5);
-      const r = Math.max(8, Math.round(st.width * ppm * 0.45));
+      const r = Math.max(7, Math.round(st.width * ppm * 0.45));
       this.fillPixelCircle(ctx, cx, cy, r + 1, biome.outline);
       this.fillPixelCircle(ctx, cx, cy, r, biome.brickMid);
       this.fillPixelCircle(ctx, cx - 2, cy - 2, Math.max(3, r - 3), biome.capShadow);
@@ -720,24 +846,21 @@ export class PixelArtRenderer {
     biome: PixelBiomePalette,
     time: number
   ): void {
-    // Monumental pixel-art stone Sanctum Archway + swirling portal energy
-    this.fillPixelCircle(ctx, px, py - 28, 32, biome.torchGlow);
-    // Outer stone pillars
+    this.drawSoftGlow(ctx, px, py - 24, 30, biome.portalRing, 0.24);
     ctx.fillStyle = biome.outline;
-    ctx.fillRect(px - 22, py - 56, 9, 56);
-    ctx.fillRect(px + 13, py - 56, 9, 56);
-    ctx.fillRect(px - 26, py - 64, 52, 10);
+    ctx.fillRect(px - 20, py - 50, 8, 50);
+    ctx.fillRect(px + 12, py - 50, 8, 50);
+    ctx.fillRect(px - 24, py - 58, 48, 10);
     ctx.fillStyle = biome.brickMid;
-    ctx.fillRect(px - 21, py - 55, 7, 55);
-    ctx.fillRect(px + 14, py - 55, 7, 55);
-    ctx.fillRect(px - 25, py - 63, 50, 8);
+    ctx.fillRect(px - 19, py - 49, 6, 49);
+    ctx.fillRect(px + 13, py - 49, 6, 49);
+    ctx.fillRect(px - 23, py - 57, 46, 8);
     ctx.fillStyle = biome.capLight;
-    ctx.fillRect(px - 25, py - 63, 50, 2);
+    ctx.fillRect(px - 23, py - 57, 46, 2);
 
-    // Swirling energy core
     const pulse = Math.round(Math.sin(time * 5) * 2);
-    this.fillPixelCircle(ctx, px, py - 28, 14 + pulse, biome.portalRing);
-    this.fillPixelCircle(ctx, px, py - 28, 9, biome.portalCore);
+    this.fillPixelCircle(ctx, px, py - 24, 12 + pulse, biome.portalRing);
+    this.fillPixelCircle(ctx, px, py - 24, 8, biome.portalCore);
   }
 
   // ==========================================================================
@@ -758,8 +881,8 @@ export class PixelArtRenderer {
       const sh = state.shards[i];
       if (sh.collected || sh.x < worldLeft - 2 || sh.x > worldRight + 2) continue;
       const px = toX(sh.x);
-      const py = toY(sh.y) + Math.round(Math.sin(state.time * 4.2 + sh.phase) * 2.5);
-      this.fillPixelCircle(ctx, px, py, 7, biome.torchGlow);
+      const py = toY(sh.y) + Math.round(Math.sin(state.time * 4.2 + sh.phase) * 2);
+      this.drawSoftGlow(ctx, px, py, 7, biome.torchMid, 0.16);
       ctx.drawImage(sp.right, px - sp.anchorX, py - sp.anchorY);
     }
   }
@@ -806,26 +929,24 @@ export class PixelArtRenderer {
         yHover = Math.round(Math.sin(state.time * (enraged ? 4.5 : 2.6) + e.phase) * 3);
       }
 
-      // Ground contact shadow for grounded enemies
       if (e.kind === 'scarab' && !isDying) {
         ctx.fillStyle = 'rgba(8, 5, 16, 0.55)';
         ctx.fillRect(px - 8, py - 1, 16, 2);
       }
 
-      // Boss enraged / telegraph aura
       if (isBoss && !isDying) {
-        this.fillPixelCircle(
+        this.drawSoftGlow(
           ctx,
           px,
           py - 18 * scale + yHover,
           26 + Math.round(Math.sin(state.time * 8) * 3),
-          enraged ? 'rgba(255, 59, 92, 0.28)' : biome.torchGlow
+          enraged ? '#ff3b5c' : biome.torchMid,
+          0.26
         );
       } else if (tele > 0.35 && !isDying) {
-        this.fillPixelCircle(ctx, px, py - 8 + yHover, 12, 'rgba(255, 140, 66, 0.32)');
+        this.drawSoftGlow(ctx, px, py - 8 + yHover, 12, '#ff8c42', 0.24);
       }
 
-      // Source sprites face left for scarab/drone/golem; flip if facing right
       const faceRight = (e.facing ?? -1) > 0;
       const img = hitFlash
         ? faceRight
@@ -855,11 +976,10 @@ export class PixelArtRenderer {
       }
       ctx.restore();
 
-      // Crisp 1px-outlined floating pixel HP bar for damaged non-boss multi-hit enemies
       if (!isDying && !isBoss && maxHp > 25 && (hp < maxHp || tele > 0.3)) {
         const bw = 20;
         const bx = px - Math.floor(bw * 0.5);
-        const by = py - sprite.h * scale - 6 + yHover;
+        const by = py - sprite.h * scale - 5 + yHover;
         const fillW = Math.max(1, Math.round((hp / maxHp) * bw));
         ctx.fillStyle = '#0a0712';
         ctx.fillRect(bx - 1, by - 1, bw + 2, 4);
@@ -868,21 +988,20 @@ export class PixelArtRenderer {
       }
     }
 
-    // Plasma Energy Orbs
     for (let i = 0; i < state.orbs.length; i++) {
       const o = state.orbs[i];
       if (!o.active) continue;
       const ox = toX(o.x);
       const oy = toY(o.y);
       const col = o.parried ? '#6ef3ff' : '#ff4268';
-      this.fillPixelCircle(ctx, ox, oy, 9, o.parried ? 'rgba(110, 243, 255, 0.30)' : 'rgba(255, 66, 104, 0.32)');
+      this.drawSoftGlow(ctx, ox, oy, 9, col, 0.25);
       this.fillPixelCircle(ctx, ox, oy, 4, col);
       this.fillPixelCircle(ctx, ox, oy, 2, '#ffffff');
     }
   }
 
   // ==========================================================================
-  // 7. HERO RONIN, CRIMSON PIXEL SCARF & SHADOW DASH AFTERIMAGES
+  // 7. HERO RONIN, NECK-ANCHORED CRIMSON SCARF & SHADOW DASH AFTERIMAGES
   // ==========================================================================
   private drawHero(
     ctx: CanvasRenderingContext2D,
@@ -893,8 +1012,10 @@ export class PixelArtRenderer {
   ): void {
     const r = state.runner;
     const facingRight = (r.facing || 1) >= 0;
+    const hx = toX(r.x);
+    const hy = toY(r.y);
 
-    // 1. Shadow Dash cyan-violet pixel silhouette afterimages
+    // 1. Shadow Dash pixel silhouette afterimages
     if (state.afterimages) {
       for (let i = 0; i < state.afterimages.length; i++) {
         const a = state.afterimages[i];
@@ -914,18 +1035,25 @@ export class PixelArtRenderer {
       }
     }
 
-    // 2. Flowing Crimson Pixel Scarf (2-pass: dark outline first, vivid crimson core on top!)
+    // 2. Neck-Anchored Flowing Crimson Pixel Scarf (shifted to lock directly onto hero collar!)
     if (state.scarf.length > 1) {
+      const neckTargetX = hx + (facingRight ? -2 : 2);
+      const neckTargetY = hy - (r.sliding ? 8 : 15);
+      const rawX0 = toX(state.scarf[0].x);
+      const rawY0 = toY(state.scarf[0].y);
+      const shiftX = neckTargetX - rawX0;
+      const shiftY = neckTargetY - rawY0;
+
       for (let pass = 0; pass < 2; pass++) {
         for (let i = 0; i < state.scarf.length - 1; i++) {
           const n0 = state.scarf[i];
           const n1 = state.scarf[i + 1];
-          const x0 = toX(n0.x);
-          const y0 = toY(n0.y);
-          const x1 = toX(n1.x);
-          const y1 = toY(n1.y);
+          const x0 = toX(n0.x) + shiftX;
+          const y0 = toY(n0.y) + shiftY;
+          const x1 = toX(n1.x) + shiftX;
+          const y1 = toY(n1.y) + shiftY;
           const steps = Math.max(1, Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)));
-          const thick = i < 4 ? 3 : 2;
+          const thick = i < 4 ? 2 : 1;
           for (let s = 0; s <= steps; s++) {
             const t = s / steps;
             const sx = Math.round(x0 + (x1 - x0) * t);
@@ -958,26 +1086,20 @@ export class PixelArtRenderer {
       sprite = this.sprites.heroIdle[idleIdx];
     }
 
-    const hx = toX(r.x);
-    const hy = toY(r.y);
-
-    // Subtle ground contact shadow
     if (r.grounded) {
       ctx.fillStyle = 'rgba(8, 5, 16, 0.55)';
       ctx.fillRect(hx - 6, hy - 1, 12, 2);
     }
 
-    // Soft stepped golden/cyan aura around hero
     this.drawSoftGlow(
       ctx,
       hx + (facingRight ? 4 : -4),
       hy - 12,
-      r.dashing ? 18 : 13,
+      r.dashing ? 16 : 12,
       r.dashing ? '#6ef3ff' : biome.torchMid,
-      r.dashing ? 0.24 : 0.14
+      r.dashing ? 0.24 : 0.12
     );
 
-    // Blink on i-frames (unless dashing)
     const invulnBlink = r.invulnTimer > 0 && !r.dashing && Math.floor(state.time * 24) % 2 === 0;
     const img = invulnBlink
       ? facingRight
@@ -1014,19 +1136,18 @@ export class PixelArtRenderer {
       const k = s.life / s.maxLife;
       const sx = toX(s.x);
       const sy = toY(s.y);
-      const rad = Math.max(10, Math.round(s.radius * ppm * 0.55));
+      const rad = Math.max(9, Math.round(s.radius * ppm * 0.55));
 
       ctx.save();
       ctx.globalAlpha = Math.min(1, k * 1.4);
       if (s.kind === 'slash') {
-        // Crisp stepped pixel-art crescent smear arc (Katana ZERO style!)
         const dir = Math.cos(s.angle) >= 0 ? 1 : -1;
         const startA = dir > 0 ? -1.15 : Math.PI - 1.15;
         const endA = dir > 0 ? 1.05 : Math.PI + 1.05;
         for (let step = 0; step <= 18; step++) {
           const t = step / 18;
           const a = startA + (endA - startA) * t;
-          const thickness = Math.round(Math.sin(t * Math.PI) * 5 * k + 1);
+          const thickness = Math.round(Math.sin(t * Math.PI) * 4 * k + 1);
           const ax = sx + Math.round(Math.cos(a) * rad);
           const ay = sy + Math.round(Math.sin(a) * rad * 0.72);
           ctx.fillStyle = s.color;
@@ -1037,7 +1158,6 @@ export class PixelArtRenderer {
           }
         }
       } else {
-        // Crisp expanding pixel parry / slam ring
         const curR = Math.round(rad * (0.5 + (1 - k) * 0.9));
         ctx.fillStyle = s.color;
         for (let a = 0; a < 24; a++) {
@@ -1052,7 +1172,7 @@ export class PixelArtRenderer {
   }
 
   // ==========================================================================
-  // 9. PIXEL PARTICLES & FOREGROUND ATMOSPHERIC EMBERS
+  // 9. CRISP 1-3PX PIXEL PARTICLES & DRIFTING ATMOSPHERIC EMBERS
   // ==========================================================================
   private drawParticles(
     ctx: CanvasRenderingContext2D,
@@ -1074,28 +1194,27 @@ export class PixelArtRenderer {
       ctx.globalAlpha = Math.min(1, k * 1.15);
       ctx.fillStyle = p.color;
       if (p.kind === 'ring') {
-        const ringR = Math.max(3, Math.round(p.size * 14 * (1 - k * 0.65)));
+        const ringR = Math.max(3, Math.round(p.size * 12 * (1 - k * 0.65)));
         for (let a = 0; a < 16; a++) {
           const ang = (a / 16) * Math.PI * 2;
           ctx.fillRect(px + Math.round(Math.cos(ang) * ringR), py + Math.round(Math.sin(ang) * ringR), 1, 1);
         }
       } else {
-        const sz = Math.max(1, Math.min(3, Math.round(p.size * 6 * k)));
+        const sz = Math.max(1, Math.min(3, Math.round(p.size * 5 * k)));
         ctx.fillRect(px, py, sz, sz);
       }
       ctx.restore();
     }
 
-    // Drifting foreground pixel embers / fireflies for rich indie atmosphere
-    for (let e = 0; e < 24; e++) {
-      const speed = 10 + (e % 5) * 6;
-      const ex = (((Math.floor(hash2(e, 7) * W - state.time * speed - state.camera.x * 16)) % W) + W) % W;
+    for (let e = 0; e < 20; e++) {
+      const speed = 9 + (e % 5) * 5;
+      const ex = (((Math.floor(hash2(e, 7) * W - state.time * speed - state.camera.x * 14)) % W) + W) % W;
       const ey =
-        (((Math.floor(hash2(e, 19) * H - state.time * (4 + (e % 3) * 3) + Math.sin(state.time * 2 + e) * 6)) % H) +
+        (((Math.floor(hash2(e, 19) * H - state.time * (3 + (e % 3) * 2) + Math.sin(state.time * 2 + e) * 5)) % H) +
           H) %
         H;
       ctx.fillStyle = e % 3 === 0 ? '#ffffff' : biome.emberColor;
-      ctx.fillRect(ex, ey, e % 5 === 0 ? 2 : 1, 1);
+      ctx.fillRect(ex, ey, 1, 1);
     }
   }
 
@@ -1106,22 +1225,20 @@ export class PixelArtRenderer {
     W: number,
     H: number
   ): void {
-    // Subtle light pulse flash on shard pickup / parry / kill
     if (state.lightPulse > 0.05) {
       ctx.save();
-      ctx.globalAlpha = Math.min(0.22, state.lightPulse * 0.25);
+      ctx.globalAlpha = Math.min(0.20, state.lightPulse * 0.22);
       ctx.fillStyle = biome.sunCore;
       ctx.fillRect(0, 0, W, H);
       ctx.restore();
     }
 
-    // Crisp subtle top/bottom pixel cinematic vignette bars
-    ctx.fillStyle = 'rgba(6, 4, 14, 0.22)';
-    ctx.fillRect(0, 0, W, 12);
-    ctx.fillRect(0, H - 14, W, 14);
+    ctx.fillStyle = 'rgba(6, 4, 14, 0.20)';
+    ctx.fillRect(0, 0, W, 10);
+    ctx.fillRect(0, H - 12, W, 12);
   }
 
   dispose(): void {
-    // Pure 2D canvas — nothing to release!
+    // Pure 2D canvas
   }
 }

@@ -1,6 +1,6 @@
 const IS_BETA_SCOPE = self.location.pathname.includes('/beta/');
 const CACHE_PREFIX = IS_BETA_SCOPE ? 'pixel-stride-beta-pwa-' : 'pixel-stride-pwa-';
-const CACHE_NAME = `${CACHE_PREFIX}v13.0.0-stride-pixel-beta5`;
+const CACHE_NAME = `${CACHE_PREFIX}v13.0.0-stride-pixel-beta6`;
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
