@@ -411,6 +411,33 @@ class StageBuilder {
     return this;
   }
 
+  boss(x: number, bossName: string, yOffset = 1.9): this {
+    const baseY = this.groundY(x) + yOffset;
+    this.enemies.push({
+      id: this.alloc(),
+      kind: 'golem',
+      x,
+      y: baseY,
+      baseX: x,
+      baseY,
+      vx: 0,
+      vy: 0,
+      width: 2.5,
+      height: 3.1,
+      alive: true,
+      hitAnim: 0,
+      patrolRange: 0,
+      fireCooldown: 1.0,
+      telegraphTimer: 0,
+      phase: (x * 0.21) % (Math.PI * 2),
+      maxHp: 180,
+      hp: 180,
+      isBoss: true,
+      bossName,
+    });
+    return this;
+  }
+
   build(
     id: string,
     worldId: WorldId,
@@ -442,74 +469,56 @@ class StageBuilder {
 
 function buildDunes1(): StageDefinition {
   const b = new StageBuilder()
-    // Opening sweeping dawn dunes
+    // Compact, tight vertical action-platformer layout (~200m to Sanctum Portal)
+    // Span 1 (-18 -> 64): Sunlit promenade & multi-tier ruins
     .span([
       [42, 0],
-      [26, -3.2],
+      [20, -1.6],
+      [20, 0.8],
+    ])
+    // Jumpable 6.2m chasm (64 -> 70.2)
+    .chasm(6.2, -0.4)
+    // Span 2 (70.2 -> 138): Vertical bridge gauntlet & crystal barrier
+    .span([
+      [24, -1.2],
       [22, 1.4],
-      [28, -2.2],
-      [34, 0],
+      [21.8, 0],
     ])
-    .chasm(9.5, -0.8)
+    // Jumpable 6.8m chasm (138 -> 144.8)
+    .chasm(6.8, 0.2)
+    // Span 3 (144.8 -> 226): Boss Arena (155..198) & Sanctum Finish Portal (200)
     .span([
-      [26, -1.6],
-      [28, 2.0],
-      [30, -3.4],
-      [34, 0],
-    ])
-    .chasm(10.5, 0.4)
-    .span([
-      [36, -1.8],
-      [34, 0.8],
-      [32, -2.8],
-      [44, 0],
-    ])
-    .chasm(11.0, -0.6)
-    .span([
-      [38, -1.2],
-      [34, 1.4],
-      [58, 0],
+      [24, 0],
+      [57.2, 0],
     ]);
 
-  // Clean player-controlled opening: shard line -> Sentinel Drone -> Sand Scarab -> Arch -> Guardian Golem Parry duel!
-  b.shardArc(16, 26, 1.1, 1.1, 0.3, 4)
-    .drone(34, 2.0)
-    .scarab(58, 3.2)
-    .arch(74, 8.5)
-    .shardArc(75, 81.5, 0.55, 0.55, 0, 4)
-    .golem(104, 1.8)
-    .shardArc(100, 114, 1.2, 1.2, 2.4, 5)
-    // First chasm leap + Light Gate welcome
-    .gate(138.5, 0, -2.2)
-    .shardArcAbs(134, 146, -2.4, -2.2, 2.4, 5)
-    // Second span: downhill dive + crystal barrier + leap pad + viaduct + Scarab + boulder
-    .barrier(164)
-    .bounce(174)
-    .platform(182, 2.9, 14)
-    .drone(190, 4.4)
-    .shardArcAbs(184, 194, b.groundY(189) + 4.4, b.groundY(189) + 4.4, 0.5, 5)
-    .scarab(206, 3.0)
-    .arch(216, 9.0)
-    .shardArc(217, 224, 3.3, 3.3, 0.5, 4)
-    .boulder(244, -5.6)
-    // Second chasm with Light Gate
-    .gate(266.5, 0, -5.2)
-    .shardArcAbs(261, 274, -5.6, -5.0, 2.3, 5)
-    // Third span: sweeping downhill + Golem parry + Drone chain + dual arches
-    .barrier(304)
-    .golem(326, 2.1)
-    .drone(346, 2.6)
-    .shardArc(332, 356, 1.0, 1.0, 0.5, 5)
-    .arch(366, 8.5)
-    .boulder(392, -5.4)
-    // Final chasm + Sanctum ascent
-    .gate(424.5, 0, -7.8)
-    .shardArcAbs(419, 432, -8.4, -7.8, 2.4, 5)
-    .platform(450, 2.8, 13)
-    .scarab(456, 2.8)
-    .shardArc(452, 461, 4.3, 4.3, 0.4, 4);
+  // Act I: Warm-up shards -> Sentinel Drone -> elevated Temple Bridge -> Armored Scarab
+  b.shardArc(12, 22, 1.1, 1.1, 0.3, 4)
+    .drone(28, 2.1)
+    .platform(34, 2.5, 12)
+    .shardArc(36, 44, 3.8, 3.8, 0.4, 4)
+    .scarab(52, 3.0)
+    // Chasm 1 leap + Light Gate
+    .gate(67.1, 0, -0.2)
+    .shardArcAbs(63, 71, 0.4, 0.0, 2.1, 5)
+    // Act II: Crystal Barrier -> Leap Pad onto high Temple Bridge -> aerial Drone + lower Scarab -> Arch
+    .barrier(82)
+    .bounce(91)
+    .platform(97, 2.7, 14)
+    .drone(105, 4.2)
+    .shardArc(99, 109, 4.1, 4.1, 0.4, 4)
+    .scarab(114, 3.0)
+    .arch(123, 8.2)
+    .shardArc(124, 130, 0.55, 0.55, 0, 4)
+    // Chasm 2 leap + Light Gate
+    .gate(141.4, 0, -0.2)
+    .shardArcAbs(137, 146, 0.2, 0.4, 2.1, 5)
+    // Act III: Stage Guardian Boss Arena with tactical upper bridge + SOLAR COLOSSUS!
+    .platform(158, 2.6, 11)
+    .shardArc(160, 167, 4.0, 4.0, 0.3, 3)
+    .boss(182, 'SOLAR COLOSSUS', 1.9);
 
-  return b.build('dunes-1', 'dunes', 1, 'First Light', 'Sunlit Dunes · Stage I', 14.5);
+  return b.build('dunes-1', 'dunes', 1, 'First Light', 'Sunlit Dunes · Stage I', 11.2);
 }
 
 function buildDunes2(): StageDefinition {
@@ -521,21 +530,21 @@ function buildDunes2(): StageDefinition {
       [24, 2.4],
       [30, -4.4],
     ])
-    .chasm(11.5, -1.0)
+    .chasm(7.5, -0.8)
     .span([
       [32, -3.6],
       [28, 1.6],
       [34, -3.8],
       [26, 0],
     ])
-    .chasm(12.0, 0.6)
+    .chasm(7.8, 0.4)
     .span([
       [30, -2.2],
       [34, -4.0],
       [32, 2.2],
       [30, 0],
     ])
-    .chasm(12.5, -1.2)
+    .chasm(8.0, -0.8)
     .span([
       [36, -2.6],
       [30, 1.8],
@@ -549,39 +558,39 @@ function buildDunes2(): StageDefinition {
     .arch(82, 9.0)
     .shardArc(83, 90, 0.55, 0.55, 0, 4)
     .boulder(110, -5.8)
-    .bridge(131.5, 9.5, -8.8)
-    .gate(135.5, 0, -6.2)
-    .shardArcAbs(130, 143, -6.8, -6.4, 2.6, 5)
+    .bridge(131.5, 6.5, -8.8)
+    .gate(134.0, 0, -6.2)
+    .shardArcAbs(129, 139, -6.8, -6.4, 2.4, 5)
     // Long downhill momentum dive stretch + Updraft lift to high viaduct
-    .barrier(164)
-    .golem(172, 2.2)
-    .updraft(171, 5.5, 13.5)
-    .platform(180, 3.0, 15)
-    .scarab(188, 2.8)
-    .shardArc(182, 193, 4.4, 4.4, 0.6, 5)
-    .arch(216, 9.5)
-    .boulder(236, -5.6)
-    .barrier(248)
+    .barrier(160)
+    .golem(168, 2.2)
+    .updraft(167, 5.5, 13.5)
+    .platform(176, 3.0, 15)
+    .scarab(184, 2.8)
+    .shardArc(178, 189, 4.4, 4.4, 0.6, 5)
+    .arch(212, 9.5)
+    .boulder(232, -5.6)
+    .barrier(244)
     // Chasm 2
-    .gate(267.5, 0, -13.0)
-    .shardArcAbs(262, 275, -13.8, -12.6, 2.5, 5)
+    .gate(261.0, 0, -13.0)
+    .shardArcAbs(256, 266, -13.8, -12.6, 2.3, 5)
     // Span 3: fast desert descent with Drone chain + Golem
-    .drone(292, 2.4)
-    .drone(304, 3.2)
-    .arch(320, 8.8)
-    .barrier(344)
-    .platform(358, 2.9, 14)
-    .golem(376, 2.0)
-    .boulder(384, -5.8)
-    .shardArc(360, 370, 4.4, 4.4, 0.5, 5)
-    // Final chasm & sprint to Sanctum
-    .gate(405.5, 0, -17.6)
-    .scarab(434, 3.5)
-    .barrier(446)
-    .arch(468, 8.5)
-    .shardArc(486, 504, 1.2, 1.2, 1.4, 5);
+    .drone(286, 2.4)
+    .drone(298, 3.2)
+    .arch(314, 8.8)
+    .barrier(338)
+    .platform(352, 2.9, 14)
+    .golem(370, 2.0)
+    .boulder(378, -5.8)
+    .shardArc(354, 364, 4.4, 4.4, 0.5, 5)
+    // Final chasm & Boss Arena before Sanctum
+    .gate(395.5, 0, -17.4)
+    .scarab(424, 3.5)
+    .barrier(436)
+    .arch(454, 8.5)
+    .boss(486, 'DUNE JUGGERNAUT', 1.9);
 
-  return b.build('dunes-2', 'dunes', 2, 'Amber Descent', 'Sunlit Dunes · Stage II', 15.6);
+  return b.build('dunes-2', 'dunes', 2, 'Amber Descent', 'Sunlit Dunes · Stage II', 11.6);
 }
 
 function buildDunes3(): StageDefinition {
@@ -592,24 +601,24 @@ function buildDunes3(): StageDefinition {
       [28, 2.0],
       [30, -3.2],
     ])
-    .chasm(12.5, 0.5)
+    .chasm(7.5, 0.5)
     .span([
       [24, -1.6],
       [26, 2.4],
     ])
-    .chasm(13.0, -1.4)
+    .chasm(7.8, -1.2)
     .span([
       [34, -4.0],
       [32, 1.8],
       [32, -2.4],
     ])
-    .chasm(13.0, 0.8)
+    .chasm(8.0, 0.6)
     .span([
       [32, -2.0],
       [30, 2.6],
       [34, -3.0],
     ])
-    .chasm(12.5, -0.6)
+    .chasm(7.8, -0.6)
     .span([
       [34, 1.4],
       [64, 0],
@@ -620,39 +629,38 @@ function buildDunes3(): StageDefinition {
     .barrier(54)
     .arch(68, 9.0)
     .golem(92, 2.0)
-    .gate(106, 0, -2.6)
-    .shardArcAbs(100, 113, -3.4, -2.2, 2.5, 5)
+    .gate(103.5, 0, -2.6)
+    .shardArcAbs(99, 108, -3.4, -2.2, 2.3, 5)
     // Sky-bridge island
-    .platform(124, 2.9, 13)
-    .shardArc(126, 135, 4.4, 4.4, 0.4, 4)
-    .drone(132, 4.2)
-    .bridge(163.5, 10.5, -4.4)
-    .gate(169, 0, -1.8)
-    .shardArcAbs(163, 176, -2.4, -2.6, 2.5, 5)
+    .platform(120, 2.9, 13)
+    .shardArc(122, 131, 4.4, 4.4, 0.4, 4)
+    .drone(128, 4.2)
+    .bridge(157.5, 6.8, -4.4)
+    .gate(161.0, 0, -1.8)
+    .shardArcAbs(156, 166, -2.4, -2.6, 2.3, 5)
     // Sweeping dune valley + Updraft lift over twin arches
-    .barrier(196)
-    .updraft(204, 5.5, 13.5)
-    .arch(216, 9.0)
-    .arch(234, 9.0)
-    .shardArc(218, 241, 3.4, 3.4, 0.5, 6)
-    .golem(262, 2.2)
-    .gate(280, 0, -7.8)
-    .shardArcAbs(274, 287, -8.4, -7.0, 2.5, 5)
+    .barrier(188)
+    .updraft(196, 5.5, 13.5)
+    .arch(208, 9.0)
+    .arch(226, 9.0)
+    .shardArc(210, 233, 3.4, 3.4, 0.5, 6)
+    .golem(252, 2.2)
+    .gate(267.0, 0, -7.8)
+    .shardArcAbs(262, 272, -8.4, -7.0, 2.3, 5)
     // Fourth span
-    .platform(304, 2.9, 15)
-    .scarab(318, 3.5)
-    .barrier(328)
-    .boulder(346, -6.2)
-    .arch(362, 8.5)
-    .drone(378, 2.5)
-    .gate(390, 0, -9.8)
-    .shardArcAbs(384, 397, -10.4, -9.8, 2.6, 5)
-    // Sanctum finale
-    .barrier(422)
-    .golem(438, 2.0)
-    .shardArc(442, 464, 1.2, 1.2, 1.8, 5);
+    .platform(290, 2.9, 15)
+    .scarab(304, 3.5)
+    .barrier(314)
+    .boulder(332, -6.2)
+    .arch(348, 8.5)
+    .drone(364, 2.5)
+    .gate(371.0, 0, -9.8)
+    .shardArcAbs(366, 376, -10.4, -9.8, 2.4, 5)
+    // Sanctum Boss Arena
+    .barrier(402)
+    .boss(432, 'SUNFIRE SOVEREIGN', 1.9);
 
-  return b.build('dunes-3', 'dunes', 3, 'Solar Spire', 'Sunlit Dunes · Stage III', 16.5);
+  return b.build('dunes-3', 'dunes', 3, 'Solar Spire', 'Sunlit Dunes · Stage III', 12.0);
 }
 
 function buildSanctum1(): StageDefinition {
@@ -703,15 +711,14 @@ function buildSanctum1(): StageDefinition {
     .golem(254, 2.2)
     .platform(262, 3.0, 15)
     .scarab(269, 2.8)
-    // Ribbon 3 soaring into final terrace
+    // Ribbon 3 soaring into final terrace & Boss Arena
     .ribbon(291.5, 2.8, 20.5, 3.5, true)
     .barrier(332)
     .boulder(348, -5.6)
     .arch(354, 9.0)
-    .drone(372, 2.6)
-    .shardArc(376, 396, 1.3, 1.3, 1.6, 5);
+    .boss(388, 'TIDEWARDEN', 1.9);
 
-  return b.build('sanctum-1', 'sanctum', 1, 'Cloud Viaduct', 'Azure Sanctum · Stage I', 15.2);
+  return b.build('sanctum-1', 'sanctum', 1, 'Cloud Viaduct', 'Azure Sanctum · Stage I', 11.4);
 }
 
 function buildSanctum2(): StageDefinition {
@@ -765,13 +772,12 @@ function buildSanctum2(): StageDefinition {
     .arch(294, 8.8)
     .golem(310, 2.2)
     .barrier(318)
-    // Final aerial ribbon into Sanctum
+    // Final aerial ribbon into Sanctum Boss Arena
     .ribbon(334.0, 4.2, 19.0, 3.2, true)
     .platform(366, 2.8, 12)
-    .drone(382, 2.4)
-    .shardArc(384, 404, 1.2, 1.2, 1.6, 5);
+    .boss(396, 'AZURE SERAPH', 1.9);
 
-  return b.build('sanctum-2', 'sanctum', 2, 'Hanging Gardens', 'Azure Sanctum · Stage II', 16.0);
+  return b.build('sanctum-2', 'sanctum', 2, 'Hanging Gardens', 'Azure Sanctum · Stage II', 11.8);
 }
 
 function buildSanctum3(): StageDefinition {
@@ -820,11 +826,10 @@ function buildSanctum3(): StageDefinition {
     .golem(250, 2.2)
     .ribbon(266.0, 3.8, 22.5, 4.4, true)
     .barrier(308)
-    .drone(318, 2.6)
     .platform(322, 2.9, 14)
-    .shardArc(344, 366, 1.4, 1.4, 1.8, 5);
+    .boss(356, 'SKY ARCHON', 1.9);
 
-  return b.build('sanctum-3', 'sanctum', 3, 'Sky Colonnade', 'Azure Sanctum · Stage III', 16.8);
+  return b.build('sanctum-3', 'sanctum', 3, 'Sky Colonnade', 'Azure Sanctum · Stage III', 12.2);
 }
 
 function buildObservatory1(): StageDefinition {
@@ -835,7 +840,7 @@ function buildObservatory1(): StageDefinition {
       [30, 2.4],
       [28, 0],
     ])
-    .chasm(13.0, 1.6)
+    .chasm(8.0, 1.2)
     .span([
       [34, 0.4],
       [32, -2.0],
@@ -847,7 +852,7 @@ function buildObservatory1(): StageDefinition {
       [34, 2.8],
       [28, 0],
     ])
-    .chasm(14.0, 1.4)
+    .chasm(8.2, 1.0)
     .span([
       [34, -0.6],
       [62, 0],
@@ -861,33 +866,32 @@ function buildObservatory1(): StageDefinition {
     .shardArc(65, 77, 5.8, 5.8, 0.5, 5)
     .drone(74, 5.8)
     .scarab(92, 3.2)
-    .updraft(108, 6.0, 14.5, -1.0)
-    .gate(112, 0, 3.6)
-    .shardArcAbs(106, 120, 2.6, 4.2, 2.4, 5)
+    .updraft(106, 6.0, 14.5, -1.0)
+    .gate(110, 0, 3.4)
+    .shardArcAbs(105, 115, 2.6, 3.8, 2.2, 5)
     // Span 2: Monolith -> Light Gate aerial arc -> Golem
-    .arch(142, 8.8)
-    .monolith(166, 5.0)
-    .gate(177, 0, 5.8)
-    .platform(188, 4.2, 15)
-    .shardArc(190, 201, 5.6, 5.6, 0.5, 5)
-    .barrier(212)
+    .arch(137, 8.8)
+    .monolith(161, 5.0)
+    .gate(172, 0, 5.8)
+    .platform(183, 4.2, 15)
+    .shardArc(185, 196, 5.6, 5.6, 0.5, 5)
+    .barrier(207)
     // Chasm 2 + Ribbon assist
-    .ribbon(216.0, 4.6, 17.5, 3.8, true)
+    .ribbon(211.0, 4.6, 17.5, 3.8, true)
     // Span 3: Starlit ascent
-    .golem(256, 2.2)
-    .monolith(276, 5.0)
-    .platform(286, 4.6, 16)
-    .drone(294, 5.8)
-    .shardArc(288, 300, 6.0, 6.0, 0.5, 5)
-    .arch(312, 9.0)
-    .gate(334, 0, 5.8)
-    .shardArcAbs(328, 342, 5.0, 6.2, 2.4, 5)
-    // Sanctum finale
-    .barrier(364)
-    .scarab(378, 3.0)
-    .shardArc(384, 404, 1.3, 1.3, 1.6, 5);
+    .golem(251, 2.2)
+    .monolith(271, 5.0)
+    .platform(281, 4.6, 16)
+    .drone(289, 5.8)
+    .shardArc(283, 295, 6.0, 6.0, 0.5, 5)
+    .arch(307, 9.0)
+    .gate(326, 0, 5.4)
+    .shardArcAbs(321, 331, 4.8, 5.8, 2.2, 5)
+    // Sanctum Boss Arena
+    .barrier(354)
+    .boss(384, 'ASTRAL SENTINEL', 1.9);
 
-  return b.build('observatory-1', 'observatory', 1, 'First Star', 'Twilight Observatory · Stage I', 15.8);
+  return b.build('observatory-1', 'observatory', 1, 'First Star', 'Twilight Observatory · Stage I', 11.6);
 }
 
 function buildObservatory2(): StageDefinition {
@@ -939,10 +943,9 @@ function buildObservatory2(): StageDefinition {
     .barrier(290)
     .ribbon(309.0, 6.6, 19.0, 7.2, true)
     .monolith(340, 4.8)
-    .drone(356, 4.2)
-    .shardArc(350, 374, 4.8, 1.6, 2.2, 6);
+    .boss(374, 'ECLIPSE WARDEN', 1.9);
 
-  return b.build('observatory-2', 'observatory', 2, 'Aurora Crossing', 'Twilight Observatory · Stage II', 16.6);
+  return b.build('observatory-2', 'observatory', 2, 'Aurora Crossing', 'Twilight Observatory · Stage II', 12.0);
 }
 
 function buildObservatory3(): StageDefinition {
@@ -973,7 +976,7 @@ function buildObservatory3(): StageDefinition {
       [66, 0],
     ]);
 
-  // Grand culmination weaving every verb: Dive, Blade Dash, Parry, Arch, Ribbon, Monolith, Golem!
+  // Grand culmination weaving every verb: Dive, Blade Dash, Parry, Arch, Ribbon, Monolith, Boss!
   b.barrier(42)
     .drone(52, 2.4)
     .arch(60, 8.8)
@@ -998,11 +1001,10 @@ function buildObservatory3(): StageDefinition {
     .monolith(314, 5.2)
     .ribbon(318.0, 8.0, 21.0, 9.0, true)
     .gate(329, 0, 9.2)
-    .golem(348, 2.2)
     .platform(356, 3.0, 15)
-    .shardArc(376, 404, 1.5, 1.5, 2.2, 6);
+    .boss(388, 'HORIZON SOVEREIGN', 1.9);
 
-  return b.build('observatory-3', 'observatory', 3, 'The Horizon Gate', 'Twilight Observatory · Stage III', 17.4);
+  return b.build('observatory-3', 'observatory', 3, 'The Horizon Gate', 'Twilight Observatory · Stage III', 12.4);
 }
 
 export const ALL_STAGES: StageDefinition[] = [

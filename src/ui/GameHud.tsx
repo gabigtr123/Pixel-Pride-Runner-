@@ -342,6 +342,50 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       </div>
 
+      {/* STAGE GUARDIAN BOSS HEALTH BAR (appears when approaching a Stage Boss) */}
+      {hud.activeBoss && (
+        <div className="pointer-events-none mx-auto mb-2 w-full max-w-xl px-4 animate-fade-in">
+          <div className="aaa-plate rounded-xl px-4 py-2.5 shadow-[0_12px_36px_rgba(0,0,0,0.65)]">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span
+                  className={`inline-block h-2 w-2 rounded-full ${
+                    hud.activeBoss.enraged
+                      ? 'bg-[#FF3B5C] shadow-[0_0_10px_#FF3B5C] animate-pulse'
+                      : 'bg-[#FFE08A] shadow-[0_0_8px_#FFE08A]'
+                  }`}
+                />
+                <span className="font-display text-xs font-bold uppercase tracking-[0.26em] text-[#FCE7B6]">
+                  {hud.activeBoss.name}
+                </span>
+                {hud.activeBoss.enraged && (
+                  <span className="rounded bg-[#FF3B5C]/25 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.16em] text-[#FF8A9E]">
+                    Enraged
+                  </span>
+                )}
+              </div>
+              <span className="font-mono text-[11px] font-semibold tabular-nums text-[#FBF4E4]/80">
+                {Math.max(0, Math.ceil(hud.activeBoss.hp))} / {hud.activeBoss.maxHp}
+              </span>
+            </div>
+            <div className="relative h-2.5 w-full overflow-hidden rounded-full border border-[#FFE08A]/35 bg-[#090B14]/90">
+              <div
+                className="h-full rounded-full transition-all duration-150"
+                style={{
+                  width: `${Math.max(2, Math.min(100, (hud.activeBoss.hp / Math.max(1, hud.activeBoss.maxHp)) * 100))}%`,
+                  background: hud.activeBoss.enraged
+                    ? 'linear-gradient(90deg, #D91E48 0%, #FF4D6D 60%, #FFD07A 100%)'
+                    : 'linear-gradient(90deg, #C83E4D 0%, #F07B3F 60%, #FFE08A 100%)',
+                  boxShadow: hud.activeBoss.enraged
+                    ? '0 0 14px rgba(255, 59, 92, 0.85)'
+                    : '0 0 10px rgba(255, 224, 138, 0.6)',
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* BOTTOM BAR: Live Tactile Keycap Guide (Desktop) & Full Left/Right + Action Controls (Mobile Touch) */}
       <div className="flex items-end justify-between gap-3">
         {/* Mobile Touch Directional Pad (Left / Right) */}

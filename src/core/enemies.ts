@@ -153,7 +153,7 @@ export interface EnemyCallbacks {
 }
 
 function ensureEnemyCombatStats(e: WorldEnemy): void {
-  if (e.maxHp === undefined) e.maxHp = getEnemyMaxHp(e.kind);
+  if (e.maxHp === undefined) e.maxHp = e.isBoss ? 180 : getEnemyMaxHp(e.kind);
   if (e.hp === undefined) e.hp = e.maxHp;
   if (e.facing === undefined) e.facing = e.vx >= 0 ? 1 : -1;
 }
@@ -393,7 +393,9 @@ export function updateEnemiesAndOrbs(
         }
         e.telegraphTimer = 0.25;
       } else if (inAggro && absDist > 1.8) {
-        e.facing = distX >= 0 ? 1 : -1;
+        if (e.telegraphTimer < 0.25) {
+          e.facing = distX >= 0 ? 1 : -1;
+        }
         e.telegraphTimer = Math.min(1, e.telegraphTimer + dt * 2.0);
         if (e.telegraphTimer >= 1) {
           e.lungeTimer = 0.34;
@@ -418,17 +420,32 @@ export function updateEnemiesAndOrbs(
         if (g.solid) e.y = g.y;
       }
     } else if (e.kind === 'golem') {
-      e.facing = distX >= 0 ? 1 : -1;
+      if (e.telegraphTimer < 0.25) {
+        e.facing = distX >= 0 ? 1 : -1;
+      }
       e.y = e.baseY + Math.sin(state.time * 2.2 + e.phase) * 0.34;
+      const enraged = Boolean(e.isBoss && (e.hp ?? 180) <= (e.maxHp ?? 180) * 0.5);
       if (!state.isTitleDemo && absDist > 4.2 && absDist < 26.0) {
-        e.fireCooldown -= dt;
+        e.fireCooldown -= dt * (enraged ? 1.38 : 1.0);
         e.telegraphTimer = e.fireCooldown <= 0.58 ? 1 - Math.max(0, e.fireCooldown) / 0.58 : 0;
         if (e.fireCooldown <= 0) {
-          e.fireCooldown = 2.35;
+          e.fireCooldown = e.isBoss ? 2.1 : 2.35;
           e.telegraphTimer = 0;
           state.events.push({ type: 'orbFire' });
           const dirToHero = distX >= 0 ? 1 : -1;
           spawnEnergyOrb(state, e.x + dirToHero * 1.15, e.y + 1.15, dirToHero * 11.8, 0, e.id, palette.hazardGlow);
+          if (e.isBoss) {
+            // Boss launches a second higher arc orb when enraged or in boss arena!
+            spawnEnergyOrb(
+              state,
+              e.x + dirToHero * 1.15,
+              e.y + 2.05,
+              dirToHero * (enraged ? 13.5 : 10.2),
+              enraged ? -0.9 : 0.4,
+              e.id,
+              palette.hazardGlow
+            );
+          }
         }
       } else {
         e.telegraphTimer = 0;
@@ -437,8 +454,8 @@ export function updateEnemiesAndOrbs(
   }
 
   // Bidirectional slash reach in front of hero
-  const slashMinX = facing > 0 ? r.x - 0.75 : r.x - 3.55;
-  const slashMaxX = facing > 0 ? r.x + 3.55 : r.x + 0.75;
+  const slashMinX = facing > 0 ? r.x - 0.75 : r.x - 3.65;
+  const slashMaxX = facing > 0 ? r.x + 3.65 : r.x + 0.75;
 
   // 2. Update Energy Orbs (Bidirectional Parry & Deflect Kill!)
   for (let i = 0; i < state.orbs.length; i++) {
@@ -525,11 +542,11 @@ export function updateEnemiesAndOrbs(
     }
   }
 
-  // 3. Hero vs. Enemies (Bidirectional 3-Hit Blade Combo, Dash-Strike, Aerial Pogo/Crush, Body Damage)
+  // 3. Hero vs. Enemies (Bidirectional 3-Hit Blade Combo, Backstab Crits, Dash-Strike, Aerial Pogo/Crush)
   if (state.isTitleDemo) return false;
 
   const isHeavyHit = r.dashing || state.overdrive || r.slashCombo === 3;
-  const slashDmg = state.overdrive ? 80 : r.dashing ? 55 : r.slashCombo === 3 ? 45 : 25;
+  const baseSlashDmg = state.overdrive ? 80 : r.dashing ? 55 : r.slashCombo === 3 ? 45 : 25;
   const activeSwingId = state.overdrive ? undefined : (r.swingId ?? 0);
 
   for (let i = 0; i < state.enemies.length; i++) {
@@ -543,21 +560,26 @@ export function updateEnemiesAndOrbs(
       e.y + e.height >= r.y - 0.25 &&
       e.y <= r.y + 2.55
     ) {
-      const label =
-        e.kind === 'golem'
-          ? 'GOLEM SLAIN'
-          : e.kind === 'scarab'
-            ? 'SCARAB SLASH'
-            : 'SENTINEL SLASH';
+      const isBackstab = !r.dashing && e.facing !== undefined && Math.sign(e.x - r.x) === e.facing;
+      const finalDmg = isBackstab ? Math.round(baseSlashDmg * 1.5) : baseSlashDmg;
+      const label = isBackstab
+        ? 'BACKSTAB CRIT'
+        : e.isBoss
+          ? 'GUARDIAN VANQUISHED'
+          : e.kind === 'golem'
+            ? 'GOLEM SLAIN'
+            : e.kind === 'scarab'
+              ? 'SCARAB SLASH'
+              : 'SENTINEL SLASH';
       damageEnemy(
         state,
         e,
-        slashDmg,
-        isHeavyHit,
+        finalDmg,
+        isHeavyHit || isBackstab,
         palette,
         cb,
         label,
-        e.kind === 'golem' ? 420 : 300,
+        e.isBoss ? 1200 : e.kind === 'golem' ? 420 : 300,
         'slash',
         true,
         activeSwingId
@@ -577,10 +599,13 @@ export function updateEnemiesAndOrbs(
       continue;
     }
 
-    const eLeft = e.x - e.width * 0.42;
-    const eRight = e.x + e.width * 0.42;
-    const hLeft = r.x - 0.28;
-    const hRight = r.x + 0.28;
+    // Staggered enemies NEVER deal cheap contact damage!
+    if ((e.staggerTimer ?? 0) > 0) continue;
+
+    const eLeft = e.x - e.width * 0.36;
+    const eRight = e.x + e.width * 0.36;
+    const hLeft = r.x - 0.26;
+    const hRight = r.x + 0.26;
     const hTop = r.y + (r.sliding ? 0.78 : 1.62);
     if (
       r.invulnTimer <= 0 &&
@@ -589,7 +614,6 @@ export function updateEnemiesAndOrbs(
       hTop >= e.y + 0.1 &&
       r.y <= e.y + e.height - 0.12
     ) {
-      // Push enemy slightly back instead of vanishing it on contact
       e.knockbackVx = (e.x >= r.x ? 1 : -1) * 7.5;
       e.staggerTimer = 0.45;
       if (cb.onDamage(state)) return true;

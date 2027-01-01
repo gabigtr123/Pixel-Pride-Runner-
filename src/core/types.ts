@@ -177,6 +177,8 @@ export interface WorldEnemy {
   facing?: 1 | -1;
   lungeTimer?: number;
   lastHitSwingId?: number;
+  isBoss?: boolean;
+  bossName?: string;
 }
 
 export interface EnergyOrb {
@@ -451,4 +453,10 @@ export interface HudSnapshot {
   starsEarned: number;
   dashReady: boolean;
   gliding: boolean;
+  activeBoss?: {
+    name: string;
+    hp: number;
+    maxHp: number;
+    enraged: boolean;
+  } | null;
 }

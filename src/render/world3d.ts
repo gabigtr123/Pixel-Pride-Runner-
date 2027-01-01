@@ -678,10 +678,13 @@ export class World3DLayer {
 
     const cam = state.camera;
 
-    // Update Palette-Synced Materials
-    this.viaductFrontMat.emissiveIntensity = palette.id === 'observatory' ? 0.22 : 0.14;
+    // Update Palette-Synced Materials (color-graded to blend seamlessly with painted horizons)
+    this.viaductFrontMat.color.set(
+      palette.id === 'observatory' ? '#7E95BD' : palette.id === 'sanctum' ? '#92B2BF' : '#BD7C60'
+    );
+    this.viaductFrontMat.emissiveIntensity = palette.id === 'observatory' ? 0.14 : 0.07;
     this.viaductBackMat.color.set(
-      palette.id === 'observatory' ? '#394662' : palette.id === 'sanctum' ? '#5E727D' : '#73544A'
+      palette.id === 'observatory' ? '#2A3650' : palette.id === 'sanctum' ? '#485C68' : '#5E4039'
     );
     this.runeMat.emissive.set(palette.accent);
     this.accentMat.color.set(palette.accentGlow);
@@ -907,7 +910,8 @@ export class World3DLayer {
       if (!p.active) continue;
       const t = p.life / p.maxLife;
       const sc = p.size * (p.kind === 'ring' ? 1.5 * (1 - t) + 0.45 : 0.38 + 0.68 * t);
-      this.dummyObj.position.set(p.x, p.y, p.kind === 'wind' ? -0.6 : 0.35);
+      const zDepth = p.kind === 'wind' ? -0.8 : p.kind === 'ember' || p.kind === 'petal' ? (i % 3 === 0 ? 2.6 : -0.4) : 0.35;
+      this.dummyObj.position.set(p.x, p.y, zDepth);
       this.dummyObj.scale.set(
         p.kind === 'wind' ? sc * 0.24 : sc,
         p.kind === 'wind' ? sc * 0.12 : sc,

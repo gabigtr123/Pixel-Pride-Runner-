@@ -261,7 +261,7 @@ export class Hero3DRig {
     const r = state.runner;
     const facing = r.facing || 1;
     this.group.position.set(r.x, r.y, 0);
-    this.facingGroup.scale.set(facing, 1, 1);
+    this.facingGroup.scale.set(facing * 1.15, 1.15, 1);
 
     // Drive all 6 skeletal joints from shared 60fps forward-kinematics solver!
     const pose = computeHeroPose(state);

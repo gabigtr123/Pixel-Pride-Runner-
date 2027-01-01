@@ -267,24 +267,31 @@ export class Enemies3DLayer {
         continue;
       }
 
-      rig.group.scale.setScalar(1);
+      const isBoss = Boolean(e.isBoss);
+      const maxHp = e.maxHp ?? (isBoss ? 180 : 25);
+      const hp = e.hp ?? maxHp;
+      const bossEnraged = isBoss && hp <= maxHp * 0.5;
+
+      rig.group.scale.setScalar(isBoss ? 1.28 : 1);
       const tele = Math.min(1, e.telegraphTimer);
       const hitFlash = (e.hitFlashTimer ?? 0) > 0;
       const staggered = (e.staggerTimer ?? 0) > 0;
 
       // Warm golden-amber hit-flash on impact (keeps sprite crisp & readable, never washed-out white!)
-      rig.spriteMat.emissive.set(hitFlash ? '#FFE09E' : tele > 0.55 ? '#FF9A62' : '#FFFFFF');
+      rig.spriteMat.emissive.set(
+        hitFlash ? '#FFE09E' : bossEnraged ? '#FF4D6D' : tele > 0.55 ? '#FF9A62' : isBoss ? '#FFD88A' : '#FFFFFF'
+      );
       rig.spriteMat.emissiveIntensity = hitFlash
         ? 1.45
-        : (isObs ? 0.44 : 0.34) + tele * 0.65;
+        : (isObs ? 0.44 : 0.34) + (isBoss ? 0.14 : 0) + (bossEnraged ? 0.20 : 0) + tele * 0.65;
       rig.spriteMat.opacity = 1.0;
-      rig.glowMat.color.set(hitFlash ? '#FFF0B0' : tele > 0.25 ? '#FF9F45' : palette.hazardGlow);
-      rig.glowMat.opacity = hitFlash ? 0.72 : 0.24 + tele * 0.48;
+      rig.glowMat.color.set(
+        hitFlash ? '#FFF0B0' : bossEnraged ? '#FF3B5C' : isBoss ? '#FFE08A' : tele > 0.25 ? '#FF9F45' : palette.hazardGlow
+      );
+      rig.glowMat.opacity = hitFlash ? 0.78 : (isBoss ? 0.42 : 0.24) + (bossEnraged ? 0.18 : 0) + tele * 0.48;
 
-      // Floating HP bar shown whenever enemy has taken damage or is actively telegraphing a multi-hit enemy
-      const maxHp = e.maxHp ?? 25;
-      const hp = e.hp ?? maxHp;
-      const showBar = maxHp > 25 && (hp < maxHp || tele > 0.25);
+      // Floating HP bar shown for non-boss multi-hit enemies (Bosses use the monumental bottom HUD Boss Bar!)
+      const showBar = !isBoss && maxHp > 25 && (hp < maxHp || tele > 0.25);
       rig.hpBg.visible = showBar;
       rig.hpFill.visible = showBar;
       if (showBar) {
@@ -310,7 +317,7 @@ export class Enemies3DLayer {
         rig.spriteMesh.position.y = 2.48 * 0.44 + bounce;
         rig.spriteMesh.scale.set(2.48 * dirSign, 2.48, 1);
       } else {
-        const hover = Math.sin(state.time * 2.6 + e.phase) * 0.18;
+        const hover = Math.sin(state.time * (bossEnraged ? 4.2 : 2.6) + e.phase) * 0.18;
         const baseSize = state.worldId === 'sanctum' ? 4.0 : 3.65;
         const sc = baseSize * (1 + tele * 0.07);
         rig.spriteMesh.position.set(-tele * 0.28 * dirSign, 1.78 + hover, 0.06);

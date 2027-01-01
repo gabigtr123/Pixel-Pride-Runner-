@@ -840,19 +840,19 @@ export function stepRun(state: RunState, rawInput: InputState, rawDt: number): v
     r.swingId = (r.swingId ?? 0) + 1;
     r.attackKind = 'slash';
     r.sliding = false;
-    // Crisp forward micro-lunge in facing direction (Dead Cells / Hollow Knight combat feel)
-    const lungeSpeed = Math.max(Math.abs(r.vx), 6.2);
-    r.vx = facing * Math.min(lungeSpeed + 2.4, 18.0);
+    // Controlled Dead Cells / Hollow Knight combat step (never rockets hero into enemy contact hitbox!)
+    const stepSpeed = Math.abs(moveX) > 0.1 ? Math.min(Math.abs(r.vx) * 0.72 + 2.2, 8.2) : 2.6;
+    r.vx = facing * stepSpeed;
     if (!r.grounded) {
-      r.vy = Math.max(r.vy, 4.0);
+      r.vy = Math.max(r.vy, 4.4);
     }
     r.squashX = 1.22;
     r.squashY = 0.86;
     const baseArcAngle = r.slashCombo === 1 ? -0.25 : r.slashCombo === 2 ? 0.24 : -0.05;
     const arcAngle = facing > 0 ? baseArcAngle : Math.PI - baseArcAngle;
-    const arcRad = r.slashCombo === 3 ? 2.75 : 2.30;
+    const arcRad = r.slashCombo === 3 ? 2.85 : 2.40;
     state.events.push({ type: 'slash' });
-    spawnSlashArc(state, r.x + facing * 1.4, r.y + 1.08, arcAngle, arcRad, 'slash', palette.accentGlow);
+    spawnSlashArc(state, r.x + facing * 1.45, r.y + 1.08, arcAngle, arcRad, 'slash', palette.accentGlow);
     for (let i = 0; i < 8; i++) {
       spawnParticle(
         state,
@@ -868,11 +868,12 @@ export function stepRun(state: RunState, rawInput: InputState, rawDt: number): v
     }
   }
 
-  // --- Bidirectional Shadow Dash-Strike (can cancel slash recovery!) ---
+  // --- Bidirectional Shadow Dash-Strike (can cancel slash recovery + full dodge i-frames!) ---
   if (r.dashBufferTimer > 0 && r.dashCooldown <= 0 && !r.dashing) {
     r.dashing = true;
     r.dashTimer = DASH_DURATION;
     r.dashCooldown = DASH_COOLDOWN;
+    r.invulnTimer = Math.max(r.invulnTimer, DASH_DURATION + 0.08);
     r.slashTimer = 0.24;
     r.swingId = (r.swingId ?? 0) + 1;
     r.attackKind = 'slash';
@@ -1006,9 +1007,9 @@ export function stepRun(state: RunState, rawInput: InputState, rawDt: number): v
     }
   }
 
-  // --- Full-Control Direct Horizontal Movement (Dead Cells / Hollow Knight feel) ---
-  const flowBonus = state.flow * 3.2 + (state.overdrive ? 2.6 : 0);
-  const runMaxSpeed = (state.isTitleDemo ? 14.5 : 14.8) + flowBonus;
+  // --- Full-Control Direct Horizontal Movement (Dead Cells / Hollow Knight precision feel) ---
+  const flowBonus = state.flow * 2.0 + (state.overdrive ? 2.2 : 0);
+  const runMaxSpeed = (state.isTitleDemo ? 13.8 : 11.2) + flowBonus;
   const targetCruise = runMaxSpeed;
 
   if (r.dashing) {
@@ -1016,15 +1017,14 @@ export function stepRun(state: RunState, rawInput: InputState, rawDt: number): v
     r.vy = 0;
     if (r.dashTimer <= 0) {
       r.dashing = false;
-      // Smoothly clamp post-dash speed back toward responsive control speed
-      r.vx = Math.sign(r.vx) * Math.min(Math.abs(r.vx), runMaxSpeed + 2.5);
+      r.vx = Math.sign(r.vx) * Math.min(Math.abs(r.vx), runMaxSpeed + 1.8);
     }
   } else {
     const desiredVx =
       r.sliding && Math.abs(moveX) > 0.1
-        ? facing * Math.max(runMaxSpeed * 0.92, Math.abs(r.vx))
+        ? facing * Math.max(runMaxSpeed * 0.88, Math.abs(r.vx))
         : r.sliding && Math.abs(r.vx) > 2.0
-          ? Math.sign(r.vx) * Math.max(0, Math.abs(r.vx) - 18.0 * dt)
+          ? Math.sign(r.vx) * Math.max(0, Math.abs(r.vx) - 20.0 * dt)
           : moveX * runMaxSpeed;
 
     const reversing = r.grounded && moveX !== 0 && moveX * r.vx < -1.5;
@@ -1044,15 +1044,15 @@ export function stepRun(state: RunState, rawInput: InputState, rawDt: number): v
 
     const rate = r.grounded
       ? reversing
-        ? 145.0
+        ? 155.0
         : Math.abs(moveX) > 0.1
-          ? 92.0
+          ? 88.0
           : r.sliding
-            ? 14.0
-            : 84.0
+            ? 16.0
+            : 96.0
       : Math.abs(moveX) > 0.1
-        ? 64.0
-        : 18.0;
+        ? 68.0
+        : 22.0;
 
     const delta = desiredVx - r.vx;
     const maxStep = rate * dt;
@@ -1168,7 +1168,8 @@ export function stepRun(state: RunState, rawInput: InputState, rawDt: number): v
     }
   } else if (!r.dashing) {
     if (!r.inUpdraft) {
-      const g = Math.abs(r.vy) < 3.2 && input.jumpHeld && !r.diving ? APEX_GRAVITY : GRAVITY;
+      const baseG = Math.abs(r.vy) < 3.2 && input.jumpHeld && !r.diving ? APEX_GRAVITY : GRAVITY;
+      const g = r.vy < 0 && !r.gliding ? baseG * 1.32 : baseG;
       r.vy += g * dt;
       if (r.gliding) {
         r.vy = Math.max(r.vy, GLIDE_MAX_FALL);
@@ -2033,6 +2034,21 @@ export function getHudSnapshot(state: RunState): HudSnapshot {
     state.mode === 'stage' && state.stageLength > 0
       ? Math.max(0, Math.min(1, state.runner.x / state.stageLength))
       : 0;
+  let activeBoss: HudSnapshot['activeBoss'] = null;
+  for (let i = 0; i < state.enemies.length; i++) {
+    const e = state.enemies[i];
+    if (e.isBoss && e.alive && Math.abs(e.x - state.runner.x) < 26) {
+      const maxHp = e.maxHp ?? 180;
+      const hp = e.hp ?? maxHp;
+      activeBoss = {
+        name: e.bossName ?? 'STAGE GUARDIAN',
+        hp,
+        maxHp,
+        enraged: hp <= maxHp * 0.5,
+      };
+      break;
+    }
+  }
   return {
     phase: state.phase,
     mode: state.mode,
@@ -2062,5 +2078,6 @@ export function getHudSnapshot(state: RunState): HudSnapshot {
     starsEarned: computeStarsEarned(state),
     dashReady: state.runner.dashCooldown <= 0.01,
     gliding: state.runner.gliding,
+    activeBoss,
   };
 }

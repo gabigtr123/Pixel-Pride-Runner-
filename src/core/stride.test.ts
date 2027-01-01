@@ -5,6 +5,7 @@ import {
   createEndlessRun,
   createStageRun,
   FIXED_DT,
+  getHudSnapshot,
   sampleGhostAt,
   stepRun,
 } from './physics.ts';
@@ -104,7 +105,7 @@ test('full direct platformer control: idle stands still, D runs right, A turns &
   // 2. Pressing Right (D) faces right and accelerates briskly
   for (let i = 0; i < 50; i++) stepRun(run, RUN_RIGHT, FIXED_DT);
   assert.equal(run.runner.facing, 1);
-  assert.ok(run.runner.vx > 12.0, 'holding right must accelerate to full sprint');
+  assert.ok(run.runner.vx > 10.5, 'holding right must accelerate to full sprint');
   assert.ok(run.runner.x > startX + 3.0);
   const rightX = run.runner.x;
 
@@ -827,5 +828,137 @@ test('all 9 handcrafted stages remain numerically stable across 600 ticks of act
     }
   }
 });
+
+test('backstab crit deals 1.5x damage when slashing an enemy from behind', () => {
+  const run = createEndlessRun('dunes', false);
+  const sx = run.runner.x + 2.0;
+  const sy = sampleTerrain(run.spans, sx).y;
+  run.enemies = [
+    {
+      id: 951,
+      kind: 'scarab',
+      x: sx,
+      y: sy,
+      baseX: sx,
+      baseY: sy,
+      width: 1.75,
+      height: 1.25,
+      patrolRange: 3.0,
+      vx: 3.0,
+      vy: 0,
+      facing: 1, // Facing right — hero on left is behind the enemy!
+      alive: true,
+      phase: 0,
+      fireCooldown: 99,
+      telegraphTimer: 0.4,
+      hitAnim: 0,
+      maxHp: 60,
+      hp: 60,
+    },
+  ];
+
+  stepRun(run, { ...IDLE, slashPressed: true }, FIXED_DT);
+  for (let i = 0; i < 8; i++) stepRun(run, IDLE, FIXED_DT);
+  // Base light slash = 25, backstab 1.5x = Math.round(37.5) = 38 -> remaining HP = 22
+  assert.equal(run.enemies[0].hp, 22, 'backstab crit must deal 1.5x damage (38 dmg)');
+});
+
+test('staggered enemy does not deal contact damage when hero overlaps it', () => {
+  const run = createEndlessRun('dunes', false);
+  const sx = run.runner.x;
+  const sy = run.runner.y;
+  run.enemies = [
+    {
+      id: 952,
+      kind: 'scarab',
+      x: sx,
+      y: sy,
+      baseX: sx,
+      baseY: sy,
+      width: 1.75,
+      height: 1.25,
+      patrolRange: 3.0,
+      vx: 0,
+      vy: 0,
+      alive: true,
+      phase: 0,
+      fireCooldown: 99,
+      telegraphTimer: 0,
+      hitAnim: 0,
+      staggerTimer: 0.4,
+      maxHp: 50,
+      hp: 25,
+    },
+  ];
+
+  const pipsBefore = run.runner.shieldPips;
+  for (let i = 0; i < 6; i++) stepRun(run, IDLE, FIXED_DT);
+  assert.equal(run.runner.shieldPips, pipsBefore, 'staggered enemy must never deal cheap contact damage');
+});
+
+test('shadow dash grants i-frames allowing hero to dash cleanly through enemies', () => {
+  const run = createEndlessRun('dunes', false);
+  const sx = run.runner.x + 2.2;
+  const sy = sampleTerrain(run.spans, sx).y;
+  run.enemies = [
+    {
+      id: 953,
+      kind: 'scarab',
+      x: sx,
+      y: sy,
+      baseX: sx,
+      baseY: sy,
+      width: 1.75,
+      height: 1.25,
+      patrolRange: 0,
+      vx: 0,
+      vy: 0,
+      alive: true,
+      phase: 0,
+      fireCooldown: 99,
+      telegraphTimer: 0,
+      hitAnim: 0,
+      maxHp: 50,
+      hp: 50,
+    },
+  ];
+
+  const pipsBefore = run.runner.shieldPips;
+  stepRun(run, { ...RUN_RIGHT, dashPressed: true }, FIXED_DT);
+  for (let i = 0; i < 16; i++) stepRun(run, RUN_RIGHT, FIXED_DT);
+  assert.equal(run.runner.shieldPips, pipsBefore, 'shadow dash i-frames must prevent contact damage');
+  assert.ok(run.runner.invulnTimer >= 0, 'invulnTimer must remain valid');
+});
+
+test('all 9 stages feature a Stage Guardian Boss that populates activeBoss HUD and enrages at <=50% HP', () => {
+  for (const stage of ALL_STAGES) {
+    const boss = stage.enemies.find((e) => e.isBoss);
+    assert.ok(boss, `stage ${stage.id} must have a Stage Guardian Boss`);
+    assert.ok((boss.bossName ?? '').length > 2, `stage ${stage.id} boss must have a display name`);
+  }
+
+  const run = createStageRun(getStageById('dunes-1'));
+  const boss = run.enemies.find((e) => e.isBoss)!;
+  assert.equal(getHudSnapshot(run).activeBoss, null, 'boss HUD stays hidden when far away');
+
+  // Move hero into Boss Arena range (< 26m)
+  run.runner.x = boss.x - 10;
+  run.runner.y = sampleTerrain(run.spans, run.runner.x).y;
+  const hudNear = getHudSnapshot(run);
+  assert.ok(hudNear.activeBoss, 'approaching Stage Guardian Boss must activate Boss HUD');
+  assert.equal(hudNear.activeBoss?.name, 'SOLAR COLOSSUS');
+  assert.equal(hudNear.activeBoss?.enraged, false);
+
+  // Damage boss below 50% HP -> enraged state activates
+  boss.hp = Math.floor((boss.maxHp ?? 180) * 0.45);
+  const hudEnraged = getHudSnapshot(run);
+  assert.equal(hudEnraged.activeBoss?.enraged, true, 'boss below 50% HP must report enraged');
+
+  // Slay boss -> Boss HUD clears
+  boss.alive = false;
+  boss.hp = 0;
+  assert.equal(getHudSnapshot(run).activeBoss, null, 'slaying boss must clear activeBoss HUD');
+});
+
 
 

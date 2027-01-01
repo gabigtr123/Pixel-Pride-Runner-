@@ -270,14 +270,13 @@ function buildCrestTextures(worldId: WorldId, seed: number): {
   const [albedoC, aCtx] = makeCanvas(S);
   const [bumpC, bCtx] = makeCanvas(S);
 
-  const baseDelta = worldId === 'observatory' ? -0.18 : -0.05;
-  const baseCrest = hexShift(p.terrainCrest, baseDelta);
-  aCtx.fillStyle = hexShift(p.archShade, -0.04);
+  const baseDelta = worldId === 'observatory' ? -0.28 : worldId === 'sanctum' ? -0.18 : -0.26;
+  aCtx.fillStyle = hexShift(p.archShade, -0.14);
   aCtx.fillRect(0, 0, S, S);
-  bCtx.fillStyle = '#707070';
+  bCtx.fillStyle = '#525252';
   bCtx.fillRect(0, 0, S, S);
 
-  // Warm sunlit weathered flagstones matching the carved viaduct cornice
+  // Rich weathered ancient flagstones with tonal variation and natural stone grain
   const cols = 4;
   const rows = 4;
   const cw = S / cols;
@@ -285,17 +284,28 @@ function buildCrestTextures(worldId: WorldId, seed: number): {
   for (let r = 0; r < rows; r++) {
     const off = r % 2 === 1 ? cw * 0.5 : 0;
     for (let c = -1; c <= cols; c++) {
-      const j = (hash2(c + 5, r + 3, seed + 11) - 0.5) * 0.05;
-      aCtx.fillStyle = hexShift(p.terrainCrest, baseDelta + j);
-      aCtx.fillRect(c * cw + off + 3, r * rh + 3, cw - 6, rh - 6);
-      aCtx.strokeStyle = 'rgba(255,244,225,0.16)';
+      const j = (hash2(c + 5, r + 3, seed + 11) - 0.5) * 0.11;
+      const g = aCtx.createLinearGradient(0, r * rh, 0, (r + 1) * rh);
+      g.addColorStop(0, hexShift(p.terrainCrest, baseDelta + j + 0.04));
+      g.addColorStop(1, hexShift(p.terrainCrest, baseDelta + j - 0.05));
+      aCtx.fillStyle = g;
+      aCtx.fillRect(c * cw + off + 4, r * rh + 4, cw - 8, rh - 8);
+      aCtx.strokeStyle = 'rgba(255,232,190,0.10)';
       aCtx.lineWidth = 2;
-      aCtx.strokeRect(c * cw + off + 4, r * rh + 4, cw - 8, rh - 8);
+      aCtx.strokeRect(c * cw + off + 5, r * rh + 5, cw - 10, rh - 10);
       bCtx.fillStyle = `rgb(${156 + Math.round(j * 180)},${156 + Math.round(j * 180)},${156 + Math.round(j * 180)})`;
-      bCtx.fillRect(c * cw + off + 3, r * rh + 3, cw - 6, rh - 6);
+      bCtx.fillRect(c * cw + off + 4, r * rh + 4, cw - 8, rh - 8);
     }
   }
-  void baseCrest;
+
+  // Subtle front-and-rear edge ambient occlusion gradient for grounded 2.5D depth
+  const edgeAo = aCtx.createLinearGradient(0, 0, 0, S);
+  edgeAo.addColorStop(0, 'rgba(10, 6, 14, 0.36)');
+  edgeAo.addColorStop(0.18, 'rgba(10, 6, 14, 0.0)');
+  edgeAo.addColorStop(0.80, 'rgba(10, 6, 14, 0.0)');
+  edgeAo.addColorStop(1, 'rgba(10, 6, 14, 0.42)');
+  aCtx.fillStyle = edgeAo;
+  aCtx.fillRect(0, 0, S, S);
 
   // World surface character: golden sand drifts, temple moss, or subtle gold astral inlay
   if (worldId === 'dunes') {
