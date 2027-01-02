@@ -7,13 +7,27 @@ import {
   purchaseRelic,
   respawnAtCheckpoint,
   stepGame,
+  transitionToRoom,
 } from './core/gameState.ts';
-import type { GameState, HudSnapshot, InputState, RelicId } from './core/types.ts';
+import type { GameState, HudSnapshot, InputState, RelicId, RoomId } from './core/types.ts';
 import { CitadelSceneRenderer, type ProjectedPopup } from './render3d/sceneRenderer.ts';
 import { EndOverlay } from './ui/EndOverlay.tsx';
 import { GameHud } from './ui/GameHud.tsx';
 import { ShrineModal } from './ui/ShrineModal.tsx';
 import { TitleScreen } from './ui/TitleScreen.tsx';
+import { ROOM_ORDER } from './world/citadelRooms.ts';
+
+function getInitialRoomParam(): RoomId | null {
+  try {
+    const raw = new URLSearchParams(window.location.search).get('room');
+    if (raw && (ROOM_ORDER as string[]).includes(raw)) {
+      return raw as RoomId;
+    }
+  } catch {
+    // Ignore non-browser environments
+  }
+  return null;
+}
 
 export function App(): React.ReactElement {
   const gameRef = useRef<GameState>(createNewGame('title'));
@@ -76,6 +90,10 @@ export function App(): React.ReactElement {
     clearInputs();
     soundRef.current?.unlock();
     const g = createNewGame('playing');
+    const roomParam = getInitialRoomParam();
+    if (roomParam) {
+      transitionToRoom(g, roomParam);
+    }
     gameRef.current = g;
     setHud(getHudSnapshot(g));
   }, [clearInputs]);

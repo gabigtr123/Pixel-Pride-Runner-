@@ -28,12 +28,16 @@ export class CitadelSceneRenderer {
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly sunLight: THREE.DirectionalLight;
+  private readonly rimLight: THREE.DirectionalLight;
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly heroMesh = new HeroMesh3D();
   private readonly enemiesLayer = new EnemiesLayer3D();
   private currentRoomId: RoomId | null = null;
   private builtRoom: BuiltRoom3D | null = null;
 
+  private readonly projGeo: THREE.OctahedronGeometry;
+  private readonly slashGeo: THREE.ExtrudeGeometry;
+  private readonly partGeo: THREE.OctahedronGeometry;
   private readonly projectileMeshes: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial }> = [];
   private readonly slashMeshes: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial }> = [];
   private readonly particleMeshes: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial }> = [];
@@ -70,38 +74,75 @@ export class CitadelSceneRenderer {
     this.sunLight.shadow.normalBias = 0.045;
     this.scene.add(this.sunLight, this.sunLight.target);
 
+    // Non-shadow-casting Back-Rim light to carve heroic cel-shaded character silhouettes
+    this.rimLight = new THREE.DirectionalLight('#FFE6A8', 1.35);
+    this.scene.add(this.rimLight, this.rimLight.target);
+
     this.scene.add(this.heroMesh.root, this.enemiesLayer.group);
 
     // Pooled 3D Projectiles
-    const projGeo = new THREE.OctahedronGeometry(0.28, 0);
+    this.projGeo = new THREE.OctahedronGeometry(0.28, 0);
     for (let i = 0; i < PROJECTILE_POOL_SIZE; i++) {
       const mat = new THREE.MeshBasicMaterial({ color: '#FF4D6D' });
-      const mesh = new THREE.Mesh(projGeo, mat);
+      const mesh = new THREE.Mesh(this.projGeo, mat);
       mesh.visible = false;
       this.scene.add(mesh);
       this.projectileMeshes.push({ mesh, mat });
     }
 
-    // Pooled 3D Crescent Sword Slash Ribbons
-    const slashGeo = new THREE.TorusGeometry(1.18, 0.14, 6, 18, Math.PI * 0.85);
+    // Pooled Tapered Beveled 3D Crescent Blade-Wave Slash Ribbons
+    const crescent = new THREE.Shape();
+    const outerR = 1.42;
+    const innerR = 0.96;
+    const segs = 18;
+    const aStart = -Math.PI * 0.44;
+    const aEnd = Math.PI * 0.44;
+    for (let s = 0; s <= segs; s++) {
+      const t = s / segs;
+      const a = aStart + (aEnd - aStart) * t;
+      const r = outerR - Math.pow(Math.abs(t - 0.5) * 2, 2.2) * 0.14;
+      const x = Math.cos(a) * r;
+      const y = Math.sin(a) * r;
+      if (s === 0) crescent.moveTo(x, y);
+      else crescent.lineTo(x, y);
+    }
+    for (let s = segs; s >= 0; s--) {
+      const t = s / segs;
+      const a = aStart + (aEnd - aStart) * t;
+      const taper = Math.sin(t * Math.PI); // razor-thin at tips, bold sweeping belly
+      const r = outerR - 0.04 - taper * (outerR - innerR);
+      crescent.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    crescent.closePath();
+
+    this.slashGeo = new THREE.ExtrudeGeometry(crescent, {
+      depth: 0.06,
+      bevelEnabled: true,
+      bevelThickness: 0.018,
+      bevelSize: 0.014,
+      bevelSegments: 2,
+    });
+    this.slashGeo.translate(0, 0, -0.03);
+    this.slashGeo.computeVertexNormals();
+
     for (let i = 0; i < SLASH_POOL_SIZE; i++) {
       const mat = new THREE.MeshBasicMaterial({
         color: '#FFE48F',
         transparent: true,
-        opacity: 0.9,
+        opacity: 0.92,
         side: THREE.DoubleSide,
       });
-      const mesh = new THREE.Mesh(slashGeo, mat);
+      const mesh = new THREE.Mesh(this.slashGeo, mat);
       mesh.visible = false;
       this.scene.add(mesh);
       this.slashMeshes.push({ mesh, mat });
     }
 
     // Pooled 3D Low-Poly Spark & Dust Cubes
-    const partGeo = new THREE.OctahedronGeometry(1, 0);
+    this.partGeo = new THREE.OctahedronGeometry(1, 0);
     for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
       const mat = new THREE.MeshBasicMaterial({ color: '#FFE08A' });
-      const mesh = new THREE.Mesh(partGeo, mat);
+      const mesh = new THREE.Mesh(this.partGeo, mat);
       mesh.visible = false;
       this.scene.add(mesh);
       this.particleMeshes.push({ mesh, mat });
@@ -132,6 +173,7 @@ export class CitadelSceneRenderer {
     this.scene.fog = new THREE.FogExp2(theme.fogColor, theme.fogDensity);
     this.sunLight.color.set(theme.sunColor);
     this.sunLight.intensity = theme.sunIntensity;
+    this.rimLight.color.set(theme.sunDisc);
     this.hemiLight.color.set(theme.hemiSky);
     this.hemiLight.groundColor.set(theme.hemiGround);
   }
@@ -149,6 +191,10 @@ export class CitadelSceneRenderer {
     // Keep shadow-casting directional sun centered around player for crisp shadows
     this.sunLight.position.set(state.camera.x + 9, state.camera.y + 15, 11);
     this.sunLight.target.position.set(state.camera.x, state.camera.y - 2, 0);
+
+    // Keep back-rim light tracking camera so cel-shaded silhouettes stay razor sharp
+    this.rimLight.position.set(state.camera.x - 7, state.camera.y + 9, -11);
+    this.rimLight.target.position.set(state.camera.x, state.camera.y, 0);
 
     // Animate room torches, chests & Sanctuary Shrine crystal
     if (this.builtRoom) {
@@ -190,7 +236,7 @@ export class CitadelSceneRenderer {
       slot.mat.color.set(p.color);
     }
 
-    // Update 3D Sword Slash Crescent Ribbons
+    // Update 3D Tapered Crescent Sword Slash Ribbons
     for (let i = 0; i < this.slashMeshes.length; i++) {
       const s = state.slashes[i];
       const slot = this.slashMeshes[i];
@@ -202,15 +248,16 @@ export class CitadelSceneRenderer {
       slot.mesh.visible = true;
       slot.mesh.position.set(s.x, s.y, 0.35);
       if (s.isPogo) {
-        slot.mesh.rotation.set(0, 0, Math.PI * 1.1);
+        slot.mesh.rotation.set(0, 0, -Math.PI * 0.5);
       } else {
-        const baseZ = s.facing > 0 ? -0.85 : Math.PI - 0.85;
-        slot.mesh.rotation.set(0, 0, baseZ + (1 - k) * 0.65 * s.facing);
+        const sweep = (1 - k) * 0.65;
+        const baseZ = s.facing > 0 ? -0.35 + sweep : Math.PI + 0.35 - sweep;
+        slot.mesh.rotation.set(0, 0, baseZ);
       }
-      const sc = (s.combo === 2 ? 1.28 : 1.0) * (0.85 + (1 - k) * 0.3);
+      const sc = (s.combo === 2 ? 1.28 : 1.0) * (0.85 + (1 - k) * 0.28);
       slot.mesh.scale.setScalar(sc);
       slot.mat.color.set(s.color);
-      slot.mat.opacity = Math.min(0.95, k * 1.6);
+      slot.mat.opacity = Math.min(0.95, k * 1.65);
     }
 
     // Update 3D Particles
@@ -258,6 +305,12 @@ export class CitadelSceneRenderer {
     if (this.builtRoom) this.builtRoom.dispose();
     this.heroMesh.dispose();
     this.enemiesLayer.dispose();
+    this.projGeo.dispose();
+    this.slashGeo.dispose();
+    this.partGeo.dispose();
+    for (const s of this.projectileMeshes) s.mat.dispose();
+    for (const s of this.slashMeshes) s.mat.dispose();
+    for (const s of this.particleMeshes) s.mat.dispose();
     this.renderer.dispose();
   }
 }

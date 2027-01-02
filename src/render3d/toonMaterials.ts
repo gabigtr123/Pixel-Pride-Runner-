@@ -98,13 +98,13 @@ export const BIOME_THEMES: Record<RoomTemplate['biomeTone'], Biome3DTheme> = {
 let cachedGradientMap: THREE.DataTexture | null = null;
 
 /**
- * 4-band crisp cel-shading gradient map for THREE.MeshToonMaterial.
- * Gives every 3D low-poly mesh clean hand-crafted stylized lighting bands.
+ * 5-band crisp cel-shading gradient map for THREE.MeshToonMaterial.
+ * Keeps dark armor midtones readable while giving curved plates a bright specular band.
  */
 export function getToonGradientMap(): THREE.DataTexture {
   if (cachedGradientMap) return cachedGradientMap;
-  const data = new Uint8Array([72, 138, 204, 255]);
-  const tex = new THREE.DataTexture(data, 4, 1, THREE.RedFormat);
+  const data = new Uint8Array([68, 118, 172, 222, 255]);
+  const tex = new THREE.DataTexture(data, 5, 1, THREE.RedFormat);
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
@@ -125,20 +125,132 @@ export function createToonMaterial(
   });
 }
 
+export interface CharacterMaterialOptions {
+  emissive?: string | number;
+  emissiveIntensity?: number;
+  rimColor?: string | number;
+  rimStrength?: number;
+  doubleSide?: boolean;
+}
+
 /**
- * Adds a subtle inverted-hull dark cel outline around key hero/enemy/boss meshes
- * so 3D low-poly characters read crisply against any background.
+ * Stylized character cel-shading material with an injected stepped Fresnel rim highlight.
+ * Ensures sculpted bevels, armor plates, hoods, horns, and capes pop cleanly off dark walls.
  */
-export function addOutlineMesh(
-  geo: THREE.BufferGeometry,
-  scale = 1.07,
-  color = '#0D0816'
+export function createCharacterMaterial(
+  color: string | number,
+  options?: CharacterMaterialOptions
+): THREE.MeshToonMaterial {
+  const mat = new THREE.MeshToonMaterial({
+    color,
+    gradientMap: getToonGradientMap(),
+    emissive: options?.emissive ?? 0x000000,
+    emissiveIntensity: options?.emissiveIntensity ?? 0,
+    side: options?.doubleSide ? THREE.DoubleSide : THREE.FrontSide,
+  });
+
+  const rimColor = new THREE.Color(options?.rimColor ?? '#FFDDA8');
+  const rimStrength = options?.rimStrength ?? 0.36;
+
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uRimColor = { value: rimColor };
+    shader.uniforms.uRimStrength = { value: rimStrength };
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform vec3 uRimColor;
+uniform float uRimStrength;`
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `float fresnelRim = 1.0 - clamp( abs( dot( normalize( normal ), normalize( vViewPosition ) ) ), 0.0, 1.0 );
+float celRim = smoothstep( 0.54, 0.74, fresnelRim );
+outgoingLight += uRimColor * ( celRim * uRimStrength );
+#include <opaque_fragment>`
+      );
+  };
+  mat.customProgramCacheKey = () => 'stride-cel-rim-v1';
+
+  return mat;
+}
+
+/**
+ * Creates a smooth-normal-extruded BackSide ink outline mesh for any BufferGeometry.
+ * Eliminates blobby stretched corners on extruded blades, shields, lathed armor & cylinders.
+ * Caller owns disposal of the returned mesh's geometry and material via track().
+ */
+export function createSmoothOutlineMesh(
+  sourceGeo: THREE.BufferGeometry,
+  thickness = 0.015,
+  color = '#0B0714'
 ): THREE.Mesh {
+  const geo = sourceGeo.clone();
+  if (!geo.attributes.normal) {
+    geo.computeVertexNormals();
+  }
+  const posAttr = geo.attributes.position as THREE.BufferAttribute;
+  const normAttr = geo.attributes.normal as THREE.BufferAttribute;
+
+  // Accumulate averaged smooth normals per quantized vertex position so split hard edges stay watertight
+  const accum = new Map<string, [number, number, number]>();
+  for (let i = 0; i < posAttr.count; i++) {
+    const key = `${Math.round(posAttr.getX(i) * 2000)},${Math.round(posAttr.getY(i) * 2000)},${Math.round(posAttr.getZ(i) * 2000)}`;
+    const nx = normAttr.getX(i);
+    const ny = normAttr.getY(i);
+    const nz = normAttr.getZ(i);
+    const prev = accum.get(key);
+    if (prev) {
+      prev[0] += nx;
+      prev[1] += ny;
+      prev[2] += nz;
+    } else {
+      accum.set(key, [nx, ny, nz]);
+    }
+  }
+
+  for (const val of accum.values()) {
+    const len = Math.hypot(val[0], val[1], val[2]);
+    if (len > 1e-6) {
+      val[0] /= len;
+      val[1] /= len;
+      val[2] /= len;
+    }
+  }
+
+  for (let i = 0; i < posAttr.count; i++) {
+    const key = `${Math.round(posAttr.getX(i) * 2000)},${Math.round(posAttr.getY(i) * 2000)},${Math.round(posAttr.getZ(i) * 2000)}`;
+    const sn = accum.get(key);
+    if (sn) {
+      posAttr.setXYZ(
+        i,
+        posAttr.getX(i) + sn[0] * thickness,
+        posAttr.getY(i) + sn[1] * thickness,
+        posAttr.getZ(i) + sn[2] * thickness
+      );
+    }
+  }
+  posAttr.needsUpdate = true;
+
   const mat = new THREE.MeshBasicMaterial({
     color,
     side: THREE.BackSide,
   });
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.scale.setScalar(scale);
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
   return mesh;
+}
+
+/**
+ * Legacy-compatible helper delegating to smooth normal extrusion outlines.
+ * Pass a thickness (or small scale value > 1.0 which is mapped to thickness).
+ */
+export function addOutlineMesh(
+  geo: THREE.BufferGeometry,
+  thicknessOrScale = 0.015,
+  color = '#0B0714'
+): THREE.Mesh {
+  const thickness = thicknessOrScale > 0.5 ? (thicknessOrScale - 1.0) * 0.22 : thicknessOrScale;
+  return createSmoothOutlineMesh(geo, Math.max(0.01, thickness), color);
 }
