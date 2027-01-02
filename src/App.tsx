@@ -1,693 +1,289 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AmbientSoundscape } from './audio/soundscape.ts';
+import { FIXED_DT } from './core/constants.ts';
 import {
-  computeStarsEarned,
-  createEndlessRun,
-  createStageRun,
-  FIXED_DT,
+  createNewGame,
   getHudSnapshot,
-  stepRun,
-} from './core/physics.ts';
-import {
-  loadSaveData,
-  persistSaveData,
-  recordEndlessRun,
-  recordStageCompletion,
-} from './core/storage.ts';
-import type {
-  HudSnapshot,
-  InputState,
-  RunState,
-  SaveData,
-  StageDefinition,
-  WorldId,
-} from './core/types.ts';
-import { PixelArtRenderer } from './render/pixelRenderer.ts';
-import { getViewportMetrics, worldToScreenX, worldToScreenY } from './render/camera.ts';
-import {
-  GameHud,
-  type ActiveControlHints,
-  type ProjectedDamageNumber,
-  type ProjectedWhisper,
-} from './ui/GameHud.tsx';
-import { RunSummary } from './ui/RunSummary.tsx';
-import { TitleOverlay } from './ui/TitleOverlay.tsx';
-import { WorldSelect } from './ui/WorldSelect.tsx';
-import { getNextStage, getStageById, getStagesForWorld } from './world/stages.ts';
-
-const EMPTY_KEYS: ActiveControlHints = {
-  left: false,
-  right: false,
-  jump: false,
-  slash: false,
-  dash: false,
-  slide: false,
-};
+  purchaseRelic,
+  respawnAtCheckpoint,
+  stepGame,
+} from './core/gameState.ts';
+import type { GameState, HudSnapshot, InputState, RelicId } from './core/types.ts';
+import { CitadelSceneRenderer, type ProjectedPopup } from './render3d/sceneRenderer.ts';
+import { EndOverlay } from './ui/EndOverlay.tsx';
+import { GameHud } from './ui/GameHud.tsx';
+import { ShrineModal } from './ui/ShrineModal.tsx';
+import { TitleScreen } from './ui/TitleScreen.tsx';
 
 export function App(): React.ReactElement {
-  const [save, setSave] = useState<SaveData>(() => loadSaveData());
-  const [muted, setMuted] = useState<boolean>(() => loadSaveData().muted);
-  const [previewWorldId, setPreviewWorldId] = useState<WorldId>(() => loadSaveData().lastWorldId);
-  const [showWorlds, setShowWorlds] = useState<boolean>(false);
+  const gameRef = useRef<GameState>(createNewGame('title'));
+  const [hud, setHud] = useState<HudSnapshot>(() => getHudSnapshot(gameRef.current));
+  const [popups, setPopups] = useState<ProjectedPopup[]>([]);
+  const [muted, setMuted] = useState<boolean>(false);
 
-  const runRef = useRef<RunState>(createEndlessRun(save.lastWorldId, true));
-  const [hud, setHud] = useState<HudSnapshot>(() => getHudSnapshot(runRef.current));
-  const [whispers, setWhispers] = useState<ProjectedWhisper[]>([]);
-  const [damageNumbers, setDamageNumbers] = useState<ProjectedDamageNumber[]>([]);
-  const [showHint, setShowHint] = useState<boolean>(true);
-  const [damageFlash, setDamageFlash] = useState<boolean>(false);
-  const [activeKeys, setActiveKeys] = useState<ActiveControlHints>(EMPTY_KEYS);
-
-  const rootRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const rendererRef = useRef<PixelArtRenderer | null>(null);
+  const rendererRef = useRef<CitadelSceneRenderer | null>(null);
   const soundRef = useRef<AmbientSoundscape | null>(null);
 
+  const leftHeldRef = useRef(false);
+  const rightHeldRef = useRef(false);
   const inputRef = useRef<InputState>({
+    moveX: 0,
+    downHeld: false,
     jumpHeld: false,
     jumpPressed: false,
-    diveHeld: false,
-    dashPressed: false,
-    slashPressed: false,
-    moveX: 0,
-  });
-  const leftHeldRef = useRef<boolean>(false);
-  const rightHeldRef = useRef<boolean>(false);
-  const prevShieldPipsRef = useRef<number>(3);
-  const prevPadButtonsRef = useRef<{ jump: boolean; slash: boolean; dash: boolean; slide: boolean; pause: boolean }>({
-    jump: false,
-    slash: false,
-    dash: false,
-    slide: false,
-    pause: false,
+    attackPressed: false,
+    dodgePressed: false,
+    parryPressed: false,
+    healPressed: false,
+    interactPressed: false,
   });
 
-  const recordedOutcomeRef = useRef<boolean>(false);
-
-  const clearHeldInputs = useCallback((): void => {
+  const clearInputs = useCallback(() => {
     leftHeldRef.current = false;
     rightHeldRef.current = false;
     inputRef.current.moveX = 0;
+    inputRef.current.downHeld = false;
     inputRef.current.jumpHeld = false;
-    inputRef.current.diveHeld = false;
-    setActiveKeys(EMPTY_KEYS);
   }, []);
 
-  const syncMoveX = useCallback((): void => {
-    const l = leftHeldRef.current;
-    const r = rightHeldRef.current;
-    inputRef.current.moveX = (r ? 1 : 0) - (l ? 1 : 0);
-    setActiveKeys((prev) => (prev.left === l && prev.right === r ? prev : { ...prev, left: l, right: r }));
+  const syncMoveX = useCallback(() => {
+    inputRef.current.moveX = (rightHeldRef.current ? 1 : 0) - (leftHeldRef.current ? 1 : 0);
   }, []);
 
-  // Initialize crisp 480x270 2D pixel-art renderer & ambient audio once on mount
+  // Mount 3D Cel-Shaded WebGL Renderer & Soundscape once
   useEffect(() => {
-    soundRef.current = new AmbientSoundscape(muted);
-
+    soundRef.current = new AmbientSoundscape(false);
     if (canvasRef.current) {
-      rendererRef.current = new PixelArtRenderer(canvasRef.current);
+      rendererRef.current = new CitadelSceneRenderer(canvasRef.current);
     }
-
     const handleResize = (): void => {
       rendererRef.current?.resize(window.innerWidth, window.innerHeight);
     };
     handleResize();
     window.addEventListener('resize', handleResize);
-    window.addEventListener('blur', clearHeldInputs);
+    window.addEventListener('blur', clearInputs);
 
     return () => {
       window.removeEventListener('resize', handleResize);
-      window.removeEventListener('blur', clearHeldInputs);
+      window.removeEventListener('blur', clearInputs);
       rendererRef.current?.dispose();
       soundRef.current?.dispose();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [clearInputs]);
 
-  const syncSave = useCallback((updater: (prev: SaveData) => SaveData) => {
-    setSave((prev) => {
-      const next = updater(prev);
-      persistSaveData(next);
-      return next;
-    });
-  }, []);
-
-  const focusViewport = useCallback((): void => {
-    const el = document.activeElement as HTMLElement | null;
-    if (el && el !== rootRef.current && typeof el.blur === 'function') el.blur();
-    rootRef.current?.focus({ preventScroll: true });
-  }, []);
-
-  const startStage = useCallback(
-    (stage: StageDefinition) => {
-      clearHeldInputs();
-      focusViewport();
-      soundRef.current?.unlock();
-      soundRef.current?.setWorld(stage.worldId);
-      const savedGhost = save.ghosts[stage.id] ?? null;
-      runRef.current = createStageRun(stage, savedGhost);
-      prevShieldPipsRef.current = runRef.current.runner.shieldPips;
-      recordedOutcomeRef.current = false;
-      setPreviewWorldId(stage.worldId);
-      setShowWorlds(false);
-      setShowHint(true);
-      setDamageFlash(false);
-      setHud(getHudSnapshot(runRef.current));
-      syncSave((prev) => ({
-        ...prev,
-        lastWorldId: stage.worldId,
-        lastStageId: stage.id,
-      }));
-    },
-    [clearHeldInputs, focusViewport, save.ghosts, syncSave]
-  );
-
-  const startEndless = useCallback(
-    (zenMode = false) => {
-      clearHeldInputs();
-      focusViewport();
-      soundRef.current?.unlock();
-      soundRef.current?.setWorld(previewWorldId);
-      runRef.current = createEndlessRun(previewWorldId, false, zenMode);
-      prevShieldPipsRef.current = runRef.current.runner.shieldPips;
-      recordedOutcomeRef.current = false;
-      setShowWorlds(false);
-      setShowHint(true);
-      setDamageFlash(false);
-      setHud(getHudSnapshot(runRef.current));
-      syncSave((prev) => ({ ...prev, zenMode }));
-    },
-    [clearHeldInputs, focusViewport, previewWorldId, syncSave]
-  );
-
-  const returnToTitle = useCallback(() => {
-    clearHeldInputs();
-    focusViewport();
-    const wId = runRef.current.worldId;
-    runRef.current = createEndlessRun(wId, true);
-    recordedOutcomeRef.current = false;
-    setPreviewWorldId(wId);
-    setShowWorlds(false);
-    setShowHint(false);
-    setDamageFlash(false);
-    setHud(getHudSnapshot(runRef.current));
-  }, [clearHeldInputs, focusViewport]);
-
-  const handlePreviewWorld = useCallback((worldId: WorldId) => {
-    setPreviewWorldId(worldId);
-    soundRef.current?.setWorld(worldId);
-    if (runRef.current.isTitleDemo && runRef.current.worldId !== worldId) {
-      runRef.current = createEndlessRun(worldId, true);
-    }
-  }, []);
+  const handleStart = useCallback(() => {
+    clearInputs();
+    soundRef.current?.unlock();
+    const g = createNewGame('playing');
+    gameRef.current = g;
+    setHud(getHudSnapshot(g));
+  }, [clearInputs]);
 
   const handleToggleMute = useCallback(() => {
-    focusViewport();
     setMuted((prev) => {
       const next = !prev;
       soundRef.current?.setMuted(next);
-      syncSave((s) => ({ ...s, muted: next }));
       return next;
     });
-  }, [focusViewport, syncSave]);
+  }, []);
 
-  const handleRestart = useCallback(() => {
-    focusViewport();
-    const cur = runRef.current;
-    if (cur.mode === 'stage' && cur.stageId) {
-      startStage(getStageById(cur.stageId));
-    } else {
-      startEndless(cur.zenMode);
+  const handleTogglePause = useCallback(() => {
+    clearInputs();
+    const g = gameRef.current;
+    if (g.phase === 'playing') {
+      g.phase = 'paused';
+      setHud(getHudSnapshot(g));
+    } else if (g.phase === 'paused' || g.phase === 'shrine') {
+      g.phase = 'playing';
+      setHud(getHudSnapshot(g));
     }
-  }, [focusViewport, startEndless, startStage]);
+  }, [clearInputs]);
 
-  const handlePauseToggle = useCallback(() => {
-    clearHeldInputs();
-    focusViewport();
-    const cur = runRef.current;
-    if (cur.phase === 'playing') {
-      cur.phase = 'paused';
-      setHud(getHudSnapshot(cur));
-    } else if (cur.phase === 'paused') {
-      cur.phase = 'playing';
-      setHud(getHudSnapshot(cur));
-    }
-  }, [clearHeldInputs, focusViewport]);
+  const handleRespawn = useCallback(() => {
+    clearInputs();
+    respawnAtCheckpoint(gameRef.current);
+    setHud(getHudSnapshot(gameRef.current));
+  }, [clearInputs]);
 
-  const nextStage = hud.stageId ? getNextStage(hud.stageId) : null;
-  const continueStage = getStageById(save.lastStageId);
-  const titlePlayStage =
-    continueStage.worldId === previewWorldId
-      ? continueStage
-      : getStagesForWorld(previewWorldId)[0];
+  const handleBuyRelic = useCallback((id: RelicId) => {
+    purchaseRelic(gameRef.current, id);
+    setHud(getHudSnapshot(gameRef.current));
+  }, []);
 
-  // Keyboard Controls (Full Direct Action-Platformer + Menu Shortcuts)
+  // Keyboard Controls
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       const code = e.code;
-
-      if (
-        e.key === 'Escape' ||
-        e.key === 'Esc' ||
-        code === 'Escape' ||
-        e.keyCode === 27 ||
-        code === 'KeyP' ||
-        e.key === 'p' ||
-        e.key === 'P'
-      ) {
-        if (e.repeat) return;
-        e.preventDefault();
-        e.stopPropagation();
-        if (showWorlds) {
-          setShowWorlds(false);
-        } else {
-          handlePauseToggle();
-        }
-        return;
-      }
-
       if (e.repeat) return;
 
-      if (code === 'KeyH' || e.key === '?') {
-        setShowHint((prev) => !prev);
+      if (code === 'Escape' || code === 'KeyP') {
+        e.preventDefault();
+        handleTogglePause();
         return;
       }
 
-      const cur = runRef.current;
-
-      // Instant Enter/Space start right from Title Screen
-      if (cur.phase === 'title' && !showWorlds && (code === 'Enter' || code === 'Space')) {
+      const g = gameRef.current;
+      if (g.phase === 'title' && (code === 'Enter' || code === 'Space')) {
         e.preventDefault();
-        startStage(titlePlayStage);
+        handleStart();
         return;
       }
-
-      if (cur.phase === 'paused' && code === 'KeyR') {
+      if (g.phase === 'dead' && (code === 'Enter' || code === 'Space' || code === 'KeyR')) {
         e.preventDefault();
-        handleRestart();
+        handleRespawn();
         return;
       }
-
-      if (cur.phase === 'fallen' && (code === 'Space' || code === 'Enter' || code === 'KeyR')) {
+      if (g.phase === 'victory' && (code === 'Enter' || code === 'Space')) {
         e.preventDefault();
-        handleRestart();
+        handleStart();
         return;
       }
-      if (cur.phase === 'complete' && (code === 'Space' || code === 'Enter')) {
-        e.preventDefault();
-        const next = cur.stageId ? getNextStage(cur.stageId) : null;
-        if (next) startStage(next);
-        else handleRestart();
-        return;
-      }
+      if (g.phase !== 'playing') return;
 
-      if (cur.phase !== 'playing') return;
+      soundRef.current?.unlock();
 
-      if (code === 'Space' || code === 'ArrowUp' || code === 'KeyW') {
-        e.preventDefault();
-        soundRef.current?.unlock();
-        inputRef.current.jumpHeld = true;
-        inputRef.current.jumpPressed = true;
-        setActiveKeys((prev) => ({ ...prev, jump: true }));
-      } else if (code === 'ArrowDown' || code === 'KeyS') {
-        e.preventDefault();
-        inputRef.current.diveHeld = true;
-        setActiveKeys((prev) => ({ ...prev, slide: true }));
-      } else if (code === 'KeyA' || code === 'ArrowLeft') {
-        e.preventDefault();
-        soundRef.current?.unlock();
+      if (code === 'KeyA' || code === 'ArrowLeft') {
         leftHeldRef.current = true;
         syncMoveX();
       } else if (code === 'KeyD' || code === 'ArrowRight') {
-        e.preventDefault();
-        soundRef.current?.unlock();
         rightHeldRef.current = true;
         syncMoveX();
-      } else if (code === 'KeyJ' || code === 'KeyZ' || code === 'KeyF') {
+      } else if (code === 'KeyS' || code === 'ArrowDown') {
+        inputRef.current.downHeld = true;
+      } else if (code === 'Space' || code === 'KeyW' || code === 'ArrowUp') {
         e.preventDefault();
-        soundRef.current?.unlock();
-        inputRef.current.slashPressed = true;
-        setActiveKeys((prev) => ({ ...prev, slash: true }));
-      } else if (
-        code === 'ShiftLeft' ||
-        code === 'ShiftRight' ||
-        code === 'KeyK' ||
-        code === 'KeyX'
-      ) {
-        e.preventDefault();
-        soundRef.current?.unlock();
-        inputRef.current.dashPressed = true;
-        setActiveKeys((prev) => ({ ...prev, dash: true }));
-      } else if (code === 'KeyR') {
-        handleRestart();
+        inputRef.current.jumpHeld = true;
+        inputRef.current.jumpPressed = true;
+      } else if (code === 'KeyJ' || code === 'KeyZ') {
+        inputRef.current.attackPressed = true;
+      } else if (code === 'KeyK' || code === 'KeyX') {
+        inputRef.current.parryPressed = true;
+      } else if (code === 'ShiftLeft' || code === 'ShiftRight' || code === 'KeyL') {
+        inputRef.current.dodgePressed = true;
+      } else if (code === 'KeyQ') {
+        inputRef.current.healPressed = true;
+      } else if (code === 'KeyE' || code === 'KeyF') {
+        inputRef.current.interactPressed = true;
       }
     };
 
     const onKeyUp = (e: KeyboardEvent): void => {
       const code = e.code;
-      if (code === 'Space' || code === 'ArrowUp' || code === 'KeyW') {
-        inputRef.current.jumpHeld = false;
-        setActiveKeys((prev) => ({ ...prev, jump: false }));
-      } else if (code === 'ArrowDown' || code === 'KeyS') {
-        inputRef.current.diveHeld = false;
-        setActiveKeys((prev) => ({ ...prev, slide: false }));
-      } else if (code === 'KeyA' || code === 'ArrowLeft') {
+      if (code === 'KeyA' || code === 'ArrowLeft') {
         leftHeldRef.current = false;
         syncMoveX();
       } else if (code === 'KeyD' || code === 'ArrowRight') {
         rightHeldRef.current = false;
         syncMoveX();
-      } else if (code === 'KeyJ' || code === 'KeyZ' || code === 'KeyF') {
-        setActiveKeys((prev) => ({ ...prev, slash: false }));
-      } else if (
-        code === 'ShiftLeft' ||
-        code === 'ShiftRight' ||
-        code === 'KeyK' ||
-        code === 'KeyX'
-      ) {
-        setActiveKeys((prev) => ({ ...prev, dash: false }));
+      } else if (code === 'KeyS' || code === 'ArrowDown') {
+        inputRef.current.downHeld = false;
+      } else if (code === 'Space' || code === 'KeyW' || code === 'ArrowUp') {
+        inputRef.current.jumpHeld = false;
       }
     };
 
-    window.addEventListener('keydown', onKeyDown, true);
-    window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
     return () => {
-      window.removeEventListener('keydown', onKeyDown, true);
-      window.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
     };
-  }, [handlePauseToggle, handleRestart, showWorlds, startStage, syncMoveX, titlePlayStage]);
+  }, [handleRespawn, handleStart, handleTogglePause, syncMoveX]);
 
-  // Fixed-Step 120Hz Simulation + Gamepad Polling + 60-120fps Render Loop
+  // Fixed-timestep 60Hz Simulation + 3D Render Loop
   useEffect(() => {
     let rafId = 0;
-    let lastTs = performance.now();
+    let lastTime = performance.now();
     let acc = 0;
     let hudTimer = 0;
-    let flashTimeout = 0;
 
-    const frame = (ts: number): void => {
-      const elapsed = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
-      lastTs = ts;
+    const tick = (now: number): void => {
+      const elapsed = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
+      lastTime = now;
       acc += elapsed;
 
-      const state = runRef.current;
-
-      // Optional Gamepad API Support (Stick/D-pad Move, A Jump, X/RB Slash, B/RT Dash, Start Pause)
-      if (typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function') {
-        const pads = navigator.getGamepads();
-        const pad = pads?.[0];
-        if (pad) {
-          const ax = pad.axes[0] ?? 0;
-          const padLeft = ax < -0.28 || Boolean(pad.buttons[14]?.pressed);
-          const padRight = ax > 0.28 || Boolean(pad.buttons[15]?.pressed);
-          const padJump = Boolean(pad.buttons[0]?.pressed);
-          const padSlash = Boolean(pad.buttons[2]?.pressed || pad.buttons[5]?.pressed);
-          const padDash = Boolean(pad.buttons[1]?.pressed || pad.buttons[7]?.pressed);
-          const padSlide = Boolean(pad.buttons[13]?.pressed || (pad.axes[1] ?? 0) > 0.5);
-          const padPause = Boolean(pad.buttons[9]?.pressed);
-
-          if (padPause && !prevPadButtonsRef.current.pause) {
-            handlePauseToggle();
-          }
-          if (state.phase === 'playing') {
-            if (padLeft || padRight || (!leftHeldRef.current && !rightHeldRef.current)) {
-              inputRef.current.moveX = (padRight ? 1 : 0) - (padLeft ? 1 : 0);
-            }
-            if (padJump && !prevPadButtonsRef.current.jump) {
-              inputRef.current.jumpPressed = true;
-            }
-            if (padJump || prevPadButtonsRef.current.jump) {
-              inputRef.current.jumpHeld = padJump;
-            }
-            if (padSlash && !prevPadButtonsRef.current.slash) {
-              inputRef.current.slashPressed = true;
-            }
-            if (padDash && !prevPadButtonsRef.current.dash) {
-              inputRef.current.dashPressed = true;
-            }
-            if (padSlide || prevPadButtonsRef.current.slide) {
-              inputRef.current.diveHeld = padSlide;
-            }
-          }
-          prevPadButtonsRef.current = {
-            jump: padJump,
-            slash: padSlash,
-            dash: padDash,
-            slide: padSlide,
-            pause: padPause,
-          };
-        }
-      }
+      const g = gameRef.current;
+      const prevPhase = g.phase;
 
       while (acc >= FIXED_DT) {
-        stepRun(state, inputRef.current, FIXED_DT);
+        stepGame(g, inputRef.current, FIXED_DT);
+        // Consume one-shot edge-triggered inputs
         inputRef.current.jumpPressed = false;
-        inputRef.current.dashPressed = false;
-        inputRef.current.slashPressed = false;
+        inputRef.current.attackPressed = false;
+        inputRef.current.dodgePressed = false;
+        inputRef.current.parryPressed = false;
+        inputRef.current.healPressed = false;
+        inputRef.current.interactPressed = false;
         acc -= FIXED_DT;
       }
 
-      // Trigger crimson damage vignette pulse whenever shield pips drop
-      if (state.phase === 'playing' && state.runner.shieldPips < prevShieldPipsRef.current) {
-        setDamageFlash(true);
-        window.clearTimeout(flashTimeout);
-        flashTimeout = window.setTimeout(() => setDamageFlash(false), 320);
-      }
-      prevShieldPipsRef.current = state.runner.shieldPips;
-
       if (soundRef.current) {
-        soundRef.current.setPlaying(state.phase === 'playing' && !state.isTitleDemo);
-        soundRef.current.setFlow(state.flow, state.overdrive);
-        soundRef.current.processEvents(state.events);
-      } else {
-        state.events.length = 0;
+        soundRef.current.setBiome(g.room.biomeTone);
+        soundRef.current.setPlaying(g.phase === 'playing');
+        soundRef.current.processEvents(g.events);
       }
 
-      if (!recordedOutcomeRef.current && (state.phase === 'complete' || state.phase === 'fallen')) {
-        recordedOutcomeRef.current = true;
-        clearHeldInputs();
-        if (state.phase === 'complete' && state.stageId) {
-          const stars = computeStarsEarned(state);
-          setSave((prev) =>
-            recordStageCompletion(
-              prev,
-              state.stageId!,
-              state.shardsCollected,
-              state.peakFlow,
-              stars,
-              state.ghostRecording
-            )
-          );
-        } else if (state.mode === 'endless' && !state.isTitleDemo) {
-          setSave((prev) => recordEndlessRun(prev, state.distance, state.shardsCollected));
-        }
-        setHud(getHudSnapshot(state));
-      }
-
-      rendererRef.current?.render(state);
+      const projectedPopups = rendererRef.current?.render(g) ?? [];
 
       hudTimer += elapsed;
-      if (hudTimer >= 0.055) {
+      if (hudTimer >= 0.05 || g.phase !== prevPhase) {
         hudTimer = 0;
-        if (state.phase === 'playing' || state.phase === 'complete') {
-          setHud(getHudSnapshot(state));
-          const vw = window.innerWidth || 1280;
-          const vh = window.innerHeight || 720;
-          const metrics = getViewportMetrics(state.camera, vw, vh);
-          const rawWhispers: Array<ProjectedWhisper & { age: number }> = [];
-          for (let i = 0; i < state.whispers.length; i++) {
-            const w = state.whispers[i];
-            if (!w.active) continue;
-            const t = w.life / w.maxLife;
-            const sx = worldToScreenX(w.x, state.camera, metrics);
-            const sy = worldToScreenY(w.y, state.camera, metrics);
-            rawWhispers.push({
-              id: i,
-              text: w.text,
-              xPct: Math.max(22, Math.min(82, (sx / vw) * 100)),
-              yPct: Math.max(22, Math.min(72, (sy / vh) * 100)),
-              alpha: Math.min(1, t * 2.2) * Math.min(1, (1 - t) * 6 + 0.2),
-              age: w.maxLife - w.life,
-            });
-          }
-          rawWhispers.sort((a, b) => a.age - b.age);
-          const nextWhispers: ProjectedWhisper[] = [];
-          for (let i = 0; i < Math.min(2, rawWhispers.length); i++) {
-            const cur = rawWhispers[i];
-            if (i === 1 && Math.abs(cur.yPct - nextWhispers[0].yPct) < 7.5) {
-              cur.yPct = Math.max(20, nextWhispers[0].yPct - 8.5);
-            }
-            nextWhispers.push({
-              id: cur.id,
-              text: cur.text,
-              xPct: cur.xPct,
-              yPct: cur.yPct,
-              alpha: cur.alpha,
-            });
-          }
-          setWhispers(nextWhispers);
-
-          const nextDmg: ProjectedDamageNumber[] = [];
-          if (state.damageNumbers) {
-            for (let i = 0; i < state.damageNumbers.length; i++) {
-              const d = state.damageNumbers[i];
-              if (!d.active) continue;
-              const t = d.life / d.maxLife;
-              const sx = worldToScreenX(d.x, state.camera, metrics);
-              const sy = worldToScreenY(d.y, state.camera, metrics);
-              nextDmg.push({
-                id: i,
-                value: d.value,
-                crit: d.crit,
-                xPct: Math.max(8, Math.min(92, (sx / vw) * 100)),
-                yPct: Math.max(12, Math.min(82, (sy / vh) * 100)),
-                alpha: Math.min(1, t * 2.6),
-                scale: d.crit ? 0.95 + Math.pow(t, 2) * 0.45 : 0.9 + Math.pow(t, 2) * 0.28,
-              });
-            }
-          }
-          setDamageNumbers(nextDmg);
-        }
+        setHud(getHudSnapshot(g));
+        setPopups(projectedPopups);
       }
 
-      rafId = requestAnimationFrame(frame);
+      rafId = requestAnimationFrame(tick);
     };
 
-    rafId = requestAnimationFrame(frame);
-    return () => {
-      cancelAnimationFrame(rafId);
-      window.clearTimeout(flashTimeout);
-    };
-  }, [clearHeldInputs, handlePauseToggle]);
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, []);
 
-  // Desktop Mouse Left-Click = Sunblade Slash & Parry, Right-Click = Shadow Dash
-  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
-    if (runRef.current.phase !== 'playing') return;
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
+    if (gameRef.current.phase !== 'playing') return;
     if ((e.target as HTMLElement).closest('button')) return;
     soundRef.current?.unlock();
     if (e.pointerType === 'mouse') {
-      if (e.button === 2) {
-        inputRef.current.dashPressed = true;
-      } else if (e.button === 0) {
-        inputRef.current.slashPressed = true;
-      }
-    }
-  };
-
-  const handleContextMenu = (e: React.MouseEvent<HTMLDivElement>): void => {
-    if (runRef.current.phase === 'playing') {
-      e.preventDefault();
+      if (e.button === 0) inputRef.current.attackPressed = true;
+      else if (e.button === 2) inputRef.current.parryPressed = true;
     }
   };
 
   return (
     <div
-      ref={rootRef}
-      tabIndex={-1}
-      className="relative h-full w-full overflow-hidden bg-[#0A0C16] outline-none"
-      onPointerDown={handleStagePointerDown}
-      onContextMenu={handleContextMenu}
+      className="relative h-full w-full overflow-hidden bg-[#120D1E] outline-none"
+      onPointerDown={handlePointerDown}
+      onContextMenu={(e) => {
+        if (gameRef.current.phase === 'playing') e.preventDefault();
+      }}
     >
-      {/* Crisp 480x270 Native Pixel-Art 2D Viewport */}
-      <canvas
-        ref={canvasRef}
-        id="stride-canvas-pixel"
-        className="pixel-canvas fixed inset-0 h-full w-full"
-      />
+      <canvas ref={canvasRef} id="stride-3d-citadel" className="fixed inset-0 h-full w-full" />
 
-      {/* Full-Bleed Live-World AAA Title Screen */}
-      {hud.phase === 'title' && !showWorlds && (
-        <TitleOverlay
-          muted={muted}
-          previewWorldId={previewWorldId}
-          save={save}
-          onPlayContinue={() => startStage(titlePlayStage)}
-          onOpenWorlds={() => setShowWorlds(true)}
-          onStartEndless={() => startEndless(false)}
-          onSelectPreviewWorld={handlePreviewWorld}
-          onToggleMute={handleToggleMute}
-        />
+      {hud.phase === 'title' && (
+        <TitleScreen muted={muted} onStart={handleStart} onToggleMute={handleToggleMute} />
       )}
 
-      {/* AAA Diegetic-Inspired Combat HUD */}
-      {hud.phase === 'playing' && !showWorlds && (
+      {hud.phase === 'playing' && (
         <GameHud
           hud={hud}
-          whispers={whispers}
-          damageNumbers={damageNumbers}
+          popups={popups}
           muted={muted}
-          showHint={showHint}
-          damageFlash={damageFlash}
-          activeKeys={activeKeys}
           onToggleMute={handleToggleMute}
-          onToggleHint={() => setShowHint((prev) => !prev)}
-          onPause={handlePauseToggle}
-          onTouchMoveLeftStart={() => {
-            soundRef.current?.unlock();
-            leftHeldRef.current = true;
-            syncMoveX();
-          }}
-          onTouchMoveLeftEnd={() => {
-            leftHeldRef.current = false;
-            syncMoveX();
-          }}
-          onTouchMoveRightStart={() => {
-            soundRef.current?.unlock();
-            rightHeldRef.current = true;
-            syncMoveX();
-          }}
-          onTouchMoveRightEnd={() => {
-            rightHeldRef.current = false;
-            syncMoveX();
-          }}
-          onTouchJumpStart={() => {
-            soundRef.current?.unlock();
-            inputRef.current.jumpHeld = true;
-            inputRef.current.jumpPressed = true;
-          }}
-          onTouchJumpEnd={() => {
-            inputRef.current.jumpHeld = false;
-          }}
-          onTouchDash={() => {
-            soundRef.current?.unlock();
-            inputRef.current.dashPressed = true;
-          }}
-          onTouchSlash={() => {
-            soundRef.current?.unlock();
-            inputRef.current.slashPressed = true;
-          }}
-          onTouchSlideStart={() => {
-            inputRef.current.diveHeld = true;
-          }}
-          onTouchSlideEnd={() => {
-            inputRef.current.diveHeld = false;
-          }}
+          onPause={handleTogglePause}
         />
       )}
 
-      {/* Pause / Victory / Defeat AAA Modal */}
-      {!showWorlds && (hud.phase === 'paused' || hud.phase === 'complete' || hud.phase === 'fallen') && (
-        <RunSummary
+      {hud.phase === 'shrine' && (
+        <ShrineModal hud={hud} onBuyRelic={handleBuyRelic} onClose={handleTogglePause} />
+      )}
+
+      {(hud.phase === 'paused' || hud.phase === 'dead' || hud.phase === 'victory') && (
+        <EndOverlay
           hud={hud}
-          nextStage={nextStage}
-          endlessBest={save.endlessBestDistance}
-          onResume={handlePauseToggle}
-          onRestart={handleRestart}
-          onNextStage={() => nextStage && startStage(nextStage)}
-          onOpenWorlds={() => setShowWorlds(true)}
-          onReturnTitle={returnToTitle}
-        />
-      )}
-
-      {/* 3-Realm / 9-Stage Illustrated World Atlas */}
-      {showWorlds && (
-        <WorldSelect
-          save={save}
-          activeWorldId={previewWorldId}
-          onPreviewWorld={handlePreviewWorld}
-          onSelectStage={startStage}
-          onStartEndless={startEndless}
-          onClose={() => setShowWorlds(false)}
+          onResume={handleTogglePause}
+          onRespawn={handleRespawn}
+          onNewRun={handleStart}
         />
       )}
     </div>

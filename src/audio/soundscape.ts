@@ -1,25 +1,22 @@
-import type { AudioEvent, WorldId } from '../core/types.ts';
+import type { AudioEvent, RoomTemplate } from '../core/types.ts';
+
+type BiomeTone = RoomTemplate['biomeTone'];
 
 /**
- * Dynamic 124 BPM Electronic-Orchestral Runner Soundtrack inspired by
- * Sayonara Wild Hearts × Alto's Odyssey × Journey:
- *   - Title / Paused: Serene analog pad chords & delicate wind chimes
- *   - Active Run (124 BPM 16th-note groove):
- *       Layer 1: Warm analog chord pads (changes every 2 bars)
- *       Layer 2: Driving filtered synth bassline synced to chord root/5th
- *       Layer 3: Tight punchy kick + crisp hi-hats + snare/clap groove (builds with Flow)
- *       Layer 4 (Flow > 0.38): Sparkling 8th-note melodic arpeggiator
- *       Layer 5 (Flow > 0.55 / Overdrive): Heroic soaring synth lead + celestial octave bells
+ * Dynamic 124 BPM Electronic-Orchestral Citadel Soundtrack & Combat SFX:
+ *   - Title / Shrine / Paused: Serene analog pad chords
+ *   - Active Exploration & Combat: Driving bassline, percussion & melodic arps
  */
 
-const WORLD_SCALES: Record<WorldId, number[]> = {
-  dunes: [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0, 987.77],
+const WORLD_SCALES: Record<BiomeTone, number[]> = {
+  sunset: [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0, 987.77],
   sanctum: [349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 783.99, 880.0, 1046.5, 1174.66],
-  observatory: [246.94, 293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0],
+  twilight: [246.94, 293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0],
+  throne: [220.0, 261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99],
 };
 
-const WORLD_PAD_CHORDS: Record<WorldId, number[][]> = {
-  dunes: [
+const WORLD_PAD_CHORDS: Record<BiomeTone, number[][]> = {
+  sunset: [
     [146.83, 220.0, 293.66, 369.99],
     [123.47, 185.0, 246.94, 329.63],
     [196.0, 246.94, 293.66, 369.99],
@@ -31,28 +28,34 @@ const WORLD_PAD_CHORDS: Record<WorldId, number[][]> = {
     [196.0, 233.08, 293.66, 349.23],
     [130.81, 196.0, 261.63, 329.63],
   ],
-  observatory: [
+  twilight: [
     [123.47, 185.0, 246.94, 293.66],
     [146.83, 220.0, 277.18, 369.99],
     [164.81, 246.94, 293.66, 369.99],
     [185.0, 220.0, 277.18, 329.63],
   ],
+  throne: [
+    [110.0, 164.81, 220.0, 261.63],
+    [130.81, 196.0, 261.63, 329.63],
+    [146.83, 220.0, 293.66, 349.23],
+    [123.47, 185.0, 246.94, 329.63],
+  ],
 };
 
 const ARP_PATTERN = [0, 2, 4, 5, 7, 5, 4, 2];
 const BASS_STEPS = new Set([0, 2, 3, 6, 8, 10, 12, 14]);
-const STEP_MS = 121; // 124 BPM 16th-note pulse (~120.97ms)
+const STEP_MS = 121;
 
 export class AmbientSoundscape {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
   private muted = false;
-  private worldId: WorldId = 'dunes';
+  private worldId: BiomeTone = 'sunset';
   private stepTimer: number | null = null;
   private stepIndex = 0;
   private chordIndex = 0;
-  private flowLevel = 0.25;
+  private flowLevel = 0.45;
   private overdrive = false;
   private playing = false;
 
@@ -102,8 +105,8 @@ export class AmbientSoundscape {
     }
   }
 
-  setWorld(worldId: WorldId): void {
-    this.worldId = worldId;
+  setBiome(tone: BiomeTone): void {
+    this.worldId = tone;
   }
 
   setPlaying(playing: boolean): void {
@@ -408,94 +411,48 @@ export class AmbientSoundscape {
     const now = ctx.currentTime;
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
-      if (ev.type === 'shard') {
-        const freq = scale[Math.min(scale.length - 1, Math.max(0, ev.streak - 1))];
-        this.playBellTone(freq, 0.14, 0.55);
-      } else if (ev.type === 'jump') {
-        this.playAirWhoosh(ev.second ? 620 : 380, ev.second ? 1400 : 880, 0.12, 0.16);
-        this.playBellTone(scale[ev.second ? 4 : 2], 0.06, 0.24);
+      if (ev.type === 'jump') {
+        this.playAirWhoosh(420, 1100, 0.11, 0.15);
+        this.playBellTone(scale[3], 0.05, 0.22);
       } else if (ev.type === 'land') {
-        this.playAirWhoosh(240, 110, 0.08 + ev.impact * 0.12, 0.11);
-      } else if (ev.type === 'dash') {
-        this.playAirWhoosh(520, 2100, 0.24, 0.24);
-        this.playBellTone(scale[5], 0.11, 0.36);
+        this.playAirWhoosh(240, 95, 0.12, 0.10);
+      } else if (ev.type === 'dodge') {
+        this.playAirWhoosh(560, 2100, 0.22, 0.20);
+        this.playBellTone(scale[5], 0.09, 0.28);
       } else if (ev.type === 'slash') {
-        this.playAirWhoosh(1800, 420, 0.22, 0.15);
-        this.playBellTone(scale[8] * 1.5, 0.08, 0.18);
+        const pitch = 1550 + ev.combo * 240;
+        this.playAirWhoosh(pitch, 380, 0.22, 0.14);
+        this.playBellTone(scale[6 + Math.min(3, ev.combo)], 0.06, 0.16);
+      } else if (ev.type === 'hit') {
+        this.playSubThump(ev.crit ? 82 : 112, ev.crit ? 0.28 : 0.18, 0.20);
+        if (ev.crit) this.playBellTone(scale[8] * 1.25, 0.12, 0.36);
       } else if (ev.type === 'parry') {
         this.playSubThump(105, 0.28, 0.30);
         this.playBellTone(scale[7] * 1.5, 0.16, 0.72, now);
         this.playBellTone(scale[9] * 1.5, 0.14, 0.92, now + 0.03);
-      } else if (ev.type === 'enemyKill') {
-        this.playAirWhoosh(1200, 220, 0.22, 0.22);
-        this.playSubThump(82, 0.20, 0.22);
-        this.playBellTone(scale[6], 0.13, 0.5, now);
-        this.playBellTone(scale[8], 0.11, 0.6, now + 0.04);
-      } else if (ev.type === 'orbFire') {
-        this.playAirWhoosh(360, 1100, 0.12, 0.18);
-      } else if (ev.type === 'slam') {
-        this.playSubThump(62, 0.30, 0.28);
-        this.playAirWhoosh(420, 120, 0.22, 0.22);
-      } else if (ev.type === 'bounce') {
-        this.playSubThump(110, 0.22, 0.28);
-        this.playBellTone(scale[4], 0.15, 0.85, now);
-        this.playBellTone(scale[7], 0.13, 1.0, now + 0.06);
-      } else if (ev.type === 'ring') {
-        const idx = Math.min(scale.length - 2, 2 + ev.chain);
-        this.playBellTone(scale[idx], 0.15, 0.72, now);
-        this.playBellTone(scale[idx + 1] * 1.5, 0.09, 0.85, now + 0.04);
-      } else if (ev.type === 'graze') {
-        this.playAirWhoosh(1800, 700, 0.14, 0.14);
-        this.playBellTone(scale[8], 0.12, 0.35);
-      } else if (ev.type === 'banner') {
-        this.playBellTone(scale[6], 0.05, 0.4);
-      } else if (ev.type === 'overdrive') {
-        this.playSubThump(92, 0.24, 0.42);
-        [0, 3, 5, 7, 9].forEach((idx, n) => {
-          this.playBellTone(scale[idx], 0.14, 1.6, now + n * 0.065);
+      } else if (ev.type === 'hurt') {
+        this.playSubThump(72, 0.30, 0.32);
+        this.playAirWhoosh(900, 220, 0.22, 0.22);
+      } else if (ev.type === 'heal') {
+        this.playBellTone(scale[2], 0.12, 0.75, now);
+        this.playBellTone(scale[5], 0.12, 0.85, now + 0.06);
+        this.playBellTone(scale[7], 0.11, 1.0, now + 0.12);
+      } else if (ev.type === 'kill') {
+        this.playSubThump(ev.isBoss ? 58 : 82, ev.isBoss ? 0.38 : 0.22, 0.28);
+        this.playBellTone(scale[6], 0.13, 0.55, now);
+        this.playBellTone(scale[8], 0.12, 0.7, now + 0.05);
+        if (ev.isBoss) {
+          [0, 2, 4, 6, 8].forEach((idx, n) => {
+            this.playBellTone(scale[idx], 0.15, 1.6, now + 0.1 + n * 0.09);
+          });
+        }
+      } else if (ev.type === 'chest' || ev.type === 'shrine') {
+        [1, 3, 5, 7].forEach((idx, n) => {
+          this.playBellTone(scale[idx], 0.12, 0.95, now + n * 0.06);
         });
-      } else if (ev.type === 'shieldBreak') {
-        this.playSubThump(88, 0.26, 0.36);
-        this.playAirWhoosh(2200, 380, 0.24, 0.28);
-        this.playBellTone(scale[7], 0.15, 0.65, now);
-        this.playBellTone(scale[4], 0.13, 0.85, now + 0.055);
-      } else if (ev.type === 'comboBank') {
-        const notes = ev.points >= 600 ? [2, 4, 6, 8] : [2, 4, 6];
-        notes.forEach((idx, n) => {
-          this.playBellTone(scale[idx], 0.11, 0.72, now + n * 0.045);
-        });
-      } else if (ev.type === 'gate') {
-        this.playBellTone(scale[3], 0.14, 0.9, now);
-        this.playBellTone(scale[5], 0.12, 1.0, now + 0.05);
-        this.playBellTone(scale[7], 0.11, 1.15, now + 0.11);
-      } else if (ev.type === 'shatter') {
-        this.playAirWhoosh(1400, 420, 0.20, 0.18);
-        this.playBellTone(scale[6], 0.13, 0.45, now);
-        this.playBellTone(scale[8], 0.11, 0.55, now + 0.04);
-      } else if (ev.type === 'wallKick') {
-        this.playBellTone(scale[4], 0.12, 0.38);
-        this.playAirWhoosh(440, 1300, 0.14, 0.18);
-      } else if (ev.type === 'grindStart') {
-        this.playBellTone(scale[6], 0.09, 0.45);
-      } else if (ev.type === 'somersault') {
-        const boost = Math.min(2, ev.flips - 1);
-        this.playBellTone(scale[5 + boost], 0.14, 0.78, now);
-        this.playBellTone(scale[7 + boost], 0.12, 0.9, now + 0.06);
-      } else if (ev.type === 'updraft') {
-        this.playAirWhoosh(280, 1250, 0.18, 0.55);
-        this.playBellTone(scale[4], 0.08, 0.65);
-      } else if (ev.type === 'bridgeCrumble') {
-        this.playAirWhoosh(180, 72, 0.14, 0.32);
-      } else if (ev.type === 'zenRescue') {
-        this.playBellTone(scale[2], 0.12, 1.1, now);
-        this.playBellTone(scale[4], 0.11, 1.25, now + 0.08);
-        this.playBellTone(scale[6], 0.10, 1.4, now + 0.16);
-      } else if (ev.type === 'complete') {
-        [0, 2, 4, 5, 7].forEach((idx, n) => {
-          this.playBellTone(scale[idx], 0.14, 1.8, now + n * 0.11);
-        });
-      } else if (ev.type === 'fall') {
-        this.playBellTone(scale[0] * 0.5, 0.15, 0.7);
+      } else if (ev.type === 'bossRoar') {
+        this.playSubThump(52, 0.42, 0.65);
+        this.playAirWhoosh(320, 880, 0.28, 0.55);
       }
     }
     events.length = 0;
