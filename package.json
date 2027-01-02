@@ -9,13 +9,15 @@
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/game/engine.test.ts src/game/v7.test.ts src/game/v8.test.ts src/game/scientificPhysics.test.ts src/game/voxel3d.test.ts scripts/release-scripts.test.mjs",
+    "test": "tsx --test src/core/game.test.ts scripts/release-scripts.test.mjs",
     "bump": "node scripts/bump-version.mjs",
     "release-notes": "node scripts/generate-release-notes.mjs"
   },
   "dependencies": {
+    "@types/three": "^0.188.0",
     "react": "^19.0.1",
-    "react-dom": "^19.0.1"
+    "react-dom": "^19.0.1",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
